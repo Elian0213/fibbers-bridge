@@ -161,6 +161,12 @@ class AmbilightSource:
         """
         return self._client
 
+    async def async_close(self) -> None:
+        try:
+            await self._client.aclose()
+        except Exception:  # noqa: BLE001 - best effort on unload
+            _LOGGER.debug("Fibbers Bridge: closing %s failed", self.host, exc_info=True)
+
     async def ensure_transport(self) -> None:
         """Pin the negotiated scheme/api-version, for callers outside this class."""
         await self._ensure_transport()

@@ -209,7 +209,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.data.get(CONF_HOST):
         await stop_all_syncs(hass, entry.entry_id)
         unloaded = await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
-        hass.data[DOMAIN]["sources"].pop(entry.entry_id, None)
+        if unloaded and (source := hass.data[DOMAIN]["sources"].pop(entry.entry_id, None)):
+            await source.async_close()
         return unloaded
     return True
 
