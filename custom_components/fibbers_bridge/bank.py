@@ -10,6 +10,7 @@ Errors keep the last good data on screen, with `last_error` set.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import asyncio
@@ -206,7 +207,7 @@ class _Plan:
     goal: dict[str, Any] | None = None
 
 
-def payday_rule(options: dict[str, Any]) -> payday.PaydayRule:
+def payday_rule(options: Mapping[str, Any]) -> payday.PaydayRule:
     return payday.PaydayRule(
         day=int(options.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY)),
         shift=options.get(OPT_PAYDAY_SHIFT, DEFAULT_PAYDAY_SHIFT),

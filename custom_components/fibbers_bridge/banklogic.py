@@ -14,11 +14,12 @@ fibbers-home-assistant):
 from __future__ import annotations
 
 from calendar import monthrange
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 import hashlib
 import re
-from typing import Any, Iterable
+from typing import Any
 
 from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
 
@@ -218,8 +219,8 @@ def pay_period(today: date, payday: int = 25) -> tuple[date, date]:
 def _signed_amount(raw: dict[str, Any]) -> float | None:
     """Negative for money out. The indicator decides; without one, the bank's own sign."""
     try:
-        value = float((raw.get("transaction_amount") or {}).get("amount"))
-    except (TypeError, ValueError):
+        value = float((raw.get("transaction_amount") or {})["amount"])
+    except (KeyError, TypeError, ValueError):
         return None
     indicator = raw.get("credit_debit_indicator")
     if indicator == "DBIT":
@@ -468,8 +469,8 @@ def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
     for balance in ranked:
         amount = balance.get("balance_amount") or {}
         try:
-            return float(amount.get("amount")), str(amount.get("currency") or "EUR")
-        except (TypeError, ValueError):
+            return float(amount["amount"]), str(amount.get("currency") or "EUR")
+        except (KeyError, TypeError, ValueError):
             continue
     return None
 

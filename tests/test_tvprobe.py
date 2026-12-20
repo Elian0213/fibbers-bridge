@@ -307,14 +307,7 @@ async def test_a_large_settings_tree_is_mined_before_it_is_trimmed() -> None:
     zero nodes and the summary called it a stub. Nodes must be counted from the
     parsed body first, and only then dropped from the response.
     """
-    structure = {
-        "node": {
-            "node_id": n,
-            "string_id": f"setting_{n}",
-            "type": "int",
-        }
-        for n in [1]
-    }
+    structure: dict = {"node": {"node_id": 1, "string_id": "setting_1", "type": "int"}}
     structure["nodes"] = [{"node_id": i, "string_id": f"s{i}"} for i in range(200)]
     body = _Response(200, structure)
     assert len(body.content) > 4096, "fixture must exceed the inline preview cap"

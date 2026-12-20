@@ -15,9 +15,10 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Iterable
+from typing import Any
 
 from .banklogic import Classified
 from .payday import DEFAULT_RULE, HolidayCheck, Period, PaydayRule, no_holidays, paydays_through

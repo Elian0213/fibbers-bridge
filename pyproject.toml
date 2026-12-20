@@ -3,3 +3,37 @@
 # have to decorate every coroutine test with @pytest.mark.asyncio.
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "BLE", "PLC0415"]
+# Long lines are data (keyword lists, fixtures); zip(strict=) adds noise to pairs
+# that are equal length by construction.
+ignore = ["E501", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["PLC0415"]
+
+[tool.mypy]
+python_version = "3.14"
+# The bank modules. The TV modules, the flows and the service table type against
+# Home Assistant's own schema library, which voluptuous doesn't satisfy statically.
+files = [
+    "custom_components/fibbers_bridge/bank.py",
+    "custom_components/fibbers_bridge/bank_sensor.py",
+    "custom_components/fibbers_bridge/banklogic.py",
+    "custom_components/fibbers_bridge/bankquery.py",
+    "custom_components/fibbers_bridge/diagnostics.py",
+    "custom_components/fibbers_bridge/enablebanking.py",
+    "custom_components/fibbers_bridge/goal.py",
+    "custom_components/fibbers_bridge/merchants.py",
+    "custom_components/fibbers_bridge/payday.py",
+]
+follow_imports = "silent"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
