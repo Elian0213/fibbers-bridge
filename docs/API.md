@@ -160,7 +160,7 @@ The value is in the status codes, which `getReq` otherwise collapses to `None`:
 | --- | --- | --- |
 | `available` | 200 | present, possibly unadvertised — usable via the library's `force=True` |
 | `not_implemented` | 404 | this firmware genuinely lacks it |
-| `forbidden` | 401/403 | implemented but refused — a pairing problem, not a missing feature |
+| `forbidden` | 401/403 | refused. 401 is a pairing problem; Titan OS answers 403 for paths it doesn't implement ([TITANOS.md](TITANOS.md)) |
 | `unreachable` | — | no answer; TV asleep or off the network |
 
 ```jsonc

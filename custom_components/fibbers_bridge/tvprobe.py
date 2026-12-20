@@ -13,8 +13,8 @@ outcomes stay distinguishable:
 
 * **200** — present but unadvertised; the library's `force=True` path can use it.
 * **404** — genuinely not implemented on this firmware. Nothing to build on.
-* **401/403** — implemented but refused: a pairing/permission problem, not a
-  missing capability.
+* **401** — refused: a pairing problem. **403** is how Titan OS answers a path it
+  doesn't implement (docs/TITANOS.md), so it rarely means "re-pair".
 
 `getReq` collapses all three to `None` (and caches the path as dead), which is
 correct for normal operation and useless for a diagnostic — so we issue the
@@ -196,11 +196,16 @@ def summarise(
             "and picture profiles cannot be set over the API — remote key macros "
             "are the only route."
         )
+    if verdict == "forbidden" and settings.get("status") == 403:
+        return False, (
+            "The TV refused the settings endpoint (403). Titan OS answers 403 for "
+            "paths it doesn't implement, so remote key macros are the likely route; "
+            "re-pairing only helps if /system fails as well."
+        )
     if verdict == "forbidden":
         return False, (
-            "The settings endpoint exists but refused the request (401/403). That "
-            "is a pairing/permission problem, not a missing feature — re-pair the "
-            "TV and probe again."
+            "The settings endpoint refused the request (401), a pairing problem: "
+            "re-pair the TV and probe again."
         )
     if verdict == "unreachable":
         return False, (

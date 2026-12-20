@@ -106,10 +106,17 @@ def test_summarise_flags_a_200_with_no_nodes_as_a_stub() -> None:
 
 def test_summarise_distinguishes_missing_from_refused() -> None:
     _, missing = summarise({SETTINGS_PATH: {"verdict": "not_implemented"}}, 0)
-    _, refused = summarise({SETTINGS_PATH: {"verdict": "forbidden"}}, 0)
+    _, refused = summarise({SETTINGS_PATH: {"verdict": "forbidden", "status": 401}}, 0)
     assert "key macros" in missing
     assert "re-pair" in refused
     assert missing != refused
+
+
+def test_summarise_reads_a_titan_403_as_not_implemented() -> None:
+    # Titan OS answers 403 for paths it doesn't have (docs/TITANOS.md)
+    _, summary = summarise({SETTINGS_PATH: {"verdict": "forbidden", "status": 403}}, 0)
+    assert "doesn't implement" in summary
+    assert "key macros" in summary
 
 
 def test_summarise_handles_an_unreachable_tv() -> None:
