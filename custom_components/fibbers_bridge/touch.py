@@ -45,6 +45,7 @@ class TouchLane:
         self._latest = (500, 500)
         self._pressed = False
         self._watchdog: asyncio.TimerHandle | None = None
+        self._release_task: asyncio.Task[None] | None = None
 
     async def touch(self, send: Sender, mode: str, x: int, y: int) -> None:
         """Apply one press/hold/release phase, in order, coalescing queued holds."""
@@ -105,7 +106,13 @@ class TouchLane:
                 await call()
 
     def cancel(self) -> None:
-        """Drop the watchdog (integration unload)."""
+        """Drop the watchdog and any stale release in flight (Home Assistant stop)."""
+        self._drop_watchdog()
+        if self._release_task is not None:
+            self._release_task.cancel()
+            self._release_task = None
+
+    def _drop_watchdog(self) -> None:
         if self._watchdog is not None:
             self._watchdog.cancel()
             self._watchdog = None
@@ -117,21 +124,27 @@ class TouchLane:
 
     def _set_pressed(self, pressed: bool, send: Sender) -> None:
         self._pressed = pressed
-        self.cancel()
+        self._drop_watchdog()
         if pressed:
-            loop = asyncio.get_running_loop()
-            self._watchdog = loop.call_later(
-                STALE_S, lambda: loop.create_task(self._stale_release(send))
+            self._watchdog = asyncio.get_running_loop().call_later(
+                STALE_S, self._start_stale_release, send
+            )
+
+    def _start_stale_release(self, send: Sender) -> None:
+        self._watchdog = None
+        if self._pressed:
+            self._release_task = asyncio.get_running_loop().create_task(
+                self._stale_release(send)
             )
 
     async def _stale_release(self, send: Sender) -> None:
-        self._watchdog = None
-        if not self._pressed:
-            return
         _LOGGER.debug("Fibbers Bridge: releasing a touch left pressed for %ss", STALE_S)
-        async with self._lock:
-            if self._pressed:
-                await self._safety_release(send)
+        try:
+            async with self._lock:
+                if self._pressed:
+                    await self._safety_release(send)
+        finally:
+            self._release_task = None
 
     async def _safety_release(self, send: Sender) -> None:
         self._set_pressed(False, send)
