@@ -887,6 +887,11 @@ async def _ws_probe_subscribe(
     notebook = msg["notebook"]
     journal = probe.get_journal(hass)
     await journal.ensure_loaded()
+    try:
+        entries = journal.entries(notebook)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
+        return
 
     @callback
     def _forward(entry: dict[str, Any]) -> None:
@@ -894,11 +899,8 @@ async def _ws_probe_subscribe(
 
     connection.subscriptions[msg["id"]] = probe.add_probe_subscriber(hass, notebook, _forward)
     connection.send_result(msg["id"])
-    try:
-        for entry in journal.entries(notebook):
-            connection.send_message(websocket_api.event_message(msg["id"], entry))
-    except HomeAssistantError:
-        pass  # unknown notebook — nothing to replay
+    for entry in entries:
+        connection.send_message(websocket_api.event_message(msg["id"], entry))
 
 
 @websocket_api.websocket_command(

@@ -90,3 +90,13 @@ async def test_probe_websocket_needs_admin(
     reply = await client.receive_json()
     assert not reply["success"]
     assert reply["error"]["code"] == "unauthorized"
+
+
+async def test_subscribe_to_an_unknown_notebook(hass: HomeAssistant, hass_ws_client) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fibbers_bridge/probe_subscribe", "notebook": "nope"})
+    reply = await client.receive_json()
+    assert not reply["success"]
+    assert reply["error"]["code"] == "not_found"
+    assert not hass.data[DOMAIN].get("probe_subscribers")
