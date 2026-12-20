@@ -90,6 +90,43 @@ def test_keywords_match_whole_words_only() -> None:
     assert bl.categorize({"shop": "Uber BV"}, rules, cats) == "vervoer"
 
 
+def test_ampersand_star_and_prefix_keywords() -> None:
+    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
+    assert bl.categorize({"shop": "H & M Centrum"}, rules, cats) == "kleding"
+    assert bl.categorize({"shop": "H &M 0042"}, rules, cats) == "kleding"
+    assert bl.categorize({"shop": "Jack & Jones 0042"}, rules, cats) == "kleding"
+    # A "*" glues terminal prefixes on: BCK*MCDONALDS is still McDonald's.
+    assert bl.categorize({"shop": "BCK*MCDONALDS 0815"}, rules, cats) == "eten_buiten"
+    assert bl.categorize({"shop": "McDonalds Centrum"}, rules, cats) == "eten_buiten"
+    # "ns*" catches station kiosks written as one word.
+    assert bl.categorize({"shop": "NSDorpstad"}, rules, cats) == "vervoer"
+    assert bl.categorize({"shop": "Hornbach Bouwmarkt"}, rules, cats) == "winkelen"
+    rules2, cats2 = bl.parse_rules("winkelen: *, ab*")
+    assert bl.categorize({"shop": "Abcdef"}, rules2, cats2) == "winkelen"
+    assert bl.categorize({"shop": "Xyz"}, rules2, cats2) == "overig"
+
+
+@pytest.mark.parametrize(
+    ("shop", "category"),
+    [
+        ("Dienst Uitvoering Onderwijs", "vaste_lasten"),
+        ("Het CAK", "vaste_lasten"),
+        ("Infomedics", "vaste_lasten"),
+        ("Kosten ING", "vaste_lasten"),
+        ("Kaufland 0042", "boodschappen"),
+        ("Catering De Hoek", "eten_buiten"),
+        ("Bouwmarkt Dorp", "winkelen"),
+        ("Intratuin Dorp", "winkelen"),
+        ("MMS Online Nederland", "winkelen"),
+        ("Rituals 0099", "winkelen"),
+        ("Galeria", "winkelen"),
+    ],
+)
+def test_default_rules_new_keywords(shop: str, category: str) -> None:
+    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
+    assert bl.categorize({"shop": shop}, rules, cats) == category
+
+
 def test_mcc_fallback_then_overig() -> None:
     rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
     assert bl.categorize({"shop": "Small Corner Shop", "mcc": "5411"}, rules, cats) == "boodschappen"
@@ -111,6 +148,12 @@ def test_normalize_direction_and_pending() -> None:
     # No counterparty: fall back to the description for the shop name.
     nameless = raw(3, name="", text="CCV*BAKKER BART")
     assert bl.normalize(nameless)["shop"] == "CCV*BAKKER BART"
+
+
+def test_normalize_keeps_the_time() -> None:
+    card = bl.normalize(raw(4.5, text="Pasvolgnr: 001 10-12-2026 08:41 Transactie: X1"))
+    assert card["t"] == "08:41"
+    assert "t" not in bl.normalize(raw(4.5, text="Factuur 123"))
 
 
 def test_signed_amount_without_indicator() -> None:
@@ -184,6 +227,33 @@ def test_classify_kinds() -> None:
         "id:4": ("refund", "kleding"),
         "id:5": ("extra_income", None),
     }
+
+
+def test_transfers_to_the_goal_savings_account_are_savings() -> None:
+    from custom_components.fibbers_bridge.merchants import savings_key
+
+    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
+    txs = bl.merge(
+        {},
+        [
+            raw(600, name="J. Voorbeeld", text="Naar Oranje Spaarrekening A1234567", ref="1"),
+            raw(150, out=False, name="Oranje Spaarrekening A1234567", ref="2"),
+            raw(80, name="J. Voorbeeld", text="Naar Oranje Spaarrekening Z7654321", ref="3"),
+            raw(90, name="Spaarpot", iban="NL00BANK0000000002", ref="4"),
+        ],
+    )
+    items = bl.classify(
+        txs,
+        rules=rules,
+        categories=cats,
+        own_ibans=set(),
+        salary_keywords=[],
+        savings_ibans=frozenset({"NL00BANK0000000002"}),
+        savings_keys=frozenset({savings_key("A1234567")}),
+    )
+    kinds = {i.key: i.kind for i in items}
+    # Never spending or extra income; the other own savings account is "own".
+    assert kinds == {"id:1": "savings", "id:2": "savings", "id:3": "own", "id:4": "savings"}
 
 
 def test_category_totals_in_period_with_refunds() -> None:

@@ -20,6 +20,8 @@ import hashlib
 import re
 from typing import Any, Iterable
 
+from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
+
 # The Fibbers finance categories, in display order. `overig` is the fallback.
 CATEGORIES: tuple[str, ...] = (
     "wonen",
@@ -37,18 +39,19 @@ FALLBACK_CATEGORY = "overig"
 
 # Default rules, one line per category: `category: keyword, keyword, …`.
 # A keyword matches the counterparty name or the description, case-insensitive,
-# on word boundaries (so "ns" matches "NS Groep" but not "Hornbach"). These are
+# on word boundaries (so "ns" matches "NS Groep" but not "Hornbach"). A keyword
+# ending in `*` matches words starting with it ("ns*" matches "NSDorpstad"). These are
 # Dutch merchants because Fibbers started in the Netherlands; everyone edits
 # them in the integration's options.
 DEFAULT_RULES = """\
 wonen: huur, hypotheek, vve, woonstichting, woningstichting, ymere, eigen haard, de alliantie, vestia, portaal, mitros
-vaste_lasten: vattenfall, eneco, essent, greenchoice, vandebron, budget energie, energiedirect, oxxio, ziggo, kpn, odido, t-mobile, vodafone, simyo, lebara, youfone, netflix, spotify, disney, videoland, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis, ditzo, ohra, interpolis, centraal beheer, fbto, univé, unive, anwb, waternet, vitens, evides, dunea, brabant water, pwn, oasen, waterschap, gemeente, duo
-boodschappen: albert heijn, ah to go, jumbo, lidl, aldi, plus, dirk, dekamarkt, nettorama, coop, spar, vomar, hoogvliet, picnic, ekoplaza, crisp, poiesz, jan linders, boni, makro, sligro, flink, getir
-eten_buiten: thuisbezorgd, takeaway, uber eats, deliveroo, mcdonald, burger king, kfc, domino, new york pizza, starbucks, subway, febo, restaurant, eetcafe, café, cafe, brasserie, pizzeria, sushi, lunchroom, bakkerij
+vaste_lasten: vattenfall, eneco, essent, greenchoice, vandebron, budget energie, energiedirect, oxxio, ziggo, kpn, odido, t-mobile, vodafone, simyo, lebara, youfone, netflix, spotify, disney, videoland, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis, ditzo, ohra, interpolis, centraal beheer, fbto, univé, unive, anwb, waternet, vitens, evides, dunea, brabant water, pwn, oasen, waterschap, gemeente, duo, dienst uitvoering onderwijs, het cak, infomedics, kosten ing
+boodschappen: albert heijn, ah to go, jumbo, lidl, aldi, plus, dirk, dekamarkt, nettorama, coop, spar, vomar, hoogvliet, picnic, ekoplaza, crisp, poiesz, jan linders, boni, makro, sligro, flink, getir, kaufland
+eten_buiten: thuisbezorgd, takeaway, uber eats, deliveroo, mcdonald, mcdonalds, burger king, kfc, domino, new york pizza, starbucks, subway, febo, restaurant, eetcafe, café, cafe, brasserie, pizzeria, sushi, lunchroom, bakkerij, catering
 kleding: zara, h&m, primark, c&a, uniqlo, zalando, about you, we fashion, jack & jones, scotch & soda, shoeby, nike, adidas, vans, schuurman schoenen, van haren, omoda, the sting
-winkelen: bol.com, amazon, coolblue, mediamarkt, action, hema, ikea, blokker, kruidvat, etos, trekpleister, gamma, praxis, karwei, hornbach, wehkamp, aliexpress, temu, shein, kwantum, xenos, flying tiger, intertoys, bruna, ako
+winkelen: bol.com, amazon, coolblue, mediamarkt, action, hema, ikea, blokker, kruidvat, etos, trekpleister, gamma, praxis, karwei, hornbach, wehkamp, aliexpress, temu, shein, kwantum, xenos, flying tiger, intertoys, bruna, ako, bouwmarkt, intratuin, mms online, rituals, galeria
 uitjes: pathe, pathé, vue, kinepolis, efteling, walibi, ticketmaster, eventim, paylogic, ticketswap, see tickets, museum, dierentuin, artis, blijdorp, bowling, escape room
-vervoer: ns, ns groep, ov-chipkaart, translink, gvb, ret, htm, arriva, connexxion, qbuzz, keolis, ebs, shell, bp, esso, tango, tinq, texaco, totalenergies, avia, gulf, q-park, parkmobile, yellowbrick, easypark, swapfiets, uber, bolt, felyx, greenwheels, mywheels, snappcar
+vervoer: ns, ns*, ns groep, ov-chipkaart, translink, gvb, ret, htm, arriva, connexxion, qbuzz, keolis, ebs, shell, bp, esso, tango, tinq, texaco, totalenergies, avia, gulf, q-park, parkmobile, yellowbrick, easypark, swapfiets, uber, bolt, felyx, greenwheels, mywheels, snappcar
 eenmalig:
 overig:
 """
@@ -100,8 +103,23 @@ def parse_keywords(text: str) -> list[str]:
 
 
 def _keyword_pattern(keyword: str) -> re.Pattern[str]:
-    # Word-ish boundaries that also work around "&", "." and "/" in names.
-    return re.compile(r"(?<![a-z0-9])" + re.escape(keyword) + r"(?![a-z0-9])")
+    """Word-ish boundaries that also work around "&", "." and "/" in names.
+
+    `&` matches with or without spaces around it ("h&m" finds "H & M"), and a
+    trailing `*` makes the keyword a prefix.
+    """
+    prefix = keyword.endswith("*")
+    keyword = keyword.rstrip("*").strip()
+    if not keyword:
+        return re.compile(r"(?!)")
+    body = r"\s*&\s*".join(re.escape(part.strip()) for part in keyword.split("&"))
+    tail = r"[a-z0-9]*" if prefix else r"(?![a-z0-9])"
+    return re.compile(r"(?<![a-z0-9])" + body + tail)
+
+
+def _haystack(tx: dict[str, Any]) -> str:
+    # Terminal prefixes glue the name on with a "*" (BCK*SHOP); read it as a space.
+    return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
 
 
 def parse_rules(text: str) -> tuple[list[Rule], list[str]]:
@@ -131,9 +149,31 @@ def parse_rules(text: str) -> tuple[list[Rule], list[str]]:
     return rules, categories
 
 
+def add_keyword(text: str, category: str, keyword: str) -> str:
+    """The rules text with `keyword` added to `category`'s line (or a new line)."""
+    keyword = " ".join(keyword.lower().split())
+    if not keyword or any(ch in keyword for ch in ",:#"):
+        raise RulesError("a keyword can't be empty or contain , : or #")
+    category = slug(category)
+    rules, categories = parse_rules(text)
+    if category not in categories:
+        raise RulesError(f"no category {category!r} in the rules")
+    if any(r.category == category and r.keyword == keyword for r in rules):
+        return text
+    lines = (text or "").splitlines()
+    for i, raw in enumerate(lines):
+        body, hash_, comment = raw.partition("#")
+        name, colon, rest = body.partition(":")
+        if colon and slug(name) == category:
+            joined = f"{rest.rstrip()}, {keyword}" if rest.strip() else f" {keyword}"
+            lines[i] = f"{name}:{joined}" + (f" {hash_}{comment}" if hash_ else "")
+            return "\n".join(lines) + "\n"
+    return "\n".join([*lines, f"{category}: {keyword}"]) + "\n"
+
+
 def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str]) -> str:
     """First matching keyword wins; then the MCC code; then `overig`."""
-    haystack = f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower()
+    haystack = _haystack(tx)
     for rule in rules:
         if rule.pattern.search(haystack):
             return rule.category
@@ -144,7 +184,7 @@ def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str])
 
 
 def matches_any(tx: dict[str, Any], keywords: list[str]) -> bool:
-    haystack = f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower()
+    haystack = _haystack(tx)
     return any(_keyword_pattern(k).search(haystack) for k in keywords)
 
 
@@ -209,7 +249,8 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
 
     Keys: `d` booking date (ISO), `a` signed amount (negative = money out),
     `shop` counterparty name, `text` description, `iban` counterparty IBAN,
-    `mcc` merchant category code. Only booked transactions are kept: pending ones
+    `mcc` merchant category code, and `t` the time (`HH:MM`) when the bank gives
+    one. Only booked transactions are kept: pending ones
     reappear later as booked with another id and would be counted twice.
     """
     status = raw.get("status")
@@ -230,7 +271,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
     if not shop:
         # Card payments at some banks only carry the merchant in the description.
         shop = text[:60]
-    return {
+    tx = {
         "d": day[:10],
         "a": round(amount, 2),
         "shop": shop[:80],
@@ -238,6 +279,9 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
         "iban": iban,
         "mcc": raw.get("merchant_category_code"),
     }
+    if time := parse_time(text, raw):
+        tx["t"] = time
+    return tx
 
 
 def _entry_reference(raw: dict[str, Any]) -> str | None:
@@ -310,7 +354,7 @@ class Classified:
 
     key: str
     tx: dict[str, Any]
-    kind: str  # "spend" | "refund" | "own" | "salary" | "extra_income"
+    kind: str  # "spend" | "refund" | "own" | "savings" | "salary" | "extra_income"
     category: str | None
 
 
@@ -321,11 +365,25 @@ def classify(
     categories: list[str],
     own_ibans: set[str],
     salary_keywords: list[str],
+    savings_ibans: frozenset[str] = frozenset(),
+    savings_keys: frozenset[str] = frozenset(),
+    savings_pattern: re.Pattern[str] = SAVINGS_RE,
 ) -> list[Classified]:
-    """Tell spending, refunds, own transfers, salary and extra income apart."""
+    """Tell spending, refunds, own transfers, salary and extra income apart.
+
+    Transfers to or from the savings account of the goal (`savings_ibans` for a
+    linked one, `savings_keys` for one only known from transfers) are `savings`;
+    other own accounts, including any savings account a transfer names (found
+    with `savings_pattern`), are `own`. Neither is spending or income.
+    """
     out: list[Classified] = []
     for key, tx in transactions.items():
-        if tx.get("iban") and tx["iban"] in own_ibans:
+        iban = tx.get("iban")
+        number = savings_number(tx, savings_pattern)
+        if (iban and iban in savings_ibans) or (number and savings_key(number) in savings_keys):
+            out.append(Classified(key, tx, "savings", None))
+            continue
+        if (iban and iban in own_ibans) or number:
             out.append(Classified(key, tx, "own", None))
             continue
         if tx["a"] < 0:
