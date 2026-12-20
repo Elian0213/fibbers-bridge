@@ -715,7 +715,7 @@
           "goal_amount": "Savings you want on the goal date. 0 turns the goal off.",
           "goal_date": "A payday on this date still counts.",
           "savings_balance_entity": "Only for a savings account that isn't linked: where its balance comes from.",
-          "household_income": "Per payday, everything that comes in. Empty: the average salary and extra income of the last 6 periods.",
+          "household_income": "Per payday, everything that comes in. Empty: the average salary and extra income of the last 6 complete periods.",
           "fixed_categories": "Paid every period whatever you do. Everything else is variable spending.",
           "plan_entity": "The input_select with the current plan.",
           "budget_pattern": "Entity id of a category's budget per period; {category} and {plan} are filled in."

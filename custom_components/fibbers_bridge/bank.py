@@ -101,7 +101,7 @@ REDERIVE_EVERY = timedelta(minutes=5)
 DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 
 MAX_PERIODS = 13  # salary periods kept for bank_periods and queries
-AVERAGE_PERIODS = 6  # periods the goal's averages look at
+AVERAGE_PERIODS = 6  # complete periods the goal's averages look at
 HOLIDAY_YEARS = (-2, 12)  # years around this one whose holidays are loaded
 
 
@@ -839,7 +839,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         """The wallets and the goal: goal mode with a goal and a savings balance,
         plan mode with the plan's budgets, else nothing to spend against."""
         today, period = view.today, view.period
-        rows = view.rows[-AVERAGE_PERIODS:]
+        rows = view.rows[-(AVERAGE_PERIODS + 1) :]  # plus the running one
         budgets = self._plan_budgets(plan)
         balance = self._savings_balance()
         target = self._goal(today, goal_amount, goal_date)
