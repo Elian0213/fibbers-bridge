@@ -491,3 +491,22 @@ async def test_last_week_reads_the_kept_budgets_after_a_restart(
         DOMAIN, "bank_day_budget", {"date": "2026-12-20"}, blocking=True, return_response=True
     )
     assert result["today"]["budget"] == kept
+
+
+async def test_money_health_sensor(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    state = hass.states.get("sensor.household_money_health")
+    # 2,100 short of the goal is more than a quarter of it.
+    assert state.state == "attention"
+    assert state.attributes["options"] == ["good", "almost", "attention"]
+    assert state.attributes["signals"] == [
+        {"level": "bad", "key": "savings_behind", "params": {"shortfall": 2100}},
+        {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
+    ]
+    assert state.attributes["advice"] == [
+        {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}},
+        {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
+    ]

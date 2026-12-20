@@ -24,7 +24,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import day_budget, fixed_costs, income, merchants, payday, savings
+from . import day_budget, fixed_costs, health, income, merchants, payday, savings
 from .bank import HOUSEHOLD, BankCoordinator, household
 from .banklogic import Classified
 from .const import (
@@ -176,6 +176,7 @@ class HouseholdData:
     plan: day_budget.Plan
     spent: dict[date, float]  # variable spending per day
     day_budget: dict[str, Any]  # day_budget.view for today
+    health: dict[str, Any]  # verdict, signals, advice
 
     def day_budget_on(self, day: date) -> dict[str, Any]:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
@@ -274,6 +275,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
         plan = self._plan(today, period, main, incomes, costs, balances, saved, spent)
         self._remember(today, plan.budget(today))
+        today_view = day_budget.view(plan, today, spent)
         return HouseholdData(
             today=today,
             period=period,
@@ -288,7 +290,43 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             savings=saved,
             plan=plan,
             spent=spent,
-            day_budget=day_budget.view(plan, today, spent),
+            day_budget=today_view,
+            health=self._health(plan, today_view, period, incomes, costs, saved, flows),
+        )
+
+    def _health(
+        self,
+        plan: day_budget.Plan,
+        view: dict[str, Any],
+        period: payday.Period,
+        incomes: list[income.Income],
+        costs: list[fixed_costs.FixedCost],
+        saved: dict[str, Any],
+        flows: list[savings.Flow],
+    ) -> dict[str, Any]:
+        today, end = plan.inputs.today, plan.inputs.period_end
+        tomorrow = today + timedelta(days=1)
+        due = [c for c in costs if c.due(today, end, today)]
+        return health.evaluate(
+            health.Inputs(
+                last_week_spent=view["last_week"]["spent"],
+                last_week_budget=view["last_week"]["budget"],
+                last_week_days_over=view["last_week"]["days_over"],
+                today_left=view["today"]["left"],
+                per_day=plan.budget(tomorrow) or 0.0,
+                until=plan.segment(tomorrow).end,
+                goal=saved["goal"],
+                shortfall=saved["shortfall"],
+                needed_per_payday=saved["needed_per_payday"],
+                next_payday=max(period.next_payday, tomorrow),
+                fixed_open=fixed_costs.open_total(due, today, end, today),
+                fixed_open_count=len(due),
+                current=plan.inputs.available - plan.inputs.spent_today,
+                withdrawn=-sum(a for d, a in flows if a < 0 and d >= period.start),
+                late=[
+                    health.Late(i.person, (today - i.next_date).days) for i in incomes if i.late
+                ],
+            )
         )
 
     def _plan(

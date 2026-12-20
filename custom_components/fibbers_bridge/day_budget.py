@@ -93,11 +93,14 @@ class Plan:
     until: date  # the last day today's money has to last
     history: Mapping[date, float] = field(default_factory=dict)  # budgets that applied
 
+    def segment(self, day: date) -> Segment:
+        """The days from today on that share `day`'s budget; past the plan, its last."""
+        return next((s for s in self.segments if s.start <= day <= s.end), self.segments[-1])
+
     def budget(self, day: date) -> float | None:
         if day < self.inputs.today:
             return self.history.get(day)
-        segment = next((s for s in self.segments if s.start <= day <= s.end), self.segments[-1])
-        return segment.per_day
+        return self.segment(day).per_day
 
 
 def plan(inputs: Inputs, history: Mapping[date, float] | None = None) -> Plan:

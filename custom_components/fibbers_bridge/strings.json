@@ -860,6 +860,14 @@
       },
       "day_budget": {
         "name": "Day budget"
+      },
+      "money_health": {
+        "name": "Money health",
+        "state": {
+          "good": "Good",
+          "almost": "Almost",
+          "attention": "Needs attention"
+        }
       }
     }
   },

@@ -16,7 +16,8 @@ and history are websocket queries (bank_query, bank_periods), not sensors.
 Transaction lists are kept out of the recorder.
 
 The entry that hosts the household adds the household's sensors, on a device
-named Household: `sensor.household_day_budget` and `sensor.household_savings`.
+named Household: `sensor.household_day_budget`, `sensor.household_money_health` and
+`sensor.household_savings`.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from homeassistant.util import dt as dt_util
 from .bank import BankCoordinator, BankData, period_view
 from .bank_household import BANKS, HouseholdCoordinator, HouseholdData
 from .const import CONF_ASPSP, DOMAIN, OPT_GOAL_AMOUNT
+from .health import VERDICTS
 from .household import account_key, account_label
 
 if TYPE_CHECKING:
@@ -66,7 +68,9 @@ async def async_setup_entry(
     entities.append(AccessEndsSensor(coordinator))
     host = hass.data[DOMAIN][BANKS].host
     if host is not None and host.config_entry.entry_id == entry.entry_id:
-        entities.extend(cls(host) for cls in (DayBudgetSensor, HouseholdSavingsSensor))
+        entities.extend(
+            cls(host) for cls in (DayBudgetSensor, MoneyHealthSensor, HouseholdSavingsSensor)
+        )
     _remove_stale(hass, entry, {e.unique_id for e in entities})
     async_add_entities(entities)
 
@@ -430,3 +434,22 @@ class DayBudgetSensor(_HouseholdMoney):
             "incomes": [i.as_dict() for i in data.incomes],
             "fixed_costs": [c.as_dict(data.period.start) for c in data.fixed_costs],
         }
+
+
+class MoneyHealthSensor(_HouseholdEntity):
+    """Good, almost or attention, with the signals behind it and what would help."""
+
+    _key = "money_health"
+    _attr_translation_key = "money_health"
+    _attr_icon = "mdi:heart-pulse"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(VERDICTS)
+    _unrecorded_attributes = frozenset({"signals", "advice"})
+
+    @property
+    def native_value(self) -> str:
+        return self._data.health["verdict"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"signals": self._data.health["signals"], "advice": self._data.health["advice"]}

@@ -31,6 +31,7 @@ files = [
     "custom_components/fibbers_bridge/bank_household.py",
     "custom_components/fibbers_bridge/enablebanking.py",
     "custom_components/fibbers_bridge/fixed_costs.py",
+    "custom_components/fibbers_bridge/health.py",
     "custom_components/fibbers_bridge/goal.py",
     "custom_components/fibbers_bridge/household.py",
     "custom_components/fibbers_bridge/income.py",
