@@ -13,6 +13,10 @@ all three:
 - a timeout on every pyatv call, and a best-effort release when a press/hold
   fails or a pressed touch goes quiet for `STALE_S`.
 
+Swipes are streamed here rather than via pyatv's `touch.swipe`: it sends the first
+hold right after the press and overshoots the end on its last step, so the release
+drags back (pyatv #2914).
+
 Pure asyncio, no Home Assistant or pyatv imports, so it is unit-testable alone.
 """
 
@@ -26,6 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CALL_TIMEOUT_S = 3.0
 STALE_S = 5.0
+STEP_S = 0.016  # pyatv's TOUCHPAD_DELAY_MS
 
 # send(mode, x, y): perform one touch phase against the live pyatv object.
 Sender = Callable[[str, int, int], Awaitable[None]]
@@ -65,10 +70,38 @@ class TouchLane:
                 raise
             self._set_pressed(mode != "release", send)
 
-    async def exclusive(self, call: Callable[[], Awaitable[None]]) -> None:
-        """Run a self-contained gesture (a whole swipe) with the lane held."""
+    async def swipe(
+        self, send: Sender, sx: int, sy: int, ex: int, ey: int, duration_ms: int
+    ) -> None:
+        """Stream press → holds → release along the start-end segment."""
         async with self._lock:
-            async with asyncio.timeout(CALL_TIMEOUT_S + 10):
+            self._latest = (sx, sy)
+            loop = asyncio.get_running_loop()
+            try:
+                async with asyncio.timeout(duration_ms / 1000 + CALL_TIMEOUT_S):
+                    await self._send(send, "press", sx, sy)
+                    self._set_pressed(True, send)
+                    begin = loop.time()
+                    span = duration_ms / 1000
+                    while True:
+                        await asyncio.sleep(STEP_S)
+                        frac = (loop.time() - begin) / span
+                        if frac >= 1:
+                            break
+                        point = _lerp(sx, ex, frac), _lerp(sy, ey, frac)
+                        self._latest = point
+                        await self._send(send, "hold", *point)
+                    self._latest = (ex, ey)
+                    await self._send(send, "release", ex, ey)
+                    self._set_pressed(False, send)
+            except BaseException:
+                await self._safety_release(send)
+                raise
+
+    async def exclusive(self, call: Callable[[], Awaitable[None]]) -> None:
+        """Run one self-contained call (a click, a key press) with the lane held."""
+        async with self._lock:
+            async with asyncio.timeout(CALL_TIMEOUT_S):
                 await call()
 
     def cancel(self) -> None:
@@ -76,6 +109,11 @@ class TouchLane:
         if self._watchdog is not None:
             self._watchdog.cancel()
             self._watchdog = None
+
+    @staticmethod
+    async def _send(send: Sender, mode: str, x: int, y: int) -> None:
+        async with asyncio.timeout(CALL_TIMEOUT_S):
+            await send(mode, x, y)
 
     def _set_pressed(self, pressed: bool, send: Sender) -> None:
         self._pressed = pressed
@@ -103,6 +141,10 @@ class TouchLane:
                 await send("release", x, y)
         except Exception:  # noqa: BLE001 - best effort; the original error wins
             _LOGGER.debug("Fibbers Bridge: safety release failed", exc_info=True)
+
+
+def _lerp(a: int, b: int, frac: float) -> int:
+    return round(a + (b - a) * min(max(frac, 0.0), 1.0))
 
 
 def lane_for(store: dict, device_id: str) -> TouchLane:

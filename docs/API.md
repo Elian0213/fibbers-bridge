@@ -21,6 +21,17 @@ Swipe across the touch surface.
 | `end_x`, `end_y` | int | ✓ | — | 0–1000 |
 | `duration_ms` | int | | 500 | 1–10000 |
 
+The bridge streams the swipe itself (press, a hold every 16 ms on the straight line
+from start to end, release at the end) instead of calling pyatv's `touch.swipe`. pyatv
+sends its first hold with no gap after the press, and its last step can overshoot the
+end point, so the release drags the finger back the other way (pyatv #2914).
+
+tvOS also cares where a swipe starts. On an Apple TV 4K (tvOS 27), right→left swipes
+from 900 to 100 work every time. Left→right swipes are reliable when they start well
+in from the left edge and finish at the right one: 400→1000 at 200 ms works even
+back-to-back. 100→900 can be ignored, and repeating 200→1000 can be read in reverse
+([#1](https://github.com/Elian0213/fibbers-bridge/issues/1)).
+
 ### `fibbers_bridge.atv_touch`
 One touch phase at a point — chain `press` → (`hold`…) → `release` for a custom gesture.
 
@@ -38,6 +49,20 @@ Click the surface (a select).
 | `device_id` | string | ✓ | — | an `apple_tv` device |
 | `action` | enum | | `single` | `single` \| `double` \| `hold` |
 
+### `fibbers_bridge.atv_key`
+Press a Siri Remote button over Companion HID. It goes to the app in the
+**foreground**. `media_player.media_play_pause` uses pyatv's MRP remote, which acts on
+the "now playing" app, so from the home screen it can start Apple Music instead of
+pausing what is on screen.
+
+| Field | Type | Req | Default | Values |
+| --- | --- | --- | --- | --- |
+| `device_id` | string | ✓ | — | an `apple_tv` device |
+| `key` | enum | ✓ | — | `play_pause` \| `select` \| `menu` \| `home` \| `up` \| `down` \| `left` \| `right` \| `volume_up` \| `volume_down` \| `channel_up` \| `channel_down` \| `screensaver` \| `guide` \| `control_center` |
+| `action` | enum | | `single` | `single` \| `double` \| `hold`; only for `up` `down` `left` `right` `select` `menu` `home` |
+
+Fails with a clear error when the Apple TV has no Companion connection.
+
 ---
 
 ## Websocket commands (custom cards, low-latency)
@@ -47,6 +72,7 @@ input (e.g. a touchpad drag) — they reuse the frontend's open socket.
 
 - `fibbers_bridge/atv_swipe` — fields as `atv_swipe` above
 - `fibbers_bridge/atv_touch` — fields as `atv_touch` above
+- `fibbers_bridge/atv_key` — fields as `atv_key` above
 
 ```js
 const res = await hass.connection.sendMessagePromise({
@@ -209,7 +235,8 @@ TV reporting `available: false`).
 `fibbers_bridge.tv_settings_sweep` — `{ entry_id, start, end, step? }`, **returns**
 `{ scanned, found: [{ node_id, string_id, controllable, value }] }`. A diagnostic
 that reads a range of ids to find nodes the structure omits; a few hundred requests,
-so run it by hand, not from a dashboard.
+so run it by hand, not from a dashboard. Admin only; ids 0–100000, at most 2000 per
+sweep.
 
 Bodies are parsed by content type, not size: JSON up to 1 MB is parsed and mined
 for node ids, non-JSON never is. A parsed body over 4 KB is dropped from the
@@ -227,6 +254,9 @@ Runs the whole sequence server-side with fixed timing. A key is a name or
 addresses list item *N* by saturate-then-step; `anchor: "home"` prepends
 Back×3 → Home. Sent via the core `philips_js` remote where present, else the
 bridge's paired client.
+
+Limits: waits 0–10000 ms, `repeat` and `length + margin` at most 100, and at most
+500 key presses once expanded.
 
 `fibbers_bridge.tv_macro` — `{ entry_id, macro, args? }` and
 `fibbers_bridge.tv_macro_list` — `{ entry_id }` → `{ macros: [{ name, description,
@@ -250,6 +280,11 @@ so an observation is never lost.
 - `probe_note` — `{ notebook, text }`.
 - `probe_export` — `{ notebook }` → `{ markdown }`.
 - `probe_promote` — `{ notebook, name, entry_ids?, args? }` → `{ path, yaml }`.
+  `name` is 1–64 of `a-z 0-9 _ -` and becomes `config/fibbers_bridge/macros/<name>.yaml`.
+
+`probe_fire`, `probe_promote` and `probe_notebook_delete` are admin only (a fired
+`service` stimulus runs as the caller), as are the `probe_fire` / `probe_annotate`
+websocket commands.
 
 Websocket: `fibbers_bridge/probe_subscribe` (`{ notebook }` → streams entries,
 replays existing on subscribe), `probe_fire`, `probe_annotate`.

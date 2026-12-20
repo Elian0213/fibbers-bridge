@@ -22,6 +22,7 @@ def _fake_hub(*, pairing: bool = True) -> MagicMock:
     hub = MagicMock()
     hub.getSystem = AsyncMock()
     hub.setTransport = AsyncMock()
+    hub.aclose = AsyncMock()
     hub.pairRequest = AsyncMock(return_value={"auth_key": "k", "timestamp": 1})
     hub.pairGrant = AsyncMock(return_value=("user123", "pass456"))
     hub.system = {"name": "Living room TV", "model": "43PUS7608/12"}
@@ -79,6 +80,8 @@ async def test_pair_philips_tv(hass: HomeAssistant) -> None:
     assert data[CONF_USERNAME] == "user123"
     assert data[CONF_PASSWORD] == "pass456"
     assert data[CONF_SYSTEM]["model"] == "43PUS7608/12"
+    await hass.async_block_till_done()
+    hub.aclose.assert_awaited()
 
 
 async def test_pair_philips_wrong_pin_shows_error(hass: HomeAssistant) -> None:
@@ -127,3 +130,4 @@ async def test_cannot_connect_shows_error(hass: HomeAssistant) -> None:
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "philips"
     assert result["errors"] == {"base": "cannot_connect"}
+    assert hub.aclose.await_count == 2  # one client per API version tried

@@ -6,3 +6,6 @@ pytest-homeassistant-custom-component
 # exercised under test (runtime imports it lazily; the flow test patches
 # haphilipsjs.PhilipsTV).
 ha-philipsjs==3.2.5
+
+# The Apple TV service tests import pyatv.const (runtime imports it lazily).
+pyatv>=0.18.0

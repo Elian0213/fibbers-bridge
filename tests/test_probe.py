@@ -40,3 +40,33 @@ async def test_export_zero_entries_does_not_raise(hass: HomeAssistant) -> None:
     journal = await _journal(hass)
     nb = journal.create("empty", None, None)["id"]
     assert "# empty" in journal.export(nb)
+
+
+@pytest.mark.parametrize("name", ["../../configuration", "a/b", "..", "", "x" * 65, "Bad Name"])
+async def test_promote_rejects_unsafe_names(hass: HomeAssistant, tmp_path, name: str) -> None:
+    hass.config.config_dir = str(tmp_path)
+    journal = await _journal(hass)
+    nb = journal.create("n", None, None)["id"]
+    with pytest.raises(ServiceValidationError):
+        await journal.promote(nb, [], name, None)
+    assert not any(tmp_path.rglob("*.yaml"))
+
+
+async def test_promote_writes_inside_the_macros_dir(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    journal = await _journal(hass)
+    nb = journal.create("n", None, None)["id"]
+    result = await journal.promote(nb, [], "picture_style-2", None)
+    assert result["path"] == str(tmp_path / "fibbers_bridge" / "macros" / "picture_style-2.yaml")
+
+
+async def test_promote_schema_rejects_traversal(hass: HomeAssistant) -> None:
+    import voluptuous as vol
+
+    from custom_components.fibbers_bridge import _PROBE_PROMOTE_FIELDS
+
+    schema = vol.Schema(_PROBE_PROMOTE_FIELDS)
+    schema({"notebook": "n", "name": "picture_style"})
+    for name in ("ok/../x", "../x", "ok\n"):
+        with pytest.raises(vol.Invalid):
+            schema({"notebook": "n", "name": name})

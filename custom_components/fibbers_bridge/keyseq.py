@@ -17,6 +17,9 @@ from .const import (
     KEY_HOME,
     PER_KEY_SETTLE_MS,
     HOME_SETTLE_MS,
+    MAX_KEY_REPEAT,
+    MAX_KEY_STEPS,
+    MAX_WAIT_MS,
 )
 
 Step = str | Mapping[str, Any]
@@ -40,6 +43,8 @@ def saturate_steps(
     """
     if length <= 0:
         raise ValueError("length must be positive")
+    if length + margin > MAX_KEY_REPEAT:
+        raise ValueError(f"length + margin must be at most {MAX_KEY_REPEAT}")
     if index < 0 or index >= length:
         raise ValueError(f"index {index} out of range for a list of {length}")
     key = DIRECTIONS.get(direction)
@@ -66,7 +71,10 @@ def _resolve_wait(key: str, overrides: Mapping[str, Any], defaults: Mapping[str,
         wait = defaults.get("settle_ms") or PER_KEY_SETTLE_MS[key]
     if wait is None:
         wait = overrides.get("delay_ms", defaults.get("delay_ms", DEFAULT_KEY_DELAY_MS))
-    return int(wait)
+    wait = int(wait)
+    if not 0 <= wait <= MAX_WAIT_MS:
+        raise ValueError(f"a wait must be 0..{MAX_WAIT_MS} ms, got {wait}")
+    return wait
 
 
 def _key_step(key: str, overrides: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[str, Any]:
@@ -87,10 +95,14 @@ def expand_steps(steps: list[Step], defaults: Mapping[str, Any] | None = None) -
             ):
                 out.extend(_key_step(s["key"], {}, defaults) for _ in range(s["repeat"]))
         elif isinstance(step, Mapping) and "key" in step:
-            for _ in range(max(1, int(step.get("repeat", 1)))):
-                out.append(_key_step(step["key"], step, defaults))
+            repeat = int(step.get("repeat", 1))
+            if repeat > MAX_KEY_REPEAT:
+                raise ValueError(f"repeat must be at most {MAX_KEY_REPEAT}: {step!r}")
+            out.extend(_key_step(step["key"], step, defaults) for _ in range(max(1, repeat)))
         else:
             raise ValueError(f"a step needs a key or a select: {step!r}")
+        if len(out) > MAX_KEY_STEPS:
+            raise ValueError(f"a sequence expands to at most {MAX_KEY_STEPS} key presses")
     return out
 
 

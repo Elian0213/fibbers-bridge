@@ -38,3 +38,22 @@ def test_to_markdown_renders_device_and_entries():
     md = to_markdown(notebook)
     assert "| Model | 43PUS7608/12 |" in md
     assert "Home" in md and "works" in md
+
+
+def _fired(*keys) -> dict:
+    # the shape probe.fire stores
+    return {"kind": "remote_key", "stimulus": {"keys": list(keys)}}
+
+
+def test_macro_steps_from_fired_entries():
+    steps = macro_steps_from_entries(
+        [_fired("CursorUp"), _fired("CursorUp", "Confirm"), _fired({"key": "CursorDown", "repeat": 2})],
+        anchor=False,
+    )
+    assert steps == [{"key": "CursorUp", "repeat": 2}, "Confirm", {"key": "CursorDown", "repeat": 2}]
+
+
+def test_macro_steps_keep_select_steps():
+    select = {"select": {"direction": "down", "index": 2, "length": 5}}
+    steps = macro_steps_from_entries([_fired("Home", select, "Confirm")], anchor=False)
+    assert steps == ["Home", select, "Confirm"]

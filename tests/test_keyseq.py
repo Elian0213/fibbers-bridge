@@ -63,3 +63,26 @@ def test_collapse_repeats():
         {"key": "Down", "repeat": 1},
         {"key": "Up", "repeat": 1},
     ]
+
+
+def test_repeat_is_capped():
+    expand_steps([{"key": "CursorUp", "repeat": 100}])
+    with pytest.raises(ValueError, match="repeat"):
+        expand_steps([{"key": "CursorUp", "repeat": 101}])
+
+
+def test_select_length_is_capped():
+    with pytest.raises(ValueError, match="length"):
+        saturate_steps("down", 0, 1000)
+
+
+def test_sequence_length_is_capped():
+    expand_steps(["CursorUp"] * 500)
+    with pytest.raises(ValueError, match="500"):
+        expand_steps([{"key": "CursorUp", "repeat": 100}] * 6)
+
+
+def test_step_waits_are_bounded():
+    expand_steps([{"key": "Confirm", "settle_ms": 10000}])
+    with pytest.raises(ValueError, match="wait"):
+        expand_steps([{"key": "Confirm", "settle_ms": 86400000}])

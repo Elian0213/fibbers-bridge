@@ -4,7 +4,8 @@ Rough and subject to change — the point is the direction, not the dates.
 
 ## Shipped
 - Apple TV native touch (`atv_swipe` / `atv_touch` / `atv_click`), used by the Fibbers
-  remote touchpad over `fibbers_bridge/atv_touch`.
+  remote touchpad over `fibbers_bridge/atv_touch`, and Siri Remote buttons over
+  Companion HID (`atv_key`).
 - Philips TV: Ambilight sync, settings read/write, key sequences + macros, the probe
   journal. Brand assets in-repo.
 

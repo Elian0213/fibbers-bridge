@@ -4,7 +4,8 @@ atv_swipe:
     Swipe on the Apple TV's touch surface (pyatv Companion protocol). Coordinates
     are 0-1000 on both axes. Reproduces the physical Siri Remote's touch swipe -
     e.g. scrubbing the timeline in apps like Netflix that report no position to
-    Home Assistant.
+    Home Assistant. Horizontal swipes are most reliable when they start well in
+    from the edge they move away from (e.g. 400 to 1000, not 100 to 900).
   fields:
     device_id:
       name: Apple TV
@@ -104,6 +105,54 @@ atv_click:
       name: Action
       description: The kind of click.
       default: single
+      selector:
+        select:
+          options:
+            - single
+            - double
+            - hold
+
+atv_key:
+  name: Apple TV key
+  description: >-
+    Press a Siri Remote button over the Companion protocol. Acts on the app in the
+    foreground - unlike media_player.media_play_pause, which goes to the "now
+    playing" app.
+  fields:
+    device_id:
+      name: Apple TV
+      description: The Apple TV device to control.
+      required: true
+      selector:
+        device:
+          integration: apple_tv
+    key:
+      name: Key
+      description: The button to press.
+      required: true
+      selector:
+        select:
+          options:
+            - play_pause
+            - select
+            - menu
+            - home
+            - up
+            - down
+            - left
+            - right
+            - volume_up
+            - volume_down
+            - channel_up
+            - channel_down
+            - screensaver
+            - guide
+            - control_center
+    action:
+      name: Action
+      description: >-
+        Single tap, double tap or long hold. Only for up, down, left, right,
+        select, menu and home.
       selector:
         select:
           options:
@@ -528,6 +577,7 @@ probe_promote:
         text:
     name:
       name: Macro name
+      description: Lowercase letters, digits, _ and -; becomes the file name.
       required: true
       selector:
         text:

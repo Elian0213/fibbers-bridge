@@ -36,6 +36,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.service import async_register_admin_service
 
 from .ambilight import (
     AmbilightSource,
@@ -48,18 +49,22 @@ from .ambilight import (
     stop_all_syncs,
     stop_sync,
 )
-from . import macros, probe, remote, tvsettings
+from . import macros, probe, remote, touch, tvsettings
 from .jointspace import JointSpaceError
 from .touch import lane_for
 from .tvprobe import probe_capabilities
 from .const import (
     AMBILIGHT_MODES,
     APPLE_TV_DOMAIN,
+    ATV_ACTION_KEYS,
+    ATV_KEYS,
     DEFAULT_KEY_DELAY_MS,
     DEFAULT_MODE,
     DEFAULT_RATE_HZ,
     DOMAIN,
     MAX_RATE_HZ,
+    MAX_SWEEP_NODES,
+    MAX_WAIT_MS,
     MIN_RATE_HZ,
     PROBE_OUTCOMES,
 )
@@ -97,19 +102,36 @@ _TV_SETTINGS_SET_FIELDS = {
     vol.Optional("value"): object,  # any JSON scalar/list the node takes
     vol.Optional("data"): dict,
 }
-_TV_SETTINGS_SWEEP_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("start"): vol.Coerce(int),
-    vol.Required("end"): vol.Coerce(int),
-    vol.Optional("step", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
-}
+_NODE_ID = vol.All(vol.Coerce(int), vol.Range(min=0, max=100000))
+_WAIT_MS = vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_WAIT_MS))
+
+
+def _sweep_span(data: dict[str, Any]) -> dict[str, Any]:
+    if data["end"] < data["start"]:
+        raise vol.Invalid("end must not be before start")
+    if (data["end"] - data["start"]) // data["step"] + 1 > MAX_SWEEP_NODES:
+        raise vol.Invalid(f"a sweep reads at most {MAX_SWEEP_NODES} node ids")
+    return data
+
+
+SWEEP_SCHEMA = vol.Schema(
+    vol.All(
+        {
+            vol.Required("entry_id"): cv.string,
+            vol.Required("start"): _NODE_ID,
+            vol.Required("end"): _NODE_ID,
+            vol.Optional("step", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        },
+        _sweep_span,
+    )
+)
 
 # --- key sequences + macros ---
 _TV_SEND_KEYS_FIELDS = {
     vol.Required("entry_id"): cv.string,
     vol.Required("keys"): list,
-    vol.Optional("delay_ms", default=DEFAULT_KEY_DELAY_MS): vol.Coerce(int),
-    vol.Optional("settle_ms"): vol.Coerce(int),
+    vol.Optional("delay_ms", default=DEFAULT_KEY_DELAY_MS): _WAIT_MS,
+    vol.Optional("settle_ms"): _WAIT_MS,
     vol.Optional("anchor"): vol.In(["home"]),
 }
 _TV_MACRO_FIELDS = {
@@ -144,7 +166,7 @@ _PROBE_NOTE_FIELDS = {vol.Required("notebook"): cv.string, vol.Required("text"):
 _PROBE_EXPORT_FIELDS = {vol.Required("notebook"): cv.string}
 _PROBE_PROMOTE_FIELDS = {
     vol.Required("notebook"): cv.string,
-    vol.Required("name"): cv.string,
+    vol.Required("name"): vol.All(cv.string, vol.Match(probe.MACRO_NAME)),
     vol.Optional("entry_ids", default=list): [cv.string],
     vol.Optional("args"): dict,
 }
@@ -172,6 +194,11 @@ _TOUCH_FIELDS = {
 _CLICK_FIELDS = {
     vol.Required("device_id"): cv.string,
     vol.Optional("action", default="single"): vol.In(["single", "double", "hold"]),
+}
+_KEY_FIELDS = {
+    vol.Required("device_id"): cv.string,
+    vol.Required("key"): vol.In(list(ATV_KEYS)),
+    vol.Optional("action"): vol.In(["single", "double", "hold"]),
 }
 
 
@@ -201,7 +228,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.data.get(CONF_HOST):
         await stop_all_syncs(hass, entry.entry_id)
         unloaded = await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
-        hass.data[DOMAIN]["sources"].pop(entry.entry_id, None)
+        if unloaded and (source := hass.data[DOMAIN]["sources"].pop(entry.entry_id, None)):
+            await source.async_close()
         return unloaded
     return True
 
@@ -219,7 +247,10 @@ def _register_global(hass: HomeAssistant) -> None:
         await _do_touch(hass, call.data)
 
     async def _svc_click(call: ServiceCall) -> None:
-        await _do_click(_resolve_atv(hass, call.data["device_id"]), call.data)
+        await _do_click(hass, call.data)
+
+    async def _svc_key(call: ServiceCall) -> None:
+        await _do_key(hass, call.data)
 
     async def _svc_ambilight_start(call: ServiceCall) -> None:
         await start_sync(
@@ -319,6 +350,7 @@ def _register_global(hass: HomeAssistant) -> None:
             entry_id=call.data.get("entry_id"),
             target=call.data.get("target"),
             stimulus=call.data["stimulus"],
+            context=call.context,
         )
 
     async def _svc_probe_annotate(call: ServiceCall) -> ServiceResponse:
@@ -353,6 +385,9 @@ def _register_global(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, "atv_click", _svc_click, schema=vol.Schema(_CLICK_FIELDS)
+    )
+    hass.services.async_register(
+        DOMAIN, "atv_key", _svc_key, schema=vol.Schema(_KEY_FIELDS)
     )
     hass.services.async_register(
         DOMAIN,
@@ -401,11 +436,12 @@ def _register_global(hass: HomeAssistant) -> None:
         schema=vol.Schema(_TV_SETTINGS_SET_FIELDS),
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         "tv_settings_sweep",
         _svc_tv_settings_sweep,
-        schema=vol.Schema(_TV_SETTINGS_SWEEP_FIELDS),
+        schema=SWEEP_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
@@ -437,12 +473,12 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN, "probe_notebook_list", _svc_probe_list,
         schema=vol.Schema({}), supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
-        DOMAIN, "probe_notebook_delete", _svc_probe_delete,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_notebook_delete", _svc_probe_delete,
         schema=vol.Schema(_PROBE_DELETE_FIELDS),
     )
-    hass.services.async_register(
-        DOMAIN, "probe_fire", _svc_probe_fire,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_fire", _svc_probe_fire,
         schema=vol.Schema(_PROBE_FIRE_FIELDS), supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
@@ -457,13 +493,14 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN, "probe_export", _svc_probe_export,
         schema=vol.Schema(_PROBE_EXPORT_FIELDS), supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
-        DOMAIN, "probe_promote", _svc_probe_promote,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_promote", _svc_probe_promote,
         schema=vol.Schema(_PROBE_PROMOTE_FIELDS), supports_response=SupportsResponse.ONLY,
     )
 
     websocket_api.async_register_command(hass, _ws_swipe)
     websocket_api.async_register_command(hass, _ws_touch)
+    websocket_api.async_register_command(hass, _ws_key)
     websocket_api.async_register_command(hass, _ws_ambilight_subscribe)
     websocket_api.async_register_command(hass, _ws_ambilight_sources)
     websocket_api.async_register_command(hass, _ws_tv_settings_list)
@@ -497,7 +534,13 @@ def _resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
             "The Apple TV integration is not set up in Home Assistant."
         )
 
-    for entry_id in device.config_entries:
+    # HA 2026.10 gives a device one config entry and deprecates `config_entries`.
+    entry_ids = (
+        (device.config_entry_id,)
+        if hasattr(device, "config_entry_id")
+        else device.config_entries
+    )
+    for entry_id in entry_ids:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.domain != APPLE_TV_DOMAIN:
             continue
@@ -539,33 +582,15 @@ def _require_feature(atv: Any, feature_name: str) -> None:
 # --- pyatv touch calls ---------------------------------------------------------
 
 
-# Swipes and touch phases for one device go through its TouchLane (touch.py): in
-# order, holds coalesced, every call time-boxed, and a stuck press released.
+# Everything sent to one Apple TV goes through its TouchLane (touch.py): in order,
+# holds coalesced, every call time-boxed, and a stuck press released.
+
+_INPUT_ACTIONS = {"single": "SingleTap", "double": "DoubleTap", "hold": "Hold"}
 
 
-async def _do_swipe(hass: HomeAssistant, data: dict[str, Any]) -> None:
-    device_id = data["device_id"]
-    atv = _resolve_atv(hass, device_id)
-    _require_feature(atv, "Swipe")
-    try:
-        await lane_for(hass.data[DOMAIN], device_id).exclusive(
-            lambda: atv.touch.swipe(
-                data["start_x"],
-                data["start_y"],
-                data["end_x"],
-                data["end_y"],
-                data.get("duration_ms", 500),
-            )
-        )
-    except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
-        raise HomeAssistantError(f"Apple TV swipe failed: {err}") from err
-
-
-async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
+def _touch_sender(hass: HomeAssistant, device_id: str) -> touch.Sender:
     from pyatv.const import TouchAction  # noqa: PLC0415
 
-    device_id = data["device_id"]
-    _require_feature(_resolve_atv(hass, device_id), "Action")
     modes = {
         "press": TouchAction.Press,
         "hold": TouchAction.Hold,
@@ -576,27 +601,84 @@ async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
         # Re-resolved per phase, so a queued phase reaches a reconnected Apple TV.
         await _resolve_atv(hass, device_id).touch.action(x, y, modes[mode])
 
+    return send
+
+
+async def _do_swipe(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    device_id = data["device_id"]
+    _require_feature(_resolve_atv(hass, device_id), "Action")
+    try:
+        await lane_for(hass.data[DOMAIN], device_id).swipe(
+            _touch_sender(hass, device_id),
+            data["start_x"],
+            data["start_y"],
+            data["end_x"],
+            data["end_y"],
+            data.get("duration_ms", 500),
+        )
+    except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
+        raise HomeAssistantError(f"Apple TV swipe failed: {err!r}") from err
+
+
+async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    device_id = data["device_id"]
+    _require_feature(_resolve_atv(hass, device_id), "Action")
     try:
         await lane_for(hass.data[DOMAIN], device_id).touch(
-            send, data["mode"], data["x"], data["y"]
+            _touch_sender(hass, device_id), data["mode"], data["x"], data["y"]
         )
     except Exception as err:  # noqa: BLE001
-        raise HomeAssistantError(f"Apple TV touch failed: {err}") from err
+        raise HomeAssistantError(f"Apple TV touch failed: {err!r}") from err
 
 
-async def _do_click(atv: Any, data: dict[str, Any]) -> None:
+async def _do_click(hass: HomeAssistant, data: dict[str, Any]) -> None:
     from pyatv.const import InputAction  # noqa: PLC0415
 
+    device_id = data["device_id"]
+    atv = _resolve_atv(hass, device_id)
     _require_feature(atv, "Click")
-    action = {
-        "single": InputAction.SingleTap,
-        "double": InputAction.DoubleTap,
-        "hold": InputAction.Hold,
-    }[data.get("action", "single")]
+    action = InputAction[_INPUT_ACTIONS[data.get("action", "single")]]
     try:
-        await atv.touch.click(action)
+        await lane_for(hass.data[DOMAIN], device_id).exclusive(
+            lambda: atv.touch.click(action)
+        )
     except Exception as err:  # noqa: BLE001
-        raise HomeAssistantError(f"Apple TV click failed: {err}") from err
+        raise HomeAssistantError(f"Apple TV click failed: {err!r}") from err
+
+
+async def _do_key(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    # atv.remote_control prefers MRP (the "now playing" app); Companion HID hits
+    # the foreground app.
+    from pyatv.const import InputAction, Protocol  # noqa: PLC0415
+
+    key = data["key"]
+    if "action" in data and key not in ATV_ACTION_KEYS:
+        raise ServiceValidationError(
+            f"{key} takes no action; only {', '.join(ATV_ACTION_KEYS)} do"
+        )
+    device_id = data["device_id"]
+    atv = _resolve_atv(hass, device_id)
+    try:
+        remote = atv.remote_control.get(Protocol.Companion)
+    except Exception:  # noqa: BLE001 - relayer API differs across pyatv versions
+        remote = None
+    if remote is None:
+        raise ServiceValidationError(
+            f"No Companion connection to Apple TV {device_id} — is it paired via the "
+            "Companion protocol (tvOS 15+)?"
+        )
+    _require_feature(atv, ATV_KEYS[key])
+    args = (
+        (InputAction[_INPUT_ACTIONS[data.get("action", "single")]],)
+        if key in ATV_ACTION_KEYS
+        else ()
+    )
+    try:
+        await lane_for(hass.data[DOMAIN], device_id).exclusive(
+            lambda: getattr(remote, key)(*args)
+        )
+    except Exception as err:  # noqa: BLE001
+        raise HomeAssistantError(f"Apple TV key failed: {err!r}") from err
 
 
 # --- websocket commands (low-latency card path) --------------------------------
@@ -638,6 +720,27 @@ async def _ws_touch(
     """Stream a press/hold/release from a custom card (see docs/API.md)."""
     try:
         await _do_touch(hass, msg)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fibbers_bridge/atv_key",
+        **_KEY_FIELDS,
+    }
+)
+@websocket_api.async_response
+async def _ws_key(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Press a Companion HID button from a custom card (see docs/API.md)."""
+    try:
+        await _do_key(hass, msg)
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return
@@ -802,6 +905,7 @@ async def _ws_probe_subscribe(
         vol.Optional("stimulus", default=dict): dict,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_probe_fire(
     hass: HomeAssistant,
@@ -818,6 +922,7 @@ async def _ws_probe_fire(
             entry_id=msg.get("entry_id"),
             target=msg.get("target"),
             stimulus=msg["stimulus"],
+            context=connection.context(msg),
         )
     except (HomeAssistantError, JointSpaceError) as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
@@ -836,6 +941,7 @@ async def _ws_probe_fire(
         vol.Optional("tags"): [cv.string],
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_probe_annotate(
     hass: HomeAssistant,

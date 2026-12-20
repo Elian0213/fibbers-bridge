@@ -8,12 +8,15 @@ subscribed cards.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, ulid as ulid_util
@@ -29,6 +32,8 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 Subscriber = Callable[[dict[str, Any]], None]
+
+MACRO_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 
 
 # --- subscribers (per notebook) ------------------------------------------------
@@ -160,6 +165,10 @@ class ProbeJournal:
     async def promote(
         self, notebook_id: str, entry_ids: list[str], name: str, args: dict[str, Any] | None
     ) -> dict[str, Any]:
+        if not MACRO_NAME.match(name):
+            raise ServiceValidationError(
+                f"Macro name {name!r} must be 1-64 of a-z, 0-9, _ and -"
+            )
         entries = self._get(notebook_id)["entries"]
         chosen = [e for e in entries if e["id"] in set(entry_ids)] if entry_ids else entries
         steps = journal.macro_steps_from_entries(chosen)
@@ -175,7 +184,10 @@ class ProbeJournal:
                 }
             },
         }
-        path = Path(self.hass.config.path(f"{DOMAIN}/macros/{name}.yaml"))
+        macros_dir = Path(self.hass.config.path(DOMAIN, "macros"))
+        path = macros_dir / f"{name}.yaml"
+        if path.resolve().parent != macros_dir.resolve():
+            raise ServiceValidationError(f"Macro name {name!r} leaves the macros folder")
         text = await self.hass.async_add_executor_job(_write_yaml, path, doc)
         return {"path": str(path), "yaml": text}
 
@@ -229,6 +241,7 @@ async def fire(
     entry_id: str | None = None,
     target: str | None = None,
     stimulus: dict[str, Any] | None = None,
+    context: Context | None = None,
 ) -> dict[str, Any]:
     """Send a stimulus and record the entry in one action."""
     journal_ = get_journal(hass)
@@ -250,15 +263,21 @@ async def fire(
         target = target or source.name
         stimulus = {"keys": list(keys)}
     elif kind == "service":
-        await hass.services.async_call(
-            stimulus["domain"], stimulus["service"], stimulus.get("data") or {}, blocking=True
-        )
+        domain = _require(stimulus.get("domain"), "stimulus.domain")
+        service = _require(stimulus.get("service"), "stimulus.service")
+        try:
+            await hass.services.async_call(
+                domain, service, stimulus.get("data") or {}, blocking=True, context=context
+            )
+        except vol.Invalid as err:
+            raise ServiceValidationError(f"{domain}.{service}: {err}") from err
         elapsed = round((time.monotonic() - began) * 1000)
-        target = target or f"{stimulus['domain']}.{stimulus['service']}"
+        target = target or f"{domain}.{service}"
     elif kind == "http":
+        path = _require(stimulus.get("path"), "stimulus.path")
         source = get_source(hass, _require(entry_id, "entry_id"))
         await jointspace.request_json(
-            source, stimulus.get("method", "GET"), stimulus["path"], stimulus.get("body")
+            source, stimulus.get("method", "GET"), path, stimulus.get("body")
         )
         elapsed = round((time.monotonic() - began) * 1000)
         target = target or source.host

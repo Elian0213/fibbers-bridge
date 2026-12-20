@@ -3,6 +3,48 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] — 2026-12-20
+
+Apple TV swipes that go the way you swiped, Siri Remote buttons for the app on
+screen, and a security pass over the Philips/probe side.
+
+### Added
+
+- **`atv_key`** (service + `fibbers_bridge/atv_key` websocket) — press a Siri Remote
+  button over Companion HID: `play_pause`, `select`, `menu`, `home`, the arrows,
+  volume, channel, `screensaver`, `guide`, `control_center`; navigation keys take
+  `single` / `double` / `hold`. It acts on the foreground app, where
+  `media_player.media_play_pause` goes to the "now playing" one (#1).
+
+### Fixed
+
+- **Left→right swipes were ignored or read in reverse** (#1). pyatv's `touch.swipe`
+  sends its first hold with no gap after the press and overshoots the end point on
+  its last step, so the release dragged the finger back (pyatv #2914). The bridge
+  now streams the swipe itself: press, a hold every 16 ms on the start–end line,
+  release at the end. The start-position finding from #1 is in `docs/API.md`.
+- **`probe_promote` could write outside its folder** — a name like
+  `../../configuration` overwrote `configuration.yaml`. Names are now
+  `a-z 0-9 _ -` and the path is checked.
+- **`probe_promote` dropped the fired keys** — a promoted macro was just the Home
+  anchor.
+- **Probe writes are admin only** — `probe_fire`, `probe_promote`,
+  `probe_notebook_delete`, `tv_settings_sweep` and the `probe_fire` /
+  `probe_annotate` websocket commands; a fired `service` stimulus runs as the caller.
+- **Bad input is a validation error, not a traceback** — malformed key steps, a
+  non-numeric macro argument, a probe stimulus missing fields.
+- **Long-running calls are bounded** — sweeps read at most 2000 ids in 0–100000;
+  key waits are 0–10000 ms, `repeat` at most 100, a sequence at most 500 presses.
+- **Key sequences to one TV no longer interleave** — one sequence per TV at a time.
+- **Philips HTTP clients are closed** on unload and after pairing.
+- **Diagnostics redact the TV's serial and device ids**, as core `philips_js` does.
+- `atv_click` runs in the device's touch lane with a timeout.
+
+### Changed
+
+- The Apple TV device lookup reads `DeviceEntry.config_entry_id` (HA 2026.10
+  deprecates `config_entries`, gone in 2027.10).
+
 ## [0.7.0] — 2026-10-11
 
 Apple TV touch you can lean on: every phase in order, nothing left pressed.

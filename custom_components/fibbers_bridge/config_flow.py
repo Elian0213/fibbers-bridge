@@ -26,6 +26,7 @@ from homeassistant.const import (
     CONF_PIN,
     CONF_USERNAME,
 )
+from homeassistant.core import callback
 
 from .const import (
     API_VERSIONS,
@@ -49,6 +50,12 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
         self._hub: Any = None
         self._pair_state: dict[str, Any] = {}
         self._host: str | None = None
+
+    @callback
+    def async_remove(self) -> None:
+        if self._hub is not None:
+            self.hass.async_create_task(_close(self._hub))
+            self._hub = None
 
     # --- entry point: pick what to add -----------------------------------------
 
@@ -107,10 +114,14 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
                 await hub.setTransport(hub.secured_transport)
             except Exception as err:  # noqa: BLE001 - ConnectionFailure or anything else
                 last_err = err
+                await _close(hub)
                 continue
             if hub.system:
+                if self._hub is not None:
+                    await _close(self._hub)
                 self._hub = hub
                 return
+            await _close(hub)
         _LOGGER.debug("Philips connect failed for %s: %s", host, last_err)
         raise CannotConnect from last_err
 
@@ -185,3 +196,10 @@ except Exception:  # noqa: BLE001 - keep import-safe without the dependency
 
     class PairingInvalidPin(Exception):  # type: ignore[no-redef]
         """Wrong PIN entered during pairing."""
+
+
+async def _close(hub: Any) -> None:
+    try:
+        await hub.aclose()
+    except Exception:  # noqa: BLE001 - best effort
+        _LOGGER.debug("Philips client close failed", exc_info=True)

@@ -59,6 +59,10 @@ data:
   duration_ms: 400
 ```
 
+Horizontal swipes are most reliable when they start well in from the edge they move
+away from: 400→1000 and 900→100 work back-to-back on tvOS, while 100→900 can be
+ignored. See [docs/API.md](docs/API.md#fibbers_bridgeatv_swipe).
+
 From a **custom card** (low-latency, stream it as the finger moves):
 
 ```js
@@ -79,6 +83,7 @@ snippet — is in **[docs/API.md](docs/API.md)**.
 | `fibbers_bridge.atv_swipe` | Swipe the touch surface (0–1000 coords) — continuous scrub, list traversal |
 | `fibbers_bridge.atv_touch` | One press / hold / release at a point (build custom gestures) |
 | `fibbers_bridge.atv_click` | Click the surface: single, double, or hold |
+| `fibbers_bridge.atv_key` | Press a Siri Remote button (play/pause, select, menu, arrows…) on the foreground app |
 | `fibbers_bridge.ambilight_start` / `_stop` | Mirror a Philips TV's Ambilight colour onto an RGB light |
 | `fibbers_bridge.ambilight_probe` | One-shot Ambilight read: raw zones, averaged colour, topology |
 | `fibbers_bridge.tv_settings_list` / `_get` / `_set` / `_sweep` | Read/write a Philips TV's Ambilight settings (brightness, styles, ambisleep) |

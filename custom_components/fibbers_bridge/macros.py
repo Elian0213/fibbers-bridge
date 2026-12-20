@@ -104,7 +104,12 @@ def _validate_args(spec: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]
             raise ServiceValidationError(f"macro needs argument '{name}'")
         value = args[name]
         if rule.get("type") == "int":
-            value = int(value)
+            try:
+                value = int(value)
+            except (TypeError, ValueError) as err:
+                raise ServiceValidationError(
+                    f"argument '{name}' must be an integer, got {value!r}"
+                ) from err
             low, high = rule.get("min"), rule.get("max")
             if (low is not None and value < low) or (high is not None and value > high):
                 raise ServiceValidationError(
