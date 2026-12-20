@@ -20,6 +20,7 @@ clear error instead of raising.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 import logging
 from typing import Any
 
@@ -57,7 +58,7 @@ from .ambilight import (
     stop_all_syncs,
     stop_sync,
 )
-from . import macros, probe, remote, touch, tvsettings
+from . import bankquery, macros, probe, remote, touch, tvsettings
 from .touch import lane_for
 from .tvprobe import probe_capabilities
 from .const import (
@@ -65,6 +66,7 @@ from .const import (
     APPLE_TV_DOMAIN,
     ATV_ACTION_KEYS,
     ATV_KEYS,
+    BANK_HISTORY_DAYS,
     CONF_KIND,
     KIND_BANK,
     DEFAULT_KEY_DELAY_MS,
@@ -186,6 +188,51 @@ _BANK_TRANSACTIONS_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Optional("start_date"): cv.date,
     vol.Optional("end_date"): cv.date,
+    vol.Optional("account"): cv.string,
+    vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
+}
+_BANK_MAX_PERIODS = 13
+_STRINGS = vol.All(cv.ensure_list, [cv.string])
+_BANK_RANGE = vol.Any(
+    {
+        vol.Required("period"): vol.All(
+            vol.Coerce(int), vol.Range(min=1 - _BANK_MAX_PERIODS, max=0)
+        )
+    },
+    {vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_HISTORY_DAYS))},
+    {vol.Required("months"): vol.All(vol.Coerce(int), vol.Range(min=1, max=_BANK_MAX_PERIODS))},
+    {vol.Required("start"): cv.date, vol.Optional("end"): cv.date},
+)
+_BANK_QUERY_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("range"): _BANK_RANGE,
+    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(bankquery.KINDS)]),
+    vol.Optional("categories"): _STRINGS,
+    vol.Optional("exclude_categories"): _STRINGS,
+    vol.Optional("accounts"): _STRINGS,
+    vol.Optional("search"): cv.string,
+    vol.Optional("group_by", default=list): vol.All(
+        cv.ensure_list,
+        [vol.In(bankquery.DIMENSIONS)],
+        vol.Length(max=bankquery.MAX_GROUP_BY),
+        vol.Unique(),
+    ),
+    vol.Optional("order", default="total"): vol.In(bankquery.ORDERS),
+    vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+}
+_MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
+_BANK_BUDGET_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("goal_amount"): _MONEY,
+    vol.Optional("goal_date"): cv.date,
+    vol.Optional("plan"): cv.string,
+    vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=10)),
+}
+_BANK_PERIODS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("count", default=6): vol.All(
+        vol.Coerce(int), vol.Range(min=1, max=_BANK_MAX_PERIODS)
+    ),
 }
 
 _LOGGER = logging.getLogger(__name__)
@@ -607,15 +654,52 @@ async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Cont
 
 
 async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """From start_date (default: the pay period's start, or all history with a
+    limit) to end_date (default today), newest first."""
     out: list[dict[str, Any]] = []
+    limit = data.get("limit")
     for coordinator in _bank_coordinators(hass, data.get("entry_id")):
-        start = data.get("start_date") or coordinator.data.period_start
+        start = data.get("start_date")
+        if start is None and not limit:
+            start = coordinator.data.period_start
         end = data.get("end_date") or dt_util.now().date()
-        if end < start:
+        if start is not None and end < start:
             raise ServiceValidationError("end_date is before start_date")
-        out.extend(coordinator.transactions(start, end))
-    out.sort(key=lambda t: t["date"], reverse=True)
-    return {"transactions": out}
+        out.extend(coordinator.transactions(start, end, account=data.get("account"), limit=limit))
+    out.sort(key=lambda t: (t["date"], t["time"] or ""), reverse=True)
+    return {"transactions": out[:limit] if limit else out}
+
+
+async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Sum transactions by up to two dimensions (bankquery.py); periods and dates
+    come from the first bank."""
+    coordinators = _bank_coordinators(hass, data.get("entry_id"))
+    pairs, bounds, rules = coordinators[0].query_inputs()
+    accounts = dict(rules.accounts)
+    for coordinator in coordinators[1:]:
+        more, _, other = coordinator.query_inputs()
+        pairs = [*pairs, *more]
+        accounts.update(other.accounts)
+    try:
+        return bankquery.run(pairs, data, bounds, replace(rules, accounts=accounts))
+    except bankquery.QueryError as err:
+        raise ServiceValidationError(str(err)) from err
+
+
+async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Wallets and the goal of one bank (the first without entry_id), with what-ifs."""
+    coordinator = _bank_coordinators(hass, data.get("entry_id"))[0]
+    return coordinator.budget_view(
+        goal_amount=data.get("goal_amount"),
+        goal_date=data.get("goal_date"),
+        plan=data.get("plan"),
+        per_day=data.get("per_day"),
+    )
+
+
+async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    coordinator = _bank_coordinators(hass, data.get("entry_id"))[0]
+    return {"periods": coordinator.periods_view(data["count"])}
 
 
 # --- registration --------------------------------------------------------------
@@ -649,6 +733,9 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
     ("probe_promote", _probe_promote, _PROBE_PROMOTE_FIELDS, _ONLY, True),
     ("bank_refresh", _bank_refresh, _BANK_REFRESH_FIELDS, _NONE, True),
     ("bank_transactions", _bank_transactions, _BANK_TRANSACTIONS_FIELDS, _ONLY, True),
+    ("bank_query", _bank_query, _BANK_QUERY_FIELDS, _ONLY, True),
+    ("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, _ONLY, True),
+    ("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, _ONLY, True),
 )
 
 
@@ -783,4 +870,8 @@ _WS_COMMANDS = (
         _probe_annotate,
         admin=True,
     ),
+    _ws("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
+    _ws("bank_query", _BANK_QUERY_FIELDS, _bank_query, admin=True),
+    _ws("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
+    _ws("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
 )
