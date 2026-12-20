@@ -26,8 +26,9 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
+    Event,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -37,6 +38,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.typing import ConfigType
 
 from .ambilight import (
     AmbilightSource,
@@ -202,16 +204,25 @@ _KEY_FIELDS = {
 }
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Register global services/commands, and wire up a Philips source if present.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-    Any entry (base bridge or a Philips Ambilight TV) triggers the one-time
-    registration of the reusable services and websocket commands. An entry that
-    carries a host is additionally a colour source, so we build its client and
-    expose a sensor for observability.
-    """
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the services and websocket commands, independent of any entry."""
+    store = ensure_store(hass)
     _register_global(hass)
 
+    @callback
+    def _cancel_lanes(_: Event) -> None:
+        for lane in store.get("touch_lanes", {}).values():
+            lane.cancel()
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _cancel_lanes)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """A Philips entry (one with a host) becomes a colour source with a sensor."""
     if entry.data.get(CONF_HOST):
         store = hass.data[DOMAIN]
         store["sources"][entry.entry_id] = AmbilightSource(
@@ -235,11 +246,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _register_global(hass: HomeAssistant) -> None:
-    """Register services + websocket commands once, idempotently."""
-    store = ensure_store(hass)
-    if store.get("registered"):
-        return
-
+    """Register every service and websocket command."""
     async def _svc_swipe(call: ServiceCall) -> None:
         await _do_swipe(hass, call.data)
 
@@ -510,7 +517,6 @@ def _register_global(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _ws_probe_fire)
     websocket_api.async_register_command(hass, _ws_probe_annotate)
 
-    store["registered"] = True
     _LOGGER.debug("Fibbers Bridge: services + websocket commands registered")
 
 
