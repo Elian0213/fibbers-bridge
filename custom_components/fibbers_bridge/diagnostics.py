@@ -15,7 +15,15 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 
-TO_REDACT = {CONF_USERNAME, CONF_PASSWORD}
+# same keys core philips_js redacts from /system
+TO_REDACT = {
+    CONF_USERNAME,
+    CONF_PASSWORD,
+    "serialnumber_encrypted",
+    "serialnumber",
+    "deviceid_encrypted",
+    "deviceid",
+}
 
 
 async def async_get_config_entry_diagnostics(
