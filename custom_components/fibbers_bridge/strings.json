@@ -536,7 +536,7 @@
         },
         "range": {
           "name": "Range",
-          "description": "`{period: 0}` (this pay period, -1 the one before), `{days: 7}`, `{months: 13}` or `{start, end}`. Default: this pay period."
+          "description": "A pay period (period: 0 is this one, -1 the one before), the last N days or months, or a start and end date. Default: this pay period."
         },
         "kinds": {
           "name": "Kinds",

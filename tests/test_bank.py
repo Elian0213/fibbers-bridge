@@ -1735,6 +1735,7 @@ async def test_general_options_keep_a_savings_account_no_transfer_names(
         result["flow_id"], {**GENERAL, "savings_account": gone}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
     assert entry.options["savings_account"] == gone
 
 

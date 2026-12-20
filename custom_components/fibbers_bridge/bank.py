@@ -343,7 +343,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._unsubs.append(
             async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)
         )
-        self._unsubs.append(async_track_time_interval(self.hass, self._rederive, REDERIVE_EVERY))
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass, self._rederive, REDERIVE_EVERY, cancel_on_shutdown=True
+            )
+        )
         payday_entity = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
         if payday_entity:
             self._unsubs.append(
