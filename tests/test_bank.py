@@ -9,6 +9,7 @@ Transactions are shaped like ING's: unsigned amounts with an indicator, an
 from __future__ import annotations
 
 from datetime import timedelta
+import sqlite3
 from typing import Any
 from unittest.mock import patch
 
@@ -227,18 +228,18 @@ def entry(hass: HomeAssistant, pem: str) -> MockConfigEntry:
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def _later(hass: HomeAssistant, freezer: FrozenDateTimeFactory, hours: float) -> None:
     freezer.tick(timedelta(hours=hours))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def _refresh(hass: HomeAssistant) -> None:
     await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def _state(hass: HomeAssistant) -> dict:
@@ -518,7 +519,7 @@ async def test_rereads_and_reauth_dont_double_count(
     FakeClient.transactions["uid-savings-2"] = FakeClient.transactions["uid-savings"]
     hass.config_entries.async_update_entry(entry, data={**entry.data, "accounts": accounts})
     await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await _later(hass, freezer, 2)
     await _refresh(hass)
     assert _value(hass, "sensor.bank_boodschappen_periode") == 42.10
@@ -543,7 +544,7 @@ async def test_restart_serves_the_cache_without_calling_the_bank(
 
     await _later(hass, freezer, 5)
     await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert len(FakeClient.calls) == first  # PSD2 read budget untouched
     assert _value(hass, "sensor.bank_boodschappen_periode") == 42.10
 
@@ -706,7 +707,7 @@ async def test_expired_session_keeps_data_and_reauths_through_the_callback(
     )
     assert resp.status == 200
     result = await hass.config_entries.flow.async_configure(flow_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert result["type"] == FlowResultType.ABORT and result["reason"] == "reauth_successful"
     assert entry.data["session_id"] == "sess-new"
     assert entry.data["private_key"]  # data_updates kept the rest
@@ -787,7 +788,7 @@ async def test_consent_renewal_a_week_before_access_ends(
     )
     assert resp.status == 200
     result = await hass.config_entries.flow.async_configure(flow_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert result["reason"] == "reauth_successful"
     assert entry.data["valid_until"] == "2027-12-09T00:00:00+00:00"
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
@@ -806,7 +807,7 @@ async def _reauth_with(hass: HomeAssistant, entry: MockConfigEntry, accounts: li
         return Session("sess-other", "2027-12-01T00:00:00+00:00", accounts, {"name": "ING"})
 
     entry.async_start_reauth(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
     await hass.config_entries.flow.async_configure(flow_id, {})
     with patch.object(FakeClient, "create_session", create_session):
@@ -814,7 +815,7 @@ async def _reauth_with(hass: HomeAssistant, entry: MockConfigEntry, accounts: li
             flow_id, {"state": _state(hass), "code": "the-code"}
         )
         result = await hass.config_entries.flow.async_configure(flow_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return result
 
 
@@ -845,7 +846,7 @@ async def test_reauth_with_fewer_accounts_updates_the_unique_id(
 async def test_reauth_with_a_rejected_key(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await _setup(hass, entry)
     entry.async_start_reauth(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
     FakeClient.fail_setup = EnableBankingKeyRejected("Bad JWT", status=401)
     result = await hass.config_entries.flow.async_configure(flow_id, {})
@@ -866,7 +867,7 @@ async def test_new_pay_period_at_midnight_without_a_read(
     calls = len(FakeClient.calls)
     freezer.move_to("2026-12-25T00:00:11+01:00")
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
     assert groceries.attributes["period_start"] == "2026-12-25"
     assert float(groceries.state) == 0.0
@@ -882,10 +883,10 @@ async def test_busy_payday_sensor_doesnt_rederive(
     coordinator = entry.runtime_data
     with patch.object(coordinator, "_derive", wraps=coordinator._derive) as derive:
         hass.states.async_set("sensor.payday", "25", {"updated": 2})
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert derive.call_count == 0
         hass.states.async_set("sensor.payday", "1", {"updated": 3})
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert derive.call_count == 1
 
 
@@ -967,7 +968,7 @@ async def test_payday_helper_until_a_salary_is_seen(
     # Payday helper moves → new period, no bank call.
     calls = len(FakeClient.calls)
     hass.states.async_set("input_number.payday", "25")
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
     assert groceries.attributes["period_start"] == "2026-11-25"
     assert len(FakeClient.calls) == calls
@@ -1028,7 +1029,7 @@ async def test_options_flow_validates_rules_and_reloads(
         result["flow_id"], {**base, "rules": "boodschappen: lidl\nhuisdieren: dierenarts"}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get("sensor.bank_huisdieren_periode") is not None
     # Categories dropped from the rules are removed, not left unavailable.
     assert hass.states.get("sensor.bank_kleding_periode") is None
@@ -1073,16 +1074,56 @@ async def test_diagnostics_hold_no_secrets(hass: HomeAssistant, entry: MockConfi
         assert secret not in text
 
 
+def _db_rows(hass: HomeAssistant) -> list[tuple]:
+    with sqlite3.connect(hass.config.path("fibbers_bridge.db")) as conn:
+        return conn.execute("SELECT account, key FROM transactions ORDER BY account, key").fetchall()
+
+
 async def test_removing_the_bank_cleans_up(
     hass: HomeAssistant, entry: MockConfigEntry, hass_storage: dict
 ) -> None:
     await _setup(hass, entry)
     store_key = f"{DOMAIN}.bank.{entry.entry_id}"
     assert store_key in hass_storage
+    assert {account for account, _ in _db_rows(hass)} == {"hash-checking", "hash-savings"}
     await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert "delete:sess-1" in FakeClient.calls
     assert store_key not in hass_storage
+    assert _db_rows(hass) == []
+
+
+async def test_transactions_move_from_the_old_cache_into_the_database(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_storage: dict, freezer: FrozenDateTimeFactory
+) -> None:
+    """0.10 kept them in .storage: they move over once, and nothing is read again."""
+    freezer.move_to(NOW)
+    old = {"d": "2026-12-09", "a": -42.1, "shop": "Supermarket", "text": "", "iban": None, "mcc": "5411"}
+    hass_storage[f"{DOMAIN}.bank.{entry.entry_id}"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.bank.{entry.entry_id}",
+        "data": {
+            "last_sync": dt_util.utcnow().isoformat(),
+            "accounts": {
+                "hash-checking": {
+                    "balance": 100.0,
+                    "currency": "EUR",
+                    "synced": True,
+                    "last_ok": "2026-12-20",
+                    "transactions": {"id:old": old},
+                }
+            },
+            "extra_income": {"since": "2026-12-01", "total": 0.0, "seen": {}},
+        },
+    }
+    await _setup(hass, entry)
+    assert FakeClient.calls == []  # read an hour ago: not due
+    assert _value(hass, "sensor.bank_boodschappen_periode") == 42.1
+    blob = hass_storage[f"{DOMAIN}.bank.{entry.entry_id}"]["data"]
+    assert "transactions" not in blob["accounts"]["hash-checking"]
+    assert blob["accounts"]["hash-checking"]["balance"] == 100.0
+    assert _db_rows(hass) == [("hash-checking", "id:old")]
 
 
 async def test_one_failing_account_doesnt_stall_the_others(
@@ -1116,7 +1157,7 @@ async def test_accounts_dropped_at_reauth_stop_counting(
     # Re-authorised with only the savings account: checking's spending must go.
     hass.config_entries.async_update_entry(entry, data={**entry.data, "accounts": [SAVINGS]})
     await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await _later(hass, freezer, 2)
     await _refresh(hass)
     assert _value(hass, "sensor.bank_boodschappen_periode") == 0.0
@@ -1563,7 +1604,7 @@ async def test_accounts_and_choosing_the_savings_account(
     await hass.services.async_call(
         DOMAIN, "bank_set_savings_account", {"account": "hash-savings"}, blocking=True
     )
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert goal_entry.options["savings_account"] == "hash-savings"
     assert goal_entry.runtime_data.savings_key == "hash-savings"
     with pytest.raises(ServiceValidationError):
@@ -1600,7 +1641,7 @@ async def test_add_rule_service(
         {"category": "boodschappen", "keyword": "Thuisbezorgd.nl"},
         blocking=True,
     )
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert "thuisbezorgd.nl" in entry.options["rules"].splitlines()[2]
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
@@ -1671,7 +1712,7 @@ async def test_goal_options_step(hass: HomeAssistant, entry: MockConfigEntry) ->
         {"goal_amount": 12_000, "goal_date": "2027-06-25", "fixed_categories": ["wonen"]},
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.options["goal_amount"] == 12_000
     assert entry.options["fixed_categories"] == ["wonen"]
     # The other page's options are kept.
@@ -1735,7 +1776,7 @@ async def test_general_options_keep_a_savings_account_no_transfer_names(
         result["flow_id"], {**GENERAL, "savings_account": gone}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.options["savings_account"] == gone
 
 
@@ -1760,7 +1801,7 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     options = goal_entry.options
     assert (options["payday_day"], options["december_day"]) == (23, 19)
     assert options["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"

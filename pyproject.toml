@@ -31,6 +31,7 @@ files = [
     "custom_components/fibbers_bridge/goal.py",
     "custom_components/fibbers_bridge/merchants.py",
     "custom_components/fibbers_bridge/payday.py",
+    "custom_components/fibbers_bridge/store.py",
 ]
 follow_imports = "silent"
 ignore_missing_imports = true

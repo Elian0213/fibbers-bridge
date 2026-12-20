@@ -152,26 +152,22 @@ def test_signed_amount_without_indicator() -> None:
     assert bl.normalize(signed)["a"] == -5
 
 
-def test_merge_dedupes_by_entry_reference_and_keeps_identical_twins() -> None:
-    first = bl.merge({}, [raw(10, ref="a"), raw(10, ref="a")])
+def _rows(raws):
+    return bl.read_batch(raws)[0]
+
+
+def test_keys_dedupe_by_entry_reference_and_keep_identical_twins() -> None:
+    first = _rows([raw(10, ref="a"), raw(10, ref="a")])
     assert len(first) == 1
     # transaction_id may change between reads (Enable Banking docs): not a key.
-    again = bl.merge(first, [raw(10, ref="a", tid="t1"), raw(10, ref="a", tid="t2")])
-    assert list(again) == ["id:a"]
-    churn = bl.merge({}, [raw(4, name="Lidl", tid="t1")])
-    churn = bl.merge(churn, [raw(4, name="Lidl", tid="t2")])
-    assert len(churn) == 1
+    again = _rows([raw(10, ref="a", tid="t1"), raw(10, ref="a", tid="t2")])
+    assert list(again) == list(first) == ["id:a"]
+    assert list(_rows([raw(4, name="Lidl", tid="t1")])) == list(_rows([raw(4, name="Lidl", tid="t2")]))
     # Two identical coffees without bank ids on the same day: both are real.
-    twins = bl.merge({}, [raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")])
+    twins = _rows([raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")])
     assert len(twins) == 2
-    # Re-fetching the same window doesn't add them again.
-    again = bl.merge(twins, [raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")])
-    assert len(again) == 2
-
-
-def test_prune() -> None:
-    merged = bl.merge({}, [raw(1, "2025-01-01", ref="old"), raw(1, "2026-12-01", ref="new")])
-    assert list(bl.prune(merged, date(2026, 1, 1))) == ["id:new"]
+    # Re-reading the same window gives the same keys, so nothing is added twice.
+    assert twins.keys() == _rows([raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")]).keys()
 
 
 # --- classify / totals ------------------------------------------------------------------
@@ -179,7 +175,7 @@ def test_prune() -> None:
 
 def _classified(raws, own=frozenset()):
     rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    txs = bl.merge({}, raws)
+    txs = _rows(raws)
     return bl.classify(
         txs,
         rules=rules,
@@ -214,14 +210,13 @@ def test_transfers_to_the_goal_savings_account_are_savings() -> None:
     from custom_components.fibbers_bridge.merchants import savings_key
 
     rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    txs = bl.merge(
-        {},
+    txs = _rows(
         [
             raw(600, name="J. Voorbeeld", text="Naar Oranje Spaarrekening A1234567", ref="1"),
             raw(150, out=False, name="Oranje Spaarrekening A1234567", ref="2"),
             raw(80, name="J. Voorbeeld", text="Naar Oranje Spaarrekening Z7654321", ref="3"),
             raw(90, name="Spaarpot", iban="NL00BANK0000000002", ref="4"),
-        ],
+        ]
     )
     items = bl.classify(
         txs,
@@ -256,14 +251,13 @@ def test_category_totals_in_period_with_refunds() -> None:
 
 
 def test_savings_summary() -> None:
-    txs = bl.merge(
-        {},
+    txs = _rows(
         [
             raw(600, "2026-11-26", out=False, name="Me", ref="1"),
             raw(100, "2026-12-03", name="Me", ref="2"),
             raw(50, "2026-12-20", name="Me", ref="3"),
             raw(20, "2026-12-20", out=False, name="Me", ref="4"),
-        ],
+        ]
     )
     summary = bl.savings_summary(txs, date(2026, 12, 20))
     assert summary["last_withdrawal"] == "2026-12-20"
@@ -288,10 +282,9 @@ def test_pick_balance_prefers_booked() -> None:
     assert bl.pick_balance([]) is None
 
 
-def test_cancelled_entry_leaves_the_cache() -> None:
-    stored = bl.merge({}, [raw(20, ref="r1"), raw(5, ref="r2")])
-    stored = bl.merge(stored, [raw(20, ref="r1", status="CNCL")])
-    assert list(stored) == ["id:r2"]
+def test_a_cancelled_booking_is_reported() -> None:
+    rows, cancelled = bl.read_batch([raw(5, ref="r2"), raw(20, ref="r1", status="CNCL")])
+    assert (list(rows), cancelled) == (["id:r2"], {"id:r1"})
 
 
 def test_fetch_window() -> None:

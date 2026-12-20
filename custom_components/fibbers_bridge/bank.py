@@ -2,7 +2,8 @@
 
 One coordinator per bank entry. It reads the bank at most every `update_hours`
 (PSD2 lets banks refuse more than 4 unattended reads a day), keeps transactions in
-a private `.storage` file so a restart doesn't spend that budget again, and
+the database every bank entry shares (store.py) and its read stamps and balances in
+a private `.storage` file, so a restart doesn't spend that budget again, and
 re-derives the sensors without a bank read at midnight and when payday changes.
 
 Errors keep the last good data on screen, with `last_error` set.
@@ -11,7 +12,7 @@ Errors keep the last good data on screen, with `last_error` set.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import asyncio
 import copy
@@ -21,6 +22,7 @@ import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
@@ -39,12 +41,14 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import bankquery, banklogic, goal, merchants, payday
+from .store import FILENAME, Rows, TransactionStore
 from .const import (
     BANK_DOCS_URL,
     BANK_HISTORY_DAYS,
     BANK_MAX_PERIODS,
     BANK_STORAGE_VERSION,
     CONF_ACCOUNTS,
+    CONF_KIND,
     CONF_APPLICATION_ID,
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
@@ -62,6 +66,7 @@ from .const import (
     DOMAIN,
     ISSUE_CONSENT_EXPIRING,
     ISSUE_KEY_REJECTED,
+    KIND_BANK,
     MIN_REFRESH_GAP_S,
     NO_SAVINGS_ACCOUNT,
     OPT_BUDGET_PATTERN,
@@ -130,12 +135,72 @@ def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
 
 
+# --- what the bank entries share --------------------------------------------------
+
+BANKS = "banks"  # hass.data[DOMAIN] key
+
+
+@dataclass(slots=True)
+class Banks:
+    """The database every bank entry shares, open while one of them is loaded."""
+
+    db: TransactionStore
+    coordinators: dict[str, BankCoordinator] = field(default_factory=dict)
+    unsub_stop: CALLBACK_TYPE | None = None
+
+
+async def async_banks(hass: HomeAssistant) -> Banks:
+    """The shared state; the first caller opens the database."""
+    domain = hass.data.setdefault(DOMAIN, {})
+    if (banks := domain.get(BANKS)) is not None:
+        return banks
+    banks = domain[BANKS] = Banks(TransactionStore(hass.config.path(FILENAME)))
+
+    async def on_stop(_: Event) -> None:
+        banks.unsub_stop = None
+        await _async_close(hass, banks)
+
+    banks.unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
+    await banks.db.async_open()
+    return banks
+
+
+async def async_release(hass: HomeAssistant, entry_id: str | None) -> None:
+    """An entry is done with the database; the last one closes it."""
+    if (banks := hass.data.get(DOMAIN, {}).get(BANKS)) is None:
+        return
+    banks.coordinators.pop(entry_id or "", None)
+    if not banks.coordinators:
+        if banks.unsub_stop is not None:
+            banks.unsub_stop()
+        await _async_close(hass, banks)
+
+
+async def _async_close(hass: HomeAssistant, banks: Banks) -> None:
+    if hass.data.get(DOMAIN, {}).get(BANKS) is banks:
+        hass.data[DOMAIN].pop(BANKS)
+        await banks.db.async_close()
+
+
 async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the stored transactions and close the session (revokes the consent
-    where the bank allows)."""
+    where the bank allows). Accounts another bank entry also links stay."""
     if (coordinator := getattr(entry, "runtime_data", None)) is not None:
         coordinator._closed = True
     await Store(hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}").async_remove()
+    others = {
+        account_key(a)
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id and other.data.get(CONF_KIND) == KIND_BANK
+        for a in other.data.get(CONF_ACCOUNTS) or []
+    }
+    banks = await async_banks(hass)
+    try:
+        await banks.db.async_forget(
+            {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []} - others
+        )
+    finally:
+        await async_release(hass, None)
     for kind in (ISSUE_CONSENT_EXPIRING, ISSUE_KEY_REJECTED):
         ir.async_delete_issue(hass, DOMAIN, issue_id(kind, entry))
     if not (session_id := entry.data.get(CONF_SESSION_ID)):
@@ -239,7 +304,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     config_entry: ConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, db: TransactionStore) -> None:
         hours = int(entry.options.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS))
         super().__init__(
             hass,
@@ -253,7 +318,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._store: Store[dict[str, Any]] = Store(
             hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}", private=True
         )
-        self._cache: dict[str, Any] = {}
+        self._cache: dict[str, Any] = {}  # read stamps, balances, extra income
+        self._db = db
+        self._transactions: dict[str, Rows] = {}  # per account, as in the database
         self._client: EnableBankingClient | None = None
         self._force_next = False
         self._sync_lock = asyncio.Lock()
@@ -332,6 +399,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._cache.setdefault(
             "extra_income", {"since": dt_util.now().date().isoformat(), "total": 0.0, "seen": {}}
         )
+        await self._async_load_transactions()
         key = await self.hass.async_add_executor_job(
             load_private_key, self.config_entry.data[CONF_PRIVATE_KEY]
         )
@@ -359,6 +427,17 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [plan_entity], self._rederive)
             )
+
+    async def _async_load_transactions(self) -> None:
+        """Move transactions out of the cache of earlier versions, then read them."""
+        accounts = self._cache["accounts"]
+        moved = {key: e.pop("transactions") for key, e in accounts.items() if "transactions" in e}
+        for key, rows in moved.items():
+            await self._db.async_apply(key, rows)
+        if moved:
+            await self._store.async_save(self._cache)
+            _LOGGER.info("Moved the stored transactions of %s into %s", self.config_entry.title, FILENAME)
+        self._transactions = await self._db.async_load(self._account_keys)
 
     @callback
     def async_shutdown_listeners(self) -> None:
@@ -516,7 +595,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self, stored: dict[str, Any], uid: str, key: str, today: date
     ) -> bool:
         assert self._client is not None
-        entry = stored.setdefault(key, {"transactions": {}})
+        entry = stored.setdefault(key, {})
         # Per account: one that failed for a while catches up from its own last
         # good read, and one added at a re-auth starts with full history.
         last_ok = dt_util.parse_date(entry.get("last_ok") or "") if entry.get("synced") else None
@@ -527,10 +606,13 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         if (picked := banklogic.pick_balance(balances)) is not None:
             entry["balance"], entry["currency"] = picked
-        before = entry.get("transactions") or {}
-        merged = banklogic.merge(before, raws)
-        self._cancelled |= {f"{key}:{k}" for k in banklogic.cancelled(before, raws)}
-        entry["transactions"] = banklogic.prune(merged, today - timedelta(days=BANK_HISTORY_DAYS))
+        rows, cancelled = banklogic.read_batch(raws)
+        gone = await self._db.async_apply(key, rows, cancelled)
+        stored = self._transactions.setdefault(key, {})
+        stored.update(rows)
+        for tx_key in gone:
+            stored.pop(tx_key, None)
+        self._cancelled |= {f"{key}:{k}" for k in gone}
         entry["synced"] = True
         entry["last_ok"] = today.isoformat()
         return complete
@@ -674,9 +756,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         """(account key, namespaced key, transaction) outside the linked savings account."""
         return [
             (acc_key, f"{acc_key}:{tx_key}", tx)
-            for acc_key, entry in self._cache.get("accounts", {}).items()
+            for acc_key, rows in self._transactions.items()
             if acc_key != self.savings_key and acc_key in self._account_keys
-            for tx_key, tx in (entry.get("transactions") or {}).items()
+            for tx_key, tx in rows.items()
         ]
 
     def savings_accounts(self) -> dict[str, tuple[str, str]]:
@@ -789,9 +871,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         savings = None
         if self.savings_key != NO_SAVINGS_ACCOUNT and self.savings_key in accounts:
-            entry = accounts[self.savings_key]
-            savings = banklogic.savings_summary(entry.get("transactions") or {}, today)
-            savings["balance"] = entry.get("balance")
+            savings = banklogic.savings_summary(self._transactions.get(self.savings_key) or {}, today)
+            savings["balance"] = accounts[self.savings_key].get("balance")
         currency = next((c for _, c in balances.values()), "EUR")
         plan = self._plan(self._view)
         return BankData(
@@ -816,9 +897,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def _savings_flows(self, classified: list[banklogic.Classified]) -> list[tuple[date, float]]:
         """(day, amount into the goal's savings account), from whichever side we can read."""
-        accounts = self._cache.get("accounts", {})
-        if self.savings_key in self._by_key and self.savings_key in accounts:
-            txs = (accounts[self.savings_key].get("transactions") or {}).values()
+        if self.savings_key in self._by_key and self.savings_key in self._cache["accounts"]:
+            txs = (self._transactions.get(self.savings_key) or {}).values()
             return [(date.fromisoformat(t["d"]), t["a"]) for t in txs]
         return [
             (date.fromisoformat(i.tx["d"]), -i.tx["a"]) for i in classified if i.kind == "savings"

@@ -277,19 +277,19 @@ def transaction_key(raw: dict[str, Any], tx: dict[str, Any]) -> str:
     return f"h:{digest}"
 
 
-def merge(
-    existing: dict[str, dict[str, Any]], raws: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """Add fetched transactions to the stored ones, de-duplicated by key.
+def read_batch(raws: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """One read of an account → (transactions by key, keys it reports as cancelled).
 
-    Two genuinely identical transactions without bank ids in one fetch (two
-    coffees, same price, same day) keep both: the second gets a `#2` suffix.
+    The keys are stable across reads, so storing a batch over what's stored adds
+    nothing twice. Two genuinely identical transactions without bank ids in one
+    read (two coffees, same price, same day) keep both: the second gets `#2`.
     """
-    merged = dict(existing)
+    rows: dict[str, dict[str, Any]] = {}
+    cancelled: set[str] = set()
     seen_in_batch: dict[str, int] = {}
     for raw in raws:
         if raw.get("status") == "CNCL" and (ref := _entry_reference(raw)):
-            merged.pop(f"id:{ref}", None)
+            cancelled.add(f"id:{ref}")
             continue
         tx = normalize(raw)
         if tx is None:
@@ -300,24 +300,10 @@ def merge(
             seen_in_batch[key] = n
             if n > 1:
                 key = f"{key}#{n}"
-        merged[key] = tx
-    return merged
-
-
-def cancelled(existing: dict[str, dict[str, Any]], raws: list[dict[str, Any]]) -> set[str]:
-    """Keys of stored transactions this read reports as cancelled."""
-    return {
-        key
-        for raw in raws
-        if raw.get("status") == "CNCL"
-        and (ref := _entry_reference(raw))
-        and (key := f"id:{ref}") in existing
-    }
-
-
-def prune(transactions: dict[str, dict[str, Any]], keep_from: date) -> dict[str, dict[str, Any]]:
-    cutoff = keep_from.isoformat()
-    return {k: t for k, t in transactions.items() if t["d"] >= cutoff}
+        rows[key] = tx
+    for key in cancelled:
+        rows.pop(key, None)
+    return rows, cancelled
 
 
 # --- views for the sensors -----------------------------------------------------------
