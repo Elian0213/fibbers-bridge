@@ -1724,6 +1724,20 @@ async def test_general_options_validate_brands_and_pattern(
     assert entry.options.get("store_brands") is None
 
 
+async def test_general_options_keep_a_savings_account_no_transfer_names(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    gone = "cp:0000000000000000"
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "savings_account": gone})
+    await _setup(hass, entry)
+    result = await _general_page(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**GENERAL, "savings_account": gone}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["savings_account"] == gone
+
+
 async def test_general_options_set_the_payday_rule_brands_and_pattern(
     hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:

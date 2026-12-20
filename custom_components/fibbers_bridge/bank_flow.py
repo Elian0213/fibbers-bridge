@@ -540,16 +540,18 @@ class BankOptionsFlow(OptionsFlow):
     def _save(self, values: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **values})
 
-    def _savings_options(self) -> list[SelectOptionDict]:
+    def _savings_options(self, current: str) -> list[SelectOptionDict]:
         """No account, the linked accounts, and savings accounts the transfers name."""
         entry = self.config_entry
-        coordinator = getattr(entry, "runtime_data", None)
-        if coordinator is not None and hasattr(coordinator, "savings_choices"):
+        if (coordinator := getattr(entry, "runtime_data", None)) is not None:
             choices = coordinator.savings_choices()
         else:
             choices = {NO_SAVINGS_ACCOUNT: "—"} | {
                 account_key(a): account_label(a) for a in entry.data.get(CONF_ACCOUNTS) or []
             }
+        # An unlinked account whose transfers aged out of the history (or an entry
+        # that isn't loaded) must stay selectable, or the page can't be saved as is.
+        choices.setdefault(current, "Savings account (no recent transfers)")
         return [SelectOptionDict(value=k, label=v) for k, v in choices.items()]
 
     def _categories(self) -> list[str]:
@@ -579,16 +581,16 @@ class BankOptionsFlow(OptionsFlow):
         opts = {**entry.options, **(user_input or {})}
         accounts = entry.data.get(CONF_ACCOUNTS) or []
         payday_entity = opts.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
+        savings = opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts))
         countries = await self.hass.async_add_executor_job(_holiday_countries)
         country = opts.get(OPT_HOLIDAY_COUNTRY) or self.hass.config.country
         if country not in countries:
             country = DEFAULT_HOLIDAY_COUNTRY
         schema = vol.Schema(
             {
-                vol.Required(
-                    OPT_SAVINGS_ACCOUNT,
-                    default=opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts)),
-                ): SelectSelector(SelectSelectorConfig(options=self._savings_options())),
+                vol.Required(OPT_SAVINGS_ACCOUNT, default=savings): SelectSelector(
+                    SelectSelectorConfig(options=self._savings_options(savings))
+                ),
                 vol.Optional(
                     OPT_PAYDAY_ENTITY, description={"suggested_value": payday_entity}
                 ): EntitySelector(
