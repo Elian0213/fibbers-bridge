@@ -55,6 +55,8 @@ from .tvprobe import probe_capabilities
 from .const import (
     AMBILIGHT_MODES,
     APPLE_TV_DOMAIN,
+    ATV_ACTION_KEYS,
+    ATV_KEYS,
     DEFAULT_KEY_DELAY_MS,
     DEFAULT_MODE,
     DEFAULT_RATE_HZ,
@@ -173,6 +175,11 @@ _CLICK_FIELDS = {
     vol.Required("device_id"): cv.string,
     vol.Optional("action", default="single"): vol.In(["single", "double", "hold"]),
 }
+_KEY_FIELDS = {
+    vol.Required("device_id"): cv.string,
+    vol.Required("key"): vol.In(list(ATV_KEYS)),
+    vol.Optional("action"): vol.In(["single", "double", "hold"]),
+}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -219,7 +226,10 @@ def _register_global(hass: HomeAssistant) -> None:
         await _do_touch(hass, call.data)
 
     async def _svc_click(call: ServiceCall) -> None:
-        await _do_click(_resolve_atv(hass, call.data["device_id"]), call.data)
+        await _do_click(hass, call.data)
+
+    async def _svc_key(call: ServiceCall) -> None:
+        await _do_key(hass, call.data)
 
     async def _svc_ambilight_start(call: ServiceCall) -> None:
         await start_sync(
@@ -355,6 +365,9 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN, "atv_click", _svc_click, schema=vol.Schema(_CLICK_FIELDS)
     )
     hass.services.async_register(
+        DOMAIN, "atv_key", _svc_key, schema=vol.Schema(_KEY_FIELDS)
+    )
+    hass.services.async_register(
         DOMAIN,
         "ambilight_start",
         _svc_ambilight_start,
@@ -464,6 +477,7 @@ def _register_global(hass: HomeAssistant) -> None:
 
     websocket_api.async_register_command(hass, _ws_swipe)
     websocket_api.async_register_command(hass, _ws_touch)
+    websocket_api.async_register_command(hass, _ws_key)
     websocket_api.async_register_command(hass, _ws_ambilight_subscribe)
     websocket_api.async_register_command(hass, _ws_ambilight_sources)
     websocket_api.async_register_command(hass, _ws_tv_settings_list)
@@ -548,6 +562,9 @@ def _require_feature(atv: Any, feature_name: str) -> None:
 # Everything sent to one Apple TV goes through its TouchLane (touch.py): in order,
 # holds coalesced, every call time-boxed, and a stuck press released.
 
+_INPUT_ACTIONS = {"single": "SingleTap", "double": "DoubleTap", "hold": "Hold"}
+
+
 def _touch_sender(hass: HomeAssistant, device_id: str) -> touch.Sender:
     from pyatv.const import TouchAction  # noqa: PLC0415
 
@@ -591,19 +608,54 @@ async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
         raise HomeAssistantError(f"Apple TV touch failed: {err!r}") from err
 
 
-async def _do_click(atv: Any, data: dict[str, Any]) -> None:
+async def _do_click(hass: HomeAssistant, data: dict[str, Any]) -> None:
     from pyatv.const import InputAction  # noqa: PLC0415
 
+    device_id = data["device_id"]
+    atv = _resolve_atv(hass, device_id)
     _require_feature(atv, "Click")
-    action = {
-        "single": InputAction.SingleTap,
-        "double": InputAction.DoubleTap,
-        "hold": InputAction.Hold,
-    }[data.get("action", "single")]
+    action = InputAction[_INPUT_ACTIONS[data.get("action", "single")]]
     try:
-        await atv.touch.click(action)
+        await lane_for(hass.data[DOMAIN], device_id).exclusive(
+            lambda: atv.touch.click(action)
+        )
     except Exception as err:  # noqa: BLE001
-        raise HomeAssistantError(f"Apple TV click failed: {err}") from err
+        raise HomeAssistantError(f"Apple TV click failed: {err!r}") from err
+
+
+async def _do_key(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    # atv.remote_control prefers MRP (the "now playing" app); Companion HID hits
+    # the foreground app.
+    from pyatv.const import InputAction, Protocol  # noqa: PLC0415
+
+    key = data["key"]
+    if "action" in data and key not in ATV_ACTION_KEYS:
+        raise ServiceValidationError(
+            f"{key} takes no action; only {', '.join(ATV_ACTION_KEYS)} do"
+        )
+    device_id = data["device_id"]
+    atv = _resolve_atv(hass, device_id)
+    try:
+        remote = atv.remote_control.get(Protocol.Companion)
+    except Exception:  # noqa: BLE001 - relayer API differs across pyatv versions
+        remote = None
+    if remote is None:
+        raise ServiceValidationError(
+            f"No Companion connection to Apple TV {device_id} — is it paired via the "
+            "Companion protocol (tvOS 15+)?"
+        )
+    _require_feature(atv, ATV_KEYS[key])
+    args = (
+        (InputAction[_INPUT_ACTIONS[data.get("action", "single")]],)
+        if key in ATV_ACTION_KEYS
+        else ()
+    )
+    try:
+        await lane_for(hass.data[DOMAIN], device_id).exclusive(
+            lambda: getattr(remote, key)(*args)
+        )
+    except Exception as err:  # noqa: BLE001
+        raise HomeAssistantError(f"Apple TV key failed: {err!r}") from err
 
 
 # --- websocket commands (low-latency card path) --------------------------------
@@ -645,6 +697,27 @@ async def _ws_touch(
     """Stream a press/hold/release from a custom card (see docs/API.md)."""
     try:
         await _do_touch(hass, msg)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "fibbers_bridge/atv_key",
+        **_KEY_FIELDS,
+    }
+)
+@websocket_api.async_response
+async def _ws_key(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Press a Companion HID button from a custom card (see docs/API.md)."""
+    try:
+        await _do_key(hass, msg)
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return

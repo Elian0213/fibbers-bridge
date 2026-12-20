@@ -86,3 +86,26 @@ _OPPOSITE = {
 PROBE_STORAGE_KEY = f"{DOMAIN}.probes"
 PROBE_STORAGE_VERSION = 1
 PROBE_OUTCOMES = ("works", "nothing", "error", "unknown")
+
+# --- Apple TV Companion HID keys (atv_key) ---
+# key -> pyatv FeatureName; the first group also takes an InputAction.
+ATV_ACTION_KEYS = {
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "select": "Select",
+    "menu": "Menu",
+    "home": "Home",
+}
+ATV_KEYS = {
+    **ATV_ACTION_KEYS,
+    "play_pause": "PlayPause",
+    "volume_up": "VolumeUp",
+    "volume_down": "VolumeDown",
+    "channel_up": "ChannelUp",
+    "channel_down": "ChannelDown",
+    "screensaver": "Screensaver",
+    "guide": "Guide",
+    "control_center": "ControlCenter",
+}

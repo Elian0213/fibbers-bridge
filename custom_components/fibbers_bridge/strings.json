@@ -101,6 +101,24 @@
         }
       }
     },
+    "atv_key": {
+      "name": "Apple TV key",
+      "description": "Press a Siri Remote button over the Companion protocol; acts on the app in the foreground.",
+      "fields": {
+        "device_id": {
+          "name": "Apple TV",
+          "description": "The Apple TV device to control."
+        },
+        "key": {
+          "name": "Key",
+          "description": "The button to press."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Single tap, double tap or long hold. Only for up, down, left, right, select, menu and home."
+        }
+      }
+    },
     "ambilight_start": {
       "name": "Start ambilight sync",
       "description": "Mirror a Philips TV's Ambilight colour onto an RGB light, live, for any on-screen source.",

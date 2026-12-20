@@ -49,6 +49,20 @@ Click the surface (a select).
 | `device_id` | string | ✓ | — | an `apple_tv` device |
 | `action` | enum | | `single` | `single` \| `double` \| `hold` |
 
+### `fibbers_bridge.atv_key`
+Press a Siri Remote button over Companion HID. It goes to the app in the
+**foreground**. `media_player.media_play_pause` uses pyatv's MRP remote, which acts on
+the "now playing" app, so from the home screen it can start Apple Music instead of
+pausing what is on screen.
+
+| Field | Type | Req | Default | Values |
+| --- | --- | --- | --- | --- |
+| `device_id` | string | ✓ | — | an `apple_tv` device |
+| `key` | enum | ✓ | — | `play_pause` \| `select` \| `menu` \| `home` \| `up` \| `down` \| `left` \| `right` \| `volume_up` \| `volume_down` \| `channel_up` \| `channel_down` \| `screensaver` \| `guide` \| `control_center` |
+| `action` | enum | | `single` | `single` \| `double` \| `hold`; only for `up` `down` `left` `right` `select` `menu` `home` |
+
+Fails with a clear error when the Apple TV has no Companion connection.
+
 ---
 
 ## Websocket commands (custom cards, low-latency)
@@ -58,6 +72,7 @@ input (e.g. a touchpad drag) — they reuse the frontend's open socket.
 
 - `fibbers_bridge/atv_swipe` — fields as `atv_swipe` above
 - `fibbers_bridge/atv_touch` — fields as `atv_touch` above
+- `fibbers_bridge/atv_key` — fields as `atv_key` above
 
 ```js
 const res = await hass.connection.sendMessagePromise({

@@ -112,6 +112,54 @@ atv_click:
             - double
             - hold
 
+atv_key:
+  name: Apple TV key
+  description: >-
+    Press a Siri Remote button over the Companion protocol. Acts on the app in the
+    foreground - unlike media_player.media_play_pause, which goes to the "now
+    playing" app.
+  fields:
+    device_id:
+      name: Apple TV
+      description: The Apple TV device to control.
+      required: true
+      selector:
+        device:
+          integration: apple_tv
+    key:
+      name: Key
+      description: The button to press.
+      required: true
+      selector:
+        select:
+          options:
+            - play_pause
+            - select
+            - menu
+            - home
+            - up
+            - down
+            - left
+            - right
+            - volume_up
+            - volume_down
+            - channel_up
+            - channel_down
+            - screensaver
+            - guide
+            - control_center
+    action:
+      name: Action
+      description: >-
+        Single tap, double tap or long hold. Only for up, down, left, right,
+        select, menu and home.
+      selector:
+        select:
+          options:
+            - single
+            - double
+            - hold
+
 ambilight_start:
   name: Start ambilight sync
   description: >-
