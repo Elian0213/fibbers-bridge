@@ -48,7 +48,7 @@ from .ambilight import (
     stop_all_syncs,
     stop_sync,
 )
-from . import macros, probe, remote, tvsettings
+from . import macros, probe, remote, touch, tvsettings
 from .jointspace import JointSpaceError
 from .touch import lane_for
 from .tvprobe import probe_capabilities
@@ -545,33 +545,12 @@ def _require_feature(atv: Any, feature_name: str) -> None:
 # --- pyatv touch calls ---------------------------------------------------------
 
 
-# Swipes and touch phases for one device go through its TouchLane (touch.py): in
-# order, holds coalesced, every call time-boxed, and a stuck press released.
+# Everything sent to one Apple TV goes through its TouchLane (touch.py): in order,
+# holds coalesced, every call time-boxed, and a stuck press released.
 
-
-async def _do_swipe(hass: HomeAssistant, data: dict[str, Any]) -> None:
-    device_id = data["device_id"]
-    atv = _resolve_atv(hass, device_id)
-    _require_feature(atv, "Swipe")
-    try:
-        await lane_for(hass.data[DOMAIN], device_id).exclusive(
-            lambda: atv.touch.swipe(
-                data["start_x"],
-                data["start_y"],
-                data["end_x"],
-                data["end_y"],
-                data.get("duration_ms", 500),
-            )
-        )
-    except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
-        raise HomeAssistantError(f"Apple TV swipe failed: {err}") from err
-
-
-async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
+def _touch_sender(hass: HomeAssistant, device_id: str) -> touch.Sender:
     from pyatv.const import TouchAction  # noqa: PLC0415
 
-    device_id = data["device_id"]
-    _require_feature(_resolve_atv(hass, device_id), "Action")
     modes = {
         "press": TouchAction.Press,
         "hold": TouchAction.Hold,
@@ -582,12 +561,34 @@ async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
         # Re-resolved per phase, so a queued phase reaches a reconnected Apple TV.
         await _resolve_atv(hass, device_id).touch.action(x, y, modes[mode])
 
+    return send
+
+
+async def _do_swipe(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    device_id = data["device_id"]
+    _require_feature(_resolve_atv(hass, device_id), "Action")
+    try:
+        await lane_for(hass.data[DOMAIN], device_id).swipe(
+            _touch_sender(hass, device_id),
+            data["start_x"],
+            data["start_y"],
+            data["end_x"],
+            data["end_y"],
+            data.get("duration_ms", 500),
+        )
+    except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
+        raise HomeAssistantError(f"Apple TV swipe failed: {err!r}") from err
+
+
+async def _do_touch(hass: HomeAssistant, data: dict[str, Any]) -> None:
+    device_id = data["device_id"]
+    _require_feature(_resolve_atv(hass, device_id), "Action")
     try:
         await lane_for(hass.data[DOMAIN], device_id).touch(
-            send, data["mode"], data["x"], data["y"]
+            _touch_sender(hass, device_id), data["mode"], data["x"], data["y"]
         )
     except Exception as err:  # noqa: BLE001
-        raise HomeAssistantError(f"Apple TV touch failed: {err}") from err
+        raise HomeAssistantError(f"Apple TV touch failed: {err!r}") from err
 
 
 async def _do_click(atv: Any, data: dict[str, Any]) -> None:

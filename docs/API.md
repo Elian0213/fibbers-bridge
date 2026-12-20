@@ -21,6 +21,17 @@ Swipe across the touch surface.
 | `end_x`, `end_y` | int | ✓ | — | 0–1000 |
 | `duration_ms` | int | | 500 | 1–10000 |
 
+The bridge streams the swipe itself (press, a hold every 16 ms on the straight line
+from start to end, release at the end) instead of calling pyatv's `touch.swipe`. pyatv
+sends its first hold with no gap after the press, and its last step can overshoot the
+end point, so the release drags the finger back the other way (pyatv #2914).
+
+tvOS also cares where a swipe starts. On an Apple TV 4K (tvOS 27), right→left swipes
+from 900 to 100 work every time. Left→right swipes are reliable when they start well
+in from the left edge and finish at the right one: 400→1000 at 200 ms works even
+back-to-back. 100→900 can be ignored, and repeating 200→1000 can be read in reverse
+([#1](https://github.com/Elian0213/fibbers-bridge/issues/1)).
+
 ### `fibbers_bridge.atv_touch`
 One touch phase at a point — chain `press` → (`hold`…) → `release` for a custom gesture.
 

@@ -4,7 +4,8 @@ atv_swipe:
     Swipe on the Apple TV's touch surface (pyatv Companion protocol). Coordinates
     are 0-1000 on both axes. Reproduces the physical Siri Remote's touch swipe -
     e.g. scrubbing the timeline in apps like Netflix that report no position to
-    Home Assistant.
+    Home Assistant. Horizontal swipes are most reliable when they start well in
+    from the edge they move away from (e.g. 400 to 1000, not 100 to 900).
   fields:
     device_id:
       name: Apple TV

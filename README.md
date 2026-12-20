@@ -59,6 +59,10 @@ data:
   duration_ms: 400
 ```
 
+Horizontal swipes are most reliable when they start well in from the edge they move
+away from: 400→1000 and 900→100 work back-to-back on tvOS, while 100→900 can be
+ignored. See [docs/API.md](docs/API.md#fibbers_bridgeatv_swipe).
+
 From a **custom card** (low-latency, stream it as the finger moves):
 
 ```js
