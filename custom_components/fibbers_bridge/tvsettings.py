@@ -27,7 +27,7 @@ KIND_BY_TYPE = {
     "MULTIPLE_SLIDER": "multi_slider",
 }
 
-_STRUCTURE = "menuitems/settings/structure"
+STRUCTURE = "menuitems/settings/structure"
 _CURRENT = "menuitems/settings/current"
 _UPDATE = "menuitems/settings/update"
 _STRINGS = "menuitems/settings/strings"

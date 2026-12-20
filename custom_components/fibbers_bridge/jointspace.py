@@ -15,9 +15,10 @@ from homeassistant.exceptions import HomeAssistantError
 if TYPE_CHECKING:
     from .ambilight import AmbilightSource
 
-from .tvprobe import _TIMEOUT, endpoint_url
-
 _LOGGER = logging.getLogger(__name__)
+
+# An awake TV answers well under a second; a sleeping one never does.
+TIMEOUT = 8.0
 
 
 class JointSpaceError(HomeAssistantError):
@@ -30,23 +31,27 @@ class JointSpaceError(HomeAssistantError):
         super().__init__(f"{msg}: {detail}" if detail else msg)
 
 
-async def request_json(
+async def raw_request(
     source: AmbilightSource, method: str, path: str, body: Any | None = None
 ) -> Any:
-    """Call the TV and return parsed JSON (None on empty body). Raises JointSpaceError."""
-    await source.ensure_transport()
+    """The TV's response, whatever its status. Raises JointSpaceError if unreachable."""
     client = source.client
     try:
-        resp = await client.session.request(
-            method,
-            endpoint_url(client, getattr(client, "_host", ""), path),
-            json=body,
-            timeout=_TIMEOUT,
+        await source.ensure_transport()
+        # the library's URL builder keeps scheme/port/api version in step with pairing
+        return await client.session.request(
+            method, client._url(path), json=body, timeout=TIMEOUT
         )
     except Exception as err:  # noqa: BLE001 - httpx errors vary by failure mode
         source.drop_transport()
         raise JointSpaceError(None, path, str(err)) from err
 
+
+async def request_json(
+    source: AmbilightSource, method: str, path: str, body: Any | None = None
+) -> Any:
+    """Call the TV and return parsed JSON (None on empty body). Raises JointSpaceError."""
+    resp = await raw_request(source, method, path, body)
     if resp.status_code // 100 != 2:
         raise JointSpaceError(resp.status_code, path)
     if not resp.content:

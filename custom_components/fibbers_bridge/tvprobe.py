@@ -26,20 +26,19 @@ Nothing here mutates the TV. Every probe is a read.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from . import jointspace
+from .tvsettings import STRUCTURE
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .ambilight import AmbilightSource
 
 _LOGGER = logging.getLogger(__name__)
-
-# Philips serves the unsecured API on 1925 and the digest-authenticated one on
-# 1926. Only used if the library stops exposing its own URL builder.
-_HTTP_PORT = 1925
-_HTTPS_PORT = 1926
 
 # Two different limits, for two different jobs.
 #
@@ -50,11 +49,6 @@ _HTTPS_PORT = 1926
 # Non-JSON bodies (a screenshot is a JPEG) are never parsed at all.
 _MAX_JSON_BYTES = 1_048_576
 _MAX_PREVIEW_BYTES = 4096
-
-# How long to wait on a single probe. A TV that is awake answers in well under a
-# second; one that is asleep never answers at all, and we would rather report a
-# timeout per endpoint than hang the whole service call.
-_TIMEOUT = 8.0
 
 
 @dataclass(frozen=True)
@@ -70,7 +64,7 @@ class Endpoint:
 # Ordered most- to least-interesting; the summary reads the first hit.
 PROBE_ENDPOINTS: tuple[Endpoint, ...] = (
     Endpoint(
-        "menuitems/settings/structure",
+        STRUCTURE,
         "GET",
         "Settings tree — picture style/profile, brightness, contrast, colour",
     ),
@@ -218,42 +212,20 @@ def summarise(
 # --- I/O -----------------------------------------------------------------------
 
 
-def endpoint_url(client: Any, host: str, path: str) -> str:
-    """Build the absolute URL for an endpoint on this TV.
-
-    Prefers the library's own builder so scheme/port/api-version stay in step with
-    whatever pairing negotiated; falls back to constructing it if that private
-    helper ever disappears.
-    """
-    builder = getattr(client, "_url", None)
-    if callable(builder):
-        try:
-            return builder(path)
-        except Exception:  # noqa: BLE001 - fall back rather than fail the probe
-            _LOGGER.debug("Library URL builder unavailable; constructing manually")
-    protocol = getattr(client, "protocol", "https") or "https"
-    port = _HTTPS_PORT if protocol == "https" else _HTTP_PORT
-    version = getattr(client, "api_version", 6)
-    return f"{protocol}://{host}:{port}/{version}/{path}"
-
-
-async def _probe_one(client: Any, host: str, endpoint: Endpoint) -> dict[str, Any]:
+async def _probe_one(source: AmbilightSource, endpoint: Endpoint) -> dict[str, Any]:
     """Issue one request and report what came back, never raising."""
     result: dict[str, Any] = {
         "purpose": endpoint.purpose,
         "method": endpoint.method,
     }
     try:
-        response = await client.session.request(
-            endpoint.method,
-            endpoint_url(client, host, endpoint.path),
-            json=endpoint.payload,
-            timeout=_TIMEOUT,
+        response = await jointspace.raw_request(
+            source, endpoint.method, endpoint.path, endpoint.payload
         )
-    except Exception as err:  # noqa: BLE001 - httpx errors vary by failure mode
+    except jointspace.JointSpaceError as err:
         result["status"] = None
         result["verdict"] = verdict_for(None)
-        result["error"] = str(err)
+        result["error"] = str(err.__cause__ or err)
         return result
 
     body = response.content or b""
@@ -313,9 +285,9 @@ async def probe_capabilities(
     report["advertised"] = advertised
     report["menuitems_advertised"] = feature_advertised(system, "menuitems")
 
-    results: dict[str, dict[str, Any]] = {}
-    for endpoint in PROBE_ENDPOINTS:
-        results[endpoint.path] = await _probe_one(client, source.host, endpoint)
+    # all reads, so ask at once: a sleeping TV costs one timeout, not eight
+    answers = await asyncio.gather(*(_probe_one(source, e) for e in PROBE_ENDPOINTS))
+    results = {e.path: answer for e, answer in zip(PROBE_ENDPOINTS, answers)}
     structure = results.get(SETTINGS_PATH, {}).get("json")
     nodes = collect_nodes(structure)
     # Mine first, then trim — otherwise a large tree reads as an empty one.

@@ -31,6 +31,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from . import jointspace, tvsettings
+
 from .const import (
     CONF_API_VERSION,
     CONF_SECURED_TRANSPORT,
@@ -176,13 +178,11 @@ class AmbilightSource:
 
         A failed refresh keeps the cached tree.
         """
-        from . import jointspace  # noqa: PLC0415 - avoid import cycle at module load
-
         if self._structure is not None and not refresh:
             return self._structure
         try:
             self._structure = await jointspace.request_json(
-                self, "GET", "menuitems/settings/structure"
+                self, "GET", tvsettings.STRUCTURE
             )
         except jointspace.JointSpaceError as err:
             _LOGGER.debug("settings structure fetch failed for %s: %s", self.host, err)

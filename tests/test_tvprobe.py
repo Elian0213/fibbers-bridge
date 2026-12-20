@@ -19,7 +19,6 @@ from custom_components.fibbers_bridge.tvprobe import (
     advertised_features,
     feature_advertised,
     collect_nodes,
-    endpoint_url,
     probe_capabilities,
     summarise,
     trim_previews,
@@ -131,37 +130,6 @@ def test_summarise_survives_a_missing_result() -> None:
     assert summary
 
 
-# --- endpoint_url --------------------------------------------------------------
-
-
-class _Client:
-    """Stand-in for the ha-philipsjs client's URL-relevant surface."""
-
-    def __init__(self, url=None, protocol="https", api_version=6):
-        self.protocol = protocol
-        self.api_version = api_version
-        if url is not None:
-            self._url = url
-
-
-def test_endpoint_url_prefers_the_library_builder() -> None:
-    client = _Client(url=lambda path: f"https://tv:1926/6/{path}")
-    assert endpoint_url(client, "10.0.0.1", "system") == "https://tv:1926/6/system"
-
-
-def test_endpoint_url_falls_back_when_the_builder_raises() -> None:
-    def _boom(path):
-        raise RuntimeError("gone")
-
-    client = _Client(url=_boom)
-    assert endpoint_url(client, "10.0.0.1", "system") == "https://10.0.0.1:1926/6/system"
-
-
-def test_endpoint_url_uses_the_unsecured_port_for_http() -> None:
-    client = _Client(protocol="http")
-    assert endpoint_url(client, "10.0.0.1", "system") == "http://10.0.0.1:1925/6/system"
-
-
 # --- probe_capabilities (end to end, with a stub TV) ---------------------------
 
 
@@ -201,6 +169,9 @@ class _StubClient:
         self.api_version = 6
         self.system = None  # the bridge never calls getSystem(); this stays empty
 
+    def _url(self, path):
+        return f"https://10.0.0.1:1926/6/{path}"
+
 
 # What the 43PUS7608/12 actually advertises: no menuitems, no ambilight.
 _TITAN_SYSTEM = {
@@ -222,7 +193,11 @@ class _StubSource:
         self.transport_calls = 0
 
     async def ensure_transport(self):
-        self.transport_calls += 1
+        if not self.transport_calls:  # pins once, like AmbilightSource
+            self.transport_calls += 1
+
+    def drop_transport(self):
+        pass
 
 
 async def test_probe_reports_a_titan_os_tv_without_the_settings_tree() -> None:
