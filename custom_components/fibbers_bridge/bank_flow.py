@@ -59,6 +59,7 @@ from homeassistant.util import dt as dt_util
 from . import banklogic, merchants, payday
 from .bank import account_key, account_label, default_savings_account
 from .const import (
+    BANK_DOCS_URL,
     CONF_ACCOUNTS,
     CONF_APPLICATION_ID,
     CONF_ASPSP,
@@ -124,7 +125,6 @@ _LOGGER = logging.getLogger(__name__)
 # user's own instance (/auth/external/callback), so one URL works for everyone.
 MY_REDIRECT_URL = "https://my.home-assistant.io/redirect/oauth"
 
-DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 
 # Countries Enable Banking covers (EEA + UK), used when the application doesn't
 # list its own.
@@ -245,7 +245,7 @@ class BankFlowMixin:
         placeholders = {
             "redirect_url": MY_REDIRECT_URL,
             "control_panel_url": "https://enablebanking.com/cp/applications",
-            "docs_url": DOCS_URL,
+            "docs_url": BANK_DOCS_URL,
         }
         if user_input is not None:
             redirect = user_input.get(CONF_REDIRECT_URL, MY_REDIRECT_URL).strip()

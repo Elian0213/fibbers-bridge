@@ -175,6 +175,8 @@ MIN_REFRESH_GAP_S = 3600  # bank_refresh within this of the last read is refused
 
 BANK_STORAGE_VERSION = 1
 BANK_HISTORY_DAYS = 400  # what the first fetch asks for, and what we keep
+BANK_MAX_PERIODS = 13  # salary periods (and months) bank_periods and bank_query reach back
+BANK_DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
 DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
 REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends

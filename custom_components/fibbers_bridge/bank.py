@@ -10,7 +10,7 @@ Errors keep the last good data on screen, with `last_error` set.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import asyncio
 import copy
@@ -39,7 +39,9 @@ from homeassistant.util import dt as dt_util
 
 from . import bankquery, banklogic, goal, merchants, payday
 from .const import (
+    BANK_DOCS_URL,
     BANK_HISTORY_DAYS,
+    BANK_MAX_PERIODS,
     BANK_STORAGE_VERSION,
     CONF_ACCOUNTS,
     CONF_APPLICATION_ID,
@@ -98,9 +100,6 @@ _LOGGER = logging.getLogger(__name__)
 # Wallets depend on helpers (plan, budgets, savings balance) we don't track one by one.
 REDERIVE_EVERY = timedelta(minutes=5)
 
-DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
-
-MAX_PERIODS = 13  # salary periods kept for bank_periods and queries
 AVERAGE_PERIODS = 6  # complete periods the goal's averages look at
 HOLIDAY_YEARS = (-2, 12)  # years around this one whose holidays are loaded
 
@@ -119,11 +118,9 @@ def account_key(account: dict[str, Any]) -> str:
 
 def account_label(account: dict[str, Any]) -> str:
     """`Betaalrekening ···1234`: a name plus the last 4 of the IBAN, never the whole IBAN."""
-    iban = ((account.get("account_id") or {}).get("iban") or "").replace(" ", "")
-    tail = f" ···{iban[-4:]}" if len(iban) >= 4 else ""
     # Not `details` or `name`: some banks put the holder's name there.
     name = account.get("product") or "Account"
-    return f"{name}{tail}"
+    return f"{name} {tail}" if (tail := account_tail(account)) else name
 
 
 def issue_id(kind: str, entry: ConfigEntry) -> str:
@@ -177,7 +174,6 @@ class BankData:
     last_sync: datetime | None
     last_error: str | None
     valid_until: datetime | None
-    category_order: list[str] = field(default_factory=list)
     period: payday.Period | None = None
     employer: str | None = None
     mode: str | None = None  # "goal" | "plan" | None (no budget to spend against)
@@ -194,7 +190,7 @@ class _View:
     today: date
     pairs: list[tuple[str, banklogic.Classified]]  # (account key, classified)
     period: payday.Period
-    bounds: list[tuple[date, date]]  # up to MAX_PERIODS, oldest first, the last ends today
+    bounds: list[tuple[date, date]]  # up to BANK_MAX_PERIODS, oldest first, the last ends today
     rows: list[dict[str, Any]]  # periods_table over `bounds`
     flows: list[tuple[date, float]]  # into the goal's savings account
     by_day: dict[date, float]  # variable spending
@@ -481,7 +477,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         syncable = [a for a in self.accounts if a.get("uid")]
         failures: list[EnableBankingError] = []
         incomplete = 0
-        self._cancelled: set[str] = set()
+        self._cancelled = set()
         try:
             for account in syncable:
                 try:
@@ -584,7 +580,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             else ir.IssueSeverity.ERROR,
             translation_key=kind,
             translation_placeholders={"bank": self.config_entry.title, **placeholders},
-            learn_more_url=DOCS_URL,
+            learn_more_url=BANK_DOCS_URL,
         )
 
     @property
@@ -684,10 +680,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def savings_choices(self) -> dict[str, str]:
         """{option value: label}: no account, the linked accounts, unlinked savings accounts."""
+        txs = [tx for _, _, tx in self._checking_items()]
         return {
             NO_SAVINGS_ACCOUNT: "—",
             **{key: account_label(a) for key, a in self._by_key.items()},
-            **{key: f"{name} {number}" for key, (name, number) in self.savings_accounts().items()},
+            **merchants.savings_candidates(txs, self.savings_pattern),
         }
 
     def accounts_view(self) -> dict[str, Any]:
@@ -758,9 +755,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             is_holiday=self._is_holiday,
         )
         if period.from_salary:
-            bounds = payday.period_bounds(payday.salary_starts(salary_days), today, MAX_PERIODS)
+            bounds = payday.period_bounds(payday.salary_starts(salary_days), today, BANK_MAX_PERIODS)
         else:
-            bounds = payday.day_number_bounds(today, self._payday(), MAX_PERIODS)
+            bounds = payday.day_number_bounds(today, self._payday(), BANK_MAX_PERIODS)
         fixed = set(self.fixed_categories)
         flex = set(self.categories) - fixed - {goal.SAVINGS_CATEGORY}
         flows = self._savings_flows(classified)
@@ -802,7 +799,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             last_sync=self._last_sync(),
             last_error=self.last_error,
             valid_until=self.valid_until,
-            category_order=list(self.categories),
             period=period,
             employer=merchants.clean_name(salaries[-1].tx["shop"]) if salaries else None,
             mode=plan.mode,

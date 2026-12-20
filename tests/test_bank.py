@@ -1806,17 +1806,3 @@ async def test_diagnostics_flags_and_goal_redaction(
     for secret in ("20000", "4000", GOAL_SAVINGS_NUMBER, "Werkgever", "Jumbo"):
         assert secret not in text
 
-
-def test_attributes_are_capped() -> None:
-    from custom_components.fibbers_bridge.bank_sensor import cap_attributes
-
-    attrs = {
-        "periods": [{"start": f"2026-{m:02}-01", "pad": "x" * 3000} for m in range(1, 7)],
-        "top_shops": [{"name": f"Shop {i}", "pad": "y" * 500} for i in range(12)],
-    }
-    capped = cap_attributes(attrs, limit=10_000)
-    import json
-
-    assert len(json.dumps(capped, separators=(",", ":"))) <= 10_000
-    # The oldest period goes first; the newest stays.
-    assert capped["periods"][-1]["start"] == "2026-06-01"

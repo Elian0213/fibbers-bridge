@@ -52,7 +52,7 @@ def test_average_zones_means_every_led_across_sides() -> None:
 
 
 def test_average_zones_rounds() -> None:
-    assert average_zones(_layer((0, 0, 0), (1, 1, 1))) == (0, 0, 0)  # 0.5 → 0 bankers? round
+    assert average_zones(_layer((0, 0, 0), (1, 1, 1))) == (0, 0, 0)  # round half to even: 0.5 → 0
     assert average_zones(_layer((0, 0, 0), (3, 3, 3))) == (2, 2, 2)  # 1.5 → 2
 
 

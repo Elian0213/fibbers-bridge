@@ -67,6 +67,7 @@ from .const import (
     ATV_ACTION_KEYS,
     ATV_KEYS,
     BANK_HISTORY_DAYS,
+    BANK_MAX_PERIODS,
     CONF_KIND,
     KIND_BANK,
     DEFAULT_KEY_DELAY_MS,
@@ -193,16 +194,15 @@ _BANK_TRANSACTIONS_FIELDS = {
     vol.Optional("account"): cv.string,
     vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
 }
-_BANK_MAX_PERIODS = 13
 _STRINGS = vol.All(cv.ensure_list, [cv.string])
 _BANK_RANGE = vol.Any(
     {
         vol.Required("period"): vol.All(
-            vol.Coerce(int), vol.Range(min=1 - _BANK_MAX_PERIODS, max=0)
+            vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0)
         )
     },
     {vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_HISTORY_DAYS))},
-    {vol.Required("months"): vol.All(vol.Coerce(int), vol.Range(min=1, max=_BANK_MAX_PERIODS))},
+    {vol.Required("months"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS))},
     {vol.Required("start"): cv.date, vol.Optional("end"): cv.date},
 )
 _BANK_QUERY_FIELDS = {
@@ -233,7 +233,7 @@ _BANK_BUDGET_FIELDS = {
 _BANK_PERIODS_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Optional("count", default=6): vol.All(
-        vol.Coerce(int), vol.Range(min=1, max=_BANK_MAX_PERIODS)
+        vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)
     ),
 }
 _BANK_ACCOUNTS_FIELDS = {vol.Optional("entry_id"): cv.string}
@@ -795,12 +795,12 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
 
 def _register_global(hass: HomeAssistant) -> None:
     """Register every service and websocket command."""
-    for name, handler, schema, response, admin in _SERVICES:
+    for name, handler, fields, response, admin in _SERVICES:
 
         async def service(call: ServiceCall, handler: Handler = handler) -> ServiceResponse:
             return await handler(hass, dict(call.data), call.context)
 
-        schema = schema if isinstance(schema, vol.Schema) else vol.Schema(schema)
+        schema = fields if isinstance(fields, vol.Schema) else vol.Schema(fields)
         if admin:
             async_register_admin_service(
                 hass, DOMAIN, name, service, schema=schema, supports_response=response

@@ -260,7 +260,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
     day = raw.get("booking_date") or raw.get("value_date") or raw.get("transaction_date")
     if amount is None or not isinstance(day, str) or len(day) < 10:
         return None
-    if outgoing := amount < 0:
+    if amount < 0:
         shop, iban = _party(raw, "creditor"), _iban(raw.get("creditor_account"))
     else:
         shop, iban = _party(raw, "debtor"), _iban(raw.get("debtor_account"))

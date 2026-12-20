@@ -13,14 +13,11 @@ plus a balance per account and two diagnostic timestamps (last sync, access end)
 From the salary-based period: `sensor.bank_next_payday`, `sensor.bank_wallet_today`,
 `sensor.bank_wallet_week`, and with a goal `sensor.bank_savings_goal`. Breakdowns
 and history are websocket queries (bank_query, bank_periods), not sensors.
-Attributes stay under 16 KB per sensor; transaction lists are kept out of the
-recorder.
+Transaction lists are kept out of the recorder.
 """
 
 from __future__ import annotations
 
-import copy
-import json
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -242,32 +239,6 @@ class AccessEndsSensor(_BankEntity):
 
 # --- pay period, wallets and the goal ------------------------------------------------
 
-ATTRIBUTE_LIMIT = 16_000  # bytes of JSON per sensor; the recorder warns above 16 KiB
-# Lists with the oldest entry first, so trimming drops from the front.
-_OLDEST_FIRST = frozenset({"periods"})
-
-
-def cap_attributes(attrs: dict[str, Any], limit: int = ATTRIBUTE_LIMIT) -> dict[str, Any]:
-    """Trim the longest list until the attributes fit in `limit` bytes of JSON."""
-
-    def size() -> int:
-        return len(json.dumps(attrs, default=str, separators=(",", ":")))
-
-    def lists(node: dict[str, Any]):
-        for key, value in node.items():
-            if isinstance(value, list) and value:
-                yield key, value
-            elif isinstance(value, dict):
-                yield from lists(value)
-
-    while size() > limit:
-        found = sorted(lists(attrs), key=lambda kv: -len(json.dumps(kv[1], default=str)))
-        if not found:
-            break
-        key, longest = found[0]
-        longest.pop(0 if key in _OLDEST_FIRST else -1)
-    return attrs
-
 
 class _DerivedSensor(_BankEntity):
     """A sensor over one derived block of `BankData`; unknown while it's missing."""
@@ -278,13 +249,6 @@ class _DerivedSensor(_BankEntity):
         super().__init__(coordinator, self._suffix)
         self._attr_translation_key = self._suffix
         self.entity_id = f"sensor.bank_{self._suffix}"
-
-    def _attrs(self) -> dict[str, Any]:
-        return {}
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return cap_attributes(copy.deepcopy(self._attrs()))
 
 
 class _DerivedMoney(_DerivedSensor, _MoneySensor):
@@ -303,7 +267,8 @@ class NextPaydaySensor(_DerivedSensor):
         period = self._data.period
         return period.next_payday if period else None
 
-    def _attrs(self) -> dict[str, Any]:
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
         period = self._data.period
         if period is None:
             return {}
@@ -330,7 +295,8 @@ class WalletTodaySensor(_DerivedMoney):
     def native_value(self) -> float | None:
         return (self._data.wallet_today or {}).get("wallet")
 
-    def _attrs(self) -> dict[str, Any]:
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
         wallet = dict(self._data.wallet_today or {})
         wallet.pop("wallet", None)
         return {"mode": self._data.mode, **wallet}
@@ -346,7 +312,8 @@ class WalletWeekSensor(_DerivedMoney):
     def native_value(self) -> float | None:
         return (self._data.wallet_week or {}).get("wallet")
 
-    def _attrs(self) -> dict[str, Any]:
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
         week = dict(self._data.wallet_week or {})
         week.pop("wallet", None)
         return {"mode": self._data.mode, **week}
@@ -362,7 +329,8 @@ class SavingsGoalSensor(_DerivedMoney):
     def native_value(self) -> float | None:
         return (self._data.goal or {}).get("balance")
 
-    def _attrs(self) -> dict[str, Any]:
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
         goal = dict(self._data.goal or {})
         goal.pop("balance", None)
         return goal
