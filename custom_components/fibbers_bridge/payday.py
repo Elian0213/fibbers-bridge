@@ -18,8 +18,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .banklogic import pay_period
-
 # A second salary this close to the previous one (holiday pay, a correction)
 # doesn't start a new period.
 MIN_PERIOD_DAYS = 12
@@ -53,8 +51,21 @@ class PaydayRule:
 DEFAULT_RULE = PaydayRule()
 
 
-def _clamped(year: int, month: int, day: int) -> date:
+def clamped(year: int, month: int, day: int) -> date:
+    """`day` of a month, clamped to its length; months past 12 or below 1 roll the year."""
+    year += (month - 1) // 12
+    month = (month - 1) % 12 + 1
     return date(year, month, min(max(1, day), monthrange(year, month)[1]))
+
+
+def pay_period(today: date, payday: int = 25) -> tuple[date, date]:
+    """(first day, next payday) of the day-number period `today` falls in: from the
+    payday on or before today to the next one."""
+    payday = max(1, min(31, int(payday)))
+    start = clamped(today.year, today.month, payday)
+    if start > today:
+        start = clamped(today.year, today.month - 1, payday)
+    return start, clamped(start.year, start.month + 1, payday)
 
 
 def is_working_day(day: date, is_holiday: HolidayCheck = no_holidays) -> bool:
@@ -68,13 +79,10 @@ def predicted_payday(
     is_holiday: HolidayCheck = no_holidays,
 ) -> date:
     """The payday `rule` gives for a month (months past 12 roll into the next year)."""
-    year += (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    day = rule.day
-    if month == 12 and rule.december_day:
-        day = rule.december_day
-    payday = _clamped(year, month, day)
-    if month == 12 and rule.december_weekday == "friday":
+    first = clamped(year, month, 1)
+    december = first.month == 12
+    payday = clamped(first.year, first.month, rule.december_day if december and rule.december_day else rule.day)
+    if december and rule.december_weekday == "friday":
         payday -= timedelta(days=(payday.weekday() - 4) % 7)
     if rule.shift == "none":
         return payday

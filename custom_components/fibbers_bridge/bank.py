@@ -110,11 +110,13 @@ def account_key(account: dict[str, Any]) -> str:
     doesn't, so entities survive a re-authorisation. Never a readable IBAN."""
     if hashed := account.get("identification_hash"):
         return str(hashed)
-    iban = (account.get("account_id") or {}).get("iban")
-    if isinstance(iban, str) and iban:
-        normalized = iban.replace(" ", "").upper()
-        return f"iban:{hashlib.sha256(normalized.encode()).hexdigest()[:16]}"
+    if number := account_iban(account):
+        return f"iban:{hashlib.sha256(number.encode()).hexdigest()[:16]}"
     return str(account.get("uid"))
+
+
+def account_iban(account: dict[str, Any]) -> str | None:
+    return banklogic.iban((account.get("account_id") or {}).get("iban"))
 
 
 def account_label(account: dict[str, Any]) -> str:
@@ -150,8 +152,8 @@ async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 def account_tail(account: dict[str, Any]) -> str:
     """`···1234`, or empty without an IBAN."""
-    iban = ((account.get("account_id") or {}).get("iban") or "").replace(" ", "")
-    return f"···{iban[-4:]}" if len(iban) >= 4 else ""
+    number = account_iban(account) or ""
+    return f"···{number[-4:]}" if len(number) >= 4 else ""
 
 
 def default_savings_account(accounts: list[dict[str, Any]]) -> str:
@@ -274,15 +276,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.savings_key: str = options.get(
             OPT_SAVINGS_ACCOUNT, default_savings_account(self.accounts)
         )
-        self.own_ibans = {
-            iban.replace(" ", "").upper()
-            for a in self.accounts
-            if (iban := (a.get("account_id") or {}).get("iban"))
-        } | {i.replace(" ", "").upper() for i in banklogic.parse_keywords(options.get(OPT_OWN_IBANS, ""))}
+        self.own_ibans = {n for a in self.accounts if (n := account_iban(a))} | {
+            n
+            for text in banklogic.parse_keywords(options.get(OPT_OWN_IBANS, ""))
+            if (n := banklogic.iban(text))
+        }
         self._by_key = {account_key(a): a for a in self.accounts}
-        linked = self._by_key.get(self.savings_key)
-        iban = ((linked or {}).get("account_id") or {}).get("iban")
-        self.savings_ibans = frozenset({iban.replace(" ", "").upper()} if iban else ())
+        linked = account_iban(self._by_key.get(self.savings_key) or {})
+        self.savings_ibans = frozenset({linked} if linked else ())
         self.savings_keys = frozenset(
             {self.savings_key} if self.savings_key.startswith(merchants.SAVINGS_PREFIX) else ()
         )

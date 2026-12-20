@@ -1,19 +1,13 @@
-"""Pure bank logic: normalise transactions, categorise them, cut pay periods.
+"""Pure bank logic: normalise transactions, categorise and classify them.
 
-Nothing here imports Home Assistant or does I/O, so it is unit-tested directly.
+The category totals feed `sensor.bank_<category>_periode` (spent this pay period,
+with `transactions: [{date, amount, shop}]`).
 
-The output matches the Fibbers finance contract (docs/finance.md in
-fibbers-home-assistant):
-
-* `sensor.bank_<category>_periode` — amount spent this pay period, with
-  `transactions: [{date, amount, shop}]`
-* `sensor.spaarrekening` — `last_withdrawal`, `months`, `today_in`, `today_out`
-* `sensor.bank_extra_inkomen` — running total of income that isn't salary
+No Home Assistant imports; unit-tested directly.
 """
 
 from __future__ import annotations
 
-from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -22,6 +16,7 @@ import re
 from typing import Any
 
 from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
+from .payday import clamped
 
 # The Fibbers finance categories, in display order. `overig` is the fallback.
 CATEGORIES: tuple[str, ...] = (
@@ -189,30 +184,6 @@ def matches_any(tx: dict[str, Any], keywords: list[str]) -> bool:
     return any(_keyword_pattern(k).search(haystack) for k in keywords)
 
 
-# --- pay period ------------------------------------------------------------------
-
-
-def _payday_in(year: int, month: int, day: int) -> date:
-    """Payday in a month; a day past the month's end falls on its last day."""
-    year += (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    return date(year, month, min(day, monthrange(year, month)[1]))
-
-
-def pay_period(today: date, payday: int = 25) -> tuple[date, date]:
-    """(first day, next payday) of the pay period `today` falls in.
-
-    Mirrors `payPeriod()` in Fibbers' src/cards/money/period.ts, so the bridge
-    and the cards always agree on what "this period" is.
-    """
-    payday = max(1, min(31, int(payday)))
-    start = _payday_in(today.year, today.month, payday)
-    if start > today:
-        start = _payday_in(today.year, today.month - 1, payday)
-    end = _payday_in(start.year, start.month + 1, payday)
-    return start, end
-
-
 # --- transactions ------------------------------------------------------------------
 
 
@@ -230,12 +201,15 @@ def _signed_amount(raw: dict[str, Any]) -> float | None:
     return value
 
 
-def _iban(identification: Any) -> str | None:
-    if isinstance(identification, dict):
-        iban = identification.get("iban")
-        if isinstance(iban, str) and iban:
-            return iban.replace(" ", "").upper()
+def iban(value: Any) -> str | None:
+    """`nl00 test 0000 0000 01` → `NL00TEST0000000001`; None for anything else."""
+    if isinstance(value, str) and (compact := value.replace(" ", "").upper()):
+        return compact
     return None
+
+
+def _iban(identification: Any) -> str | None:
+    return iban(identification.get("iban")) if isinstance(identification, dict) else None
 
 
 def _party(raw: dict[str, Any], key: str) -> str:
@@ -262,9 +236,9 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
     if amount is None or not isinstance(day, str) or len(day) < 10:
         return None
     if amount < 0:
-        shop, iban = _party(raw, "creditor"), _iban(raw.get("creditor_account"))
+        shop, counter_iban = _party(raw, "creditor"), _iban(raw.get("creditor_account"))
     else:
-        shop, iban = _party(raw, "debtor"), _iban(raw.get("debtor_account"))
+        shop, counter_iban = _party(raw, "debtor"), _iban(raw.get("debtor_account"))
     info = raw.get("remittance_information") or []
     if isinstance(info, str):
         info = [info]
@@ -277,7 +251,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
         "a": round(amount, 2),
         "shop": shop[:80],
         "text": text[:200],
-        "iban": iban,
+        "iban": counter_iban,
         "mcc": raw.get("merchant_category_code"),
     }
     if time := parse_time(text, raw):
@@ -379,12 +353,12 @@ def classify(
     """
     out: list[Classified] = []
     for key, tx in transactions.items():
-        iban = tx.get("iban")
+        counter = tx.get("iban")
         number = savings_number(tx, savings_pattern)
-        if (iban and iban in savings_ibans) or (number and savings_key(number) in savings_keys):
+        if (counter and counter in savings_ibans) or (number and savings_key(number) in savings_keys):
             out.append(Classified(key, tx, "savings", None))
             continue
-        if (iban and iban in own_ibans) or number:
+        if (counter and counter in own_ibans) or number:
             out.append(Classified(key, tx, "own", None))
             continue
         if tx["a"] < 0:
@@ -426,10 +400,10 @@ def savings_summary(
     transactions: dict[str, dict[str, Any]], today: date, months: int = 12
 ) -> dict[str, Any]:
     """`sensor.spaarrekening` attributes from the savings account's transactions."""
-    first_month = _payday_in(today.year, today.month - (months - 1), 1)
+    first_month = clamped(today.year, today.month - (months - 1), 1)
     buckets: dict[str, dict[str, float]] = {}
     for i in range(months):
-        m = _payday_in(first_month.year, first_month.month + i, 1)
+        m = clamped(first_month.year, first_month.month + i, 1)
         buckets[m.strftime("%Y-%m")] = {"in": 0.0, "out": 0.0}
     last_withdrawal: str | None = None
     today_in = today_out = 0.0

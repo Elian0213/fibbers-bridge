@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from .banklogic import Classified
+from .banklogic import Classified, iban
 from .merchants import STORE_BRANDS, Brands, clean_name, store_brand
 
 KINDS = ("spend", "refund", "own", "savings", "salary", "extra_income")
@@ -52,10 +52,10 @@ class Account:
 
     def matches(self, wanted: str) -> bool:
         """`wanted` is the account key, its session uid or the end of its IBAN (≥ 4)."""
-        wanted = wanted.replace(" ", "").upper()
-        iban = self.iban.replace(" ", "").upper()
+        wanted = iban(wanted) or ""
+        own = iban(self.iban) or ""
         return wanted in (self.key.upper(), self.uid.upper()) or (
-            len(wanted) >= 4 and bool(iban) and iban.endswith(wanted)
+            len(wanted) >= 4 and own.endswith(wanted)
         )
 
 

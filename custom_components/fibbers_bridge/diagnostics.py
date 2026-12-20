@@ -1,8 +1,9 @@
-"""Diagnostics for a Philips Ambilight source.
+"""Diagnostics for a Philips Ambilight source or a bank.
 
-Download this from the device page to see, at a glance, whether the bridge can
-reach the TV, what colour it last read, and how the running sync is faring —
-without turning on debug logging. Credentials are redacted.
+A Philips source shows whether the bridge can reach the TV, what colour it last
+read and how the running sync is faring; credentials are redacted. A bank shows
+the shape of its data (counts, dates, flags, the last error) and nothing a
+statement holds.
 """
 
 from __future__ import annotations

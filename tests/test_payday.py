@@ -34,6 +34,22 @@ def nl(day: date) -> bool:
     return day in NL_HOLIDAYS
 
 
+@pytest.mark.parametrize(
+    ("today", "payday", "start", "end"),
+    [
+        (date(2026, 12, 20), 25, date(2026, 11, 25), date(2026, 12, 25)),
+        (date(2026, 12, 25), 25, date(2026, 12, 25), date(2027, 1, 25)),
+        (date(2026, 1, 3), 25, date(2025, 12, 25), date(2026, 1, 25)),
+        # A payday past the month's end falls on its last day.
+        (date(2027, 2, 28), 31, date(2027, 2, 28), date(2027, 3, 31)),
+        (date(2027, 2, 27), 31, date(2027, 1, 31), date(2027, 2, 28)),
+        (date(2026, 6, 1), 1, date(2026, 6, 1), date(2026, 7, 1)),
+    ],
+)
+def test_day_number_period(today, payday, start, end) -> None:
+    assert pd.pay_period(today, payday) == (start, end)
+
+
 @pytest.mark.parametrize(("year", "month"), MONTHS)
 def test_predicted_payday_every_month(year: int, month: int) -> None:
     payday = pd.predicted_payday(year, month, NL_RULE, nl)
