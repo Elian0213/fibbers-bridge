@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.const import (
@@ -32,6 +32,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from . import jointspace, tvsettings
+from .fanout import Fanout
 
 from .const import (
     CONF_API_VERSION,
@@ -253,25 +254,6 @@ def _build_client(data: Mapping[str, Any]):
     )
 
 
-# --- websocket broadcast -------------------------------------------------------
-#
-# Cards subscribe once and receive every sync's colour; each payload carries the
-# target so a card can filter to the light it renders.
-
-Subscriber = Callable[[dict[str, Any]], None]
-
-
-@callback
-def broadcast(hass: HomeAssistant, payload: dict[str, Any]) -> None:
-    """Fan a colour update out to all websocket subscribers."""
-    subs: set[Subscriber] = hass.data.get(DOMAIN, {}).get("subscribers", set())
-    for send in list(subs):
-        try:
-            send(payload)
-        except Exception:  # noqa: BLE001 - a dead connection must not kill others
-            subs.discard(send)
-
-
 # --- sync (source → target loop) -----------------------------------------------
 
 
@@ -354,23 +336,26 @@ class AmbilightSync:
             blocking=False,
         )
 
+    def payload(self, color: RGB | None, *, active: bool) -> dict[str, Any]:
+        """What a subscribed card receives for this light."""
+        return {
+            "target": self.target,
+            "source": self.source.entry_id,
+            "source_name": self.source.name,
+            "rgb": list(color) if color else None,
+            "active": active,
+            "available": self.source.available,
+            "health": {
+                "sent": self.sent_count,
+                "errors": self.error_count,
+                "last_error": self.source.last_error,
+            },
+        }
+
     @callback
     def _push(self, color: RGB | None, *, active: bool) -> None:
-        broadcast(
-            self.hass,
-            {
-                "target": self.target,
-                "source": self.source.entry_id,
-                "source_name": self.source.name,
-                "rgb": list(color) if color else None,
-                "active": active,
-                "available": self.source.available,
-                "health": {
-                    "sent": self.sent_count,
-                    "errors": self.error_count,
-                    "last_error": self.source.last_error,
-                },
-            },
+        ensure_store(self.hass)["subscribers"].send(
+            self.target, self.payload(color, active=active)
         )
 
 
@@ -382,11 +367,9 @@ def ensure_store(hass: HomeAssistant) -> dict[str, Any]:
     store = hass.data.setdefault(DOMAIN, {})
     store.setdefault("sources", {})
     store.setdefault("syncs", {})
-    store.setdefault("subscribers", set())
-    store.setdefault("probe_subscribers", set())
+    store.setdefault("subscribers", Fanout())
+    store.setdefault("probe_subscribers", Fanout())
     return store
-
-
 
 
 def get_source(hass: HomeAssistant, entry_id: str) -> AmbilightSource:
@@ -457,30 +440,10 @@ async def stop_all_syncs(hass: HomeAssistant, entry_id: str | None = None) -> No
         syncs.pop(target, None)
 
 
-@callback
-def add_subscriber(hass: HomeAssistant, send: Subscriber) -> Callable[[], None]:
-    """Register a websocket subscriber; returns an unsubscribe callback."""
-    subs: set[Subscriber] = ensure_store(hass)["subscribers"]
-    subs.add(send)
-
-    @callback
-    def _remove() -> None:
-        subs.discard(send)
-
-    return _remove
-
-
 def snapshot(hass: HomeAssistant, target: str | None = None) -> Iterable[dict[str, Any]]:
     """Current state of running syncs, for a card that just subscribed."""
     syncs: dict[str, AmbilightSync] = ensure_store(hass)["syncs"]
     for tgt, sync in syncs.items():
         if target is not None and tgt != target:
             continue
-        yield {
-            "target": tgt,
-            "source": sync.source.entry_id,
-            "source_name": sync.source.name,
-            "rgb": list(sync.source.last_color) if sync.source.last_color else None,
-            "active": sync.active,
-            "available": sync.source.available,
-        }
+        yield sync.payload(sync.source.last_color, active=sync.active)

@@ -175,8 +175,6 @@ def test_control_value_reads_the_right_field_per_kind():
 
 # --- I/O against a fake TV -----------------------------------------------------
 
-import pytest  # noqa: E402
-
 from custom_components.fibbers_bridge import jointspace, tvsettings  # noqa: E402
 
 
