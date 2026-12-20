@@ -6,7 +6,8 @@
         "description": "What do you want to add?",
         "menu_options": {
           "bridge": "Fibbers Bridge (reusable services)",
-          "philips": "Philips Ambilight TV (colour source)"
+          "philips": "Philips Ambilight TV (colour source)",
+          "bank": "Bank (Enable Banking, for the finance cards)"
         }
       },
       "philips": {
@@ -22,15 +23,68 @@
         "data": {
           "pin": "PIN"
         }
+      },
+      "bank": {
+        "title": "Connect a bank through Enable Banking",
+        "description": "Register a **Production** application in the Enable Banking Control Panel ({control_panel_url}), activate it by linking your own accounts, and add this exact redirect URL to its allowed redirect URLs:\n\n`{redirect_url}`\n\nThen enter the application ID and upload the private key (`.pem`) the Control Panel downloaded. The key stays in Home Assistant. Step-by-step guide: {docs_url}",
+        "data": {
+          "application_id": "Application ID",
+          "key_file": "Private key (.pem)",
+          "redirect_url": "Redirect URL"
+        },
+        "data_description": {
+          "application_id": "Shown under your application in the Control Panel (a UUID).",
+          "key_file": "The file named after the application ID, saved when you registered it.",
+          "redirect_url": "Leave as is unless you registered your own Home Assistant address ending in /auth/external/callback."
+        }
+      },
+      "bank_country": {
+        "title": "Where is your bank?",
+        "data": {
+          "country": "Country",
+          "psu_type": "Account type"
+        }
+      },
+      "bank_aspsp": {
+        "title": "Choose your bank",
+        "description": "Next you'll be sent to the bank to approve read-only access to balances and transactions. Use the same accounts you linked in the Control Panel.",
+        "data": {
+          "aspsp": "Bank"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew bank access",
+        "description": "Access to {bank} has ended or is about to (banks allow it for 90-180 days at a time). Continue to approve it at the bank again; your history and settings stay."
+      },
+      "bank_auth": {
+        "title": "Approve at your bank",
+        "description": "A new tab opens at your bank. Approve read-only access there; this dialog continues when the bank sends you back."
       }
     },
     "error": {
       "cannot_connect": "Couldn't reach the TV's JointSpace API. Check the IP address and that the TV is on.",
-      "invalid_pin": "That PIN didn't match what's on the TV. Try again."
+      "invalid_pin": "That PIN didn't match what's on the TV. Try again.",
+      "invalid_key": "That isn't a usable private key. Upload the unencrypted RSA .pem file the Control Panel gave you when you registered the application.",
+      "invalid_auth": "Enable Banking didn't accept this application ID with this key. Check that they belong together.",
+      "redirect_not_allowed": "This redirect URL isn't in the application's allowed redirect URLs. Add it in the Control Panel (Edit application), then try again.",
+      "app_inactive": "The application isn't active yet. In the Control Panel, use \"Activate by linking accounts\" and link your own accounts first.",
+      "no_banks": "Enable Banking offers no banks for this country and account type.",
+      "unknown": "Unexpected error, see the log."
     },
     "abort": {
       "already_configured": "Already set up.",
-      "pairing_failure": "Pairing with the TV failed. Make sure it's on and try again."
+      "pairing_failure": "Pairing with the TV failed. Make sure it's on and try again.",
+      "auth_start_failed": "The bank authorisation couldn't start: {error}",
+      "bank_rejected": "The bank didn't grant access ({error}). Start again to retry.",
+      "session_failed": "Access was approved, but the session couldn't be created: {error}",
+      "no_accounts": "The bank returned no accounts. In restricted mode only the accounts you linked in the Control Panel are available: link them there, then try again.",
+      "oauth_unsupported": "This Home Assistant version doesn't provide the OAuth callback this flow needs.",
+      "reauth_unsupported": "Only bank entries can be re-authorised.",
+      "reauth_key_invalid": "The stored application key is no longer accepted. Remove this bank and add it again with a valid key.",
+      "reauth_successful": "Bank access renewed."
+    },
+    "progress": {
+      "bank_auth": "Approve access in the tab that just opened, at your bank. This dialog continues by itself when you're sent back to Home Assistant."
     }
   },
   "services": {
@@ -432,6 +486,71 @@
           "name": "Arguments spec",
           "description": "Optional macro argument spec."
         }
+      }
+    },
+    "bank_refresh": {
+      "name": "Bank refresh",
+      "description": "Read balances and transactions from the bank now, outside the schedule. Banks may refuse more than 4 automatic reads a day.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        }
+      }
+    },
+    "bank_transactions": {
+      "name": "Bank transactions",
+      "description": "Return the stored transactions with their category and kind (spend, refund, own, salary, extra_income).",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        },
+        "start_date": {
+          "name": "From",
+          "description": "First day (default: start of the current pay period)."
+        },
+        "end_date": {
+          "name": "To",
+          "description": "Last day (default: today)."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bank settings",
+        "description": "How transactions become the Fibbers finance sensors. Changes apply right away, without a new bank read.",
+        "data": {
+          "savings_account": "Savings account",
+          "payday_entity": "Payday helper",
+          "payday_day": "Payday (if no helper)",
+          "update_hours": "Read the bank every",
+          "rules": "Category rules",
+          "salary_keywords": "Salary keywords",
+          "own_ibans": "Other own IBANs"
+        },
+        "data_description": {
+          "savings_account": "Feeds sensor.spaarrekening. Its transactions don't count as spending.",
+          "payday_entity": "The day of the month the pay period starts; Fibbers' package uses input_datetime.salarisdag.",
+          "payday_day": "Used when the helper is empty or missing.",
+          "update_hours": "Banks may refuse more than 4 automatic reads a day per account, so 6 hours is the safe minimum for most.",
+          "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
+          "salary_keywords": "Incoming payments whose description contains one of these are salary, not extra income.",
+          "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income."
+        }
+      }
+    },
+    "error": {
+      "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`."
+    }
+  },
+  "selector": {
+    "psu_type": {
+      "options": {
+        "personal": "Personal",
+        "business": "Business"
       }
     }
   }

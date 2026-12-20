@@ -45,6 +45,16 @@ tied to any one card. Point [Fibbers](https://github.com/Elian0213/fibbers-home-
 **Requirements:** the core **Apple TV** integration set up and paired via the
 **Companion** protocol (tvOS 15+). Fibbers Bridge borrows its live connection.
 
+## Your bank on the finance page
+
+Connect your bank through [Enable Banking](https://enablebanking.com) (PSD2, read-only,
+free for your own accounts). The bridge publishes the sensors the
+[Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md)
+read: spending per category this pay period, the savings account and extra income.
+**Add integration → Fibbers Bridge → Bank**, upload your application's key, pick your
+bank and approve. Setup guide, category rules and security notes:
+**[docs/BANKING.md](docs/BANKING.md)**.
+
 ## Use it from a card or automation
 
 ```yaml
@@ -90,6 +100,7 @@ snippet — is in **[docs/API.md](docs/API.md)**.
 | `fibbers_bridge.tv_probe_settings` | Read-only check of which JointSpace endpoints the TV really serves |
 | `fibbers_bridge.tv_send_keys` / `tv_macro` / `tv_macro_list` | Replay a timed key sequence or a named per-model macro |
 | `fibbers_bridge.probe_*` | The probe journal: fire a stimulus, annotate, export, promote to a macro |
+| `fibbers_bridge.bank_refresh` / `bank_transactions` | Read the bank now; list stored transactions with their category |
 
 Websocket equivalents exist for the streaming/low-latency ones. Full contract in
 **[docs/API.md](docs/API.md)**; Titan OS quirks and node ids in

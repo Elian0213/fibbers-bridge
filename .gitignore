@@ -17,3 +17,8 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Keys and secrets
+*.pem
+*.key
+.env

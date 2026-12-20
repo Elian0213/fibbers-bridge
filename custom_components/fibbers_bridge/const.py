@@ -113,3 +113,47 @@ ATV_KEYS = {
     "guide": "Guide",
     "control_center": "ControlCenter",
 }
+# --- Enable Banking (bank balances + transactions for the finance cards) --------
+#
+# A config entry whose data has CONF_KIND == KIND_BANK reads one bank's accounts
+# through Enable Banking (PSD2) and publishes the sensors the Fibbers finance
+# cards read. See docs/BANKING.md.
+
+CONF_KIND = "kind"
+KIND_BANK = "enable_banking"
+
+CONF_APPLICATION_ID = "application_id"
+CONF_PRIVATE_KEY = "private_key"  # the PEM text; stays in the config entry
+CONF_KEY_FILE = "key_file"  # the upload field in the config flow
+CONF_COUNTRY = "country"
+CONF_ASPSP = "aspsp"
+CONF_PSU_TYPE = "psu_type"
+CONF_REDIRECT_URL = "redirect_url"
+CONF_SESSION_ID = "session_id"
+CONF_VALID_UNTIL = "valid_until"
+CONF_ACCOUNTS = "accounts"
+
+# Options
+OPT_SAVINGS_ACCOUNT = "savings_account"
+OPT_PAYDAY_ENTITY = "payday_entity"
+OPT_PAYDAY_DAY = "payday_day"
+OPT_UPDATE_HOURS = "update_hours"
+OPT_RULES = "rules"
+OPT_SALARY_KEYWORDS = "salary_keywords"
+OPT_OWN_IBANS = "own_ibans"
+
+NO_SAVINGS_ACCOUNT = "none"
+DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
+DEFAULT_PAYDAY_DAY = 25
+# PSD2 lets a bank refuse more than 4 unattended reads a day per account, so the
+# default and the minimum stay at that budget.
+DEFAULT_UPDATE_HOURS = 6
+MIN_UPDATE_HOURS = 6
+MAX_UPDATE_HOURS = 24
+
+BANK_STORAGE_VERSION = 1
+BANK_HISTORY_DAYS = 400  # what the first fetch asks for, and what we keep
+CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
+DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
+REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends
+MAX_KEY_FILE_BYTES = 32 * 1024

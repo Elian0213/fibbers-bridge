@@ -292,6 +292,46 @@ replays existing on subscribe; an unknown notebook is `not_found`), `probe_fire`
 
 Entry: `{ id, ts, kind, target, stimulus, elapsed_ms, observation, outcome, tags }`.
 
+## Bank (Enable Banking)
+
+Setup, options and behaviour: [BANKING.md](BANKING.md).
+
+### Sensors
+
+The contract the Fibbers finance cards read. Entity ids are fixed:
+
+| Entity | State | Attributes |
+| --- | --- | --- |
+| `sensor.bank_<category>_periode` | spent this pay period (refunds subtracted) | `transactions: [{date, amount, shop}]`, `period_start`, `period_end` |
+| `sensor.spaarrekening` | savings balance | `last_withdrawal`, `months: [{month, in, out}]`, `today_in`, `today_out` |
+| `sensor.bank_extra_inkomen` | running total of extra income since setup (`total_increasing`) | — |
+
+### Services
+
+#### `fibbers_bridge.bank_refresh`
+Read the bank now, outside the schedule. Counts against the bank's PSD2 limit of
+about 4 automatic reads a day.
+
+| Field | Type | Req | Default |
+| --- | --- | --- | --- |
+| `entry_id` | string | | all banks |
+
+#### `fibbers_bridge.bank_transactions` (response only)
+The stored transactions with how they were classified. It reads the local copy only
+and never calls the bank.
+
+| Field | Type | Req | Default |
+| --- | --- | --- | --- |
+| `entry_id` | string | | all banks |
+| `start_date` | date | | start of the current pay period |
+| `end_date` | date | | today |
+
+→ `{ transactions: [{ date, amount, shop, description, kind, category }] }`. `amount`
+is negative for money out. `kind` is one of `spend`, `refund`, `own` (between your own
+accounts), `salary` or `extra_income`. `category` is set for `spend` and `refund`.
+
+---
+
 ## Discovery / feature detection
 
 Check before you offer the feature, so your card degrades cleanly when the bridge
