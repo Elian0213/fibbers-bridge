@@ -3,6 +3,48 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] — 2026-12-20
+
+The 0.8.0 follow-ups and a cleanup pass: less code, fewer requests to the TV, and a
+few bugs it shook out.
+
+### Fixed
+
+- **Services exist without a config entry.** They register in `async_setup`, not on
+  the first entry to load; Home Assistant stop cancels the touch lanes' watchdogs.
+- **Settings lists on a `{"nodes": [...]}` tree came back `read_failed`** — two tree
+  walkers disagreed on the root; there is one now. Every `current` read is sent in
+  chunks of 10, not only sweeps.
+- **`probe_promote` from the Fibbers probe card promoted nothing** — the card records
+  keys as `remote.send_command` service calls, which promotion and the export now read.
+- **`probe_fire` with `kind: http` leaked a raw `JointSpaceError`.** `JointSpaceError`
+  is a `HomeAssistantError` now.
+- **A failed settings refresh emptied the cached tree**, and a TV that dropped off the
+  network was never re-pinned from the settings path.
+- `probe_fire` checks the notebook before sending anything; the journal loads once
+  under concurrent first calls; `probe_subscribe` answers `not_found` for an unknown
+  notebook; a running stale-touch release is cancelled with its lane.
+- The TV probe no longer sends a Titan OS 403 off to re-pair (Titan answers 403 for
+  paths it doesn't implement).
+- Adding the bridge twice said "This TV is already set up."
+
+### Changed
+
+- The probe asks its endpoints concurrently: a sleeping TV costs one timeout, not
+  eight. The LED count and a refused strings endpoint are remembered per TV; macro
+  files are parsed again only when they change; the core `philips_js` remote is found
+  through its config entry instead of a scan of every entity.
+- One handler per service drives both the service and its websocket twin (registration
+  table, one websocket error path, one subscriber fan-out).
+- Docs: ARCHITECTURE and API match the code (`tv_settings_get` / `_set` websocket
+  commands, `probe_annotate`'s `entry_id`, `ambilight_probe`'s `mode`).
+
+### Removed
+
+- Shims for pyatv and ha-philipsjs versions below the manifest minimums, the manual
+  JointSpace URL fallback, the unused `single_instance_allowed` string, and
+  `examples/notebooks` (nothing loaded it; its findings are in `docs/TITANOS.md`).
+
 ## [0.8.0] — 2026-12-20
 
 Apple TV swipes that go the way you swiped, Siri Remote buttons for the app on
