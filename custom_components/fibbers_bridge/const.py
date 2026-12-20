@@ -62,6 +62,10 @@ KEY_BACK = "Back"
 KEY_CONFIRM = "Confirm"
 
 DEFAULT_KEY_DELAY_MS = 600  # pause after a cursor move
+MAX_KEY_REPEAT = 100
+MAX_KEY_STEPS = 500
+MAX_WAIT_MS = 10000
+MAX_SWEEP_NODES = 2000
 DEFAULT_SETTLE_MS = 1200  # pause after Confirm (screen changes)
 HOME_SETTLE_MS = 3000  # pause after Home / the anchor reset
 

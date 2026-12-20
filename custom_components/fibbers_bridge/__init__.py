@@ -63,6 +63,8 @@ from .const import (
     DEFAULT_RATE_HZ,
     DOMAIN,
     MAX_RATE_HZ,
+    MAX_SWEEP_NODES,
+    MAX_WAIT_MS,
     MIN_RATE_HZ,
     PROBE_OUTCOMES,
 )
@@ -100,19 +102,36 @@ _TV_SETTINGS_SET_FIELDS = {
     vol.Optional("value"): object,  # any JSON scalar/list the node takes
     vol.Optional("data"): dict,
 }
-_TV_SETTINGS_SWEEP_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("start"): vol.Coerce(int),
-    vol.Required("end"): vol.Coerce(int),
-    vol.Optional("step", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
-}
+_NODE_ID = vol.All(vol.Coerce(int), vol.Range(min=0, max=100000))
+_WAIT_MS = vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_WAIT_MS))
+
+
+def _sweep_span(data: dict[str, Any]) -> dict[str, Any]:
+    if data["end"] < data["start"]:
+        raise vol.Invalid("end must not be before start")
+    if (data["end"] - data["start"]) // data["step"] + 1 > MAX_SWEEP_NODES:
+        raise vol.Invalid(f"a sweep reads at most {MAX_SWEEP_NODES} node ids")
+    return data
+
+
+SWEEP_SCHEMA = vol.Schema(
+    vol.All(
+        {
+            vol.Required("entry_id"): cv.string,
+            vol.Required("start"): _NODE_ID,
+            vol.Required("end"): _NODE_ID,
+            vol.Optional("step", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        },
+        _sweep_span,
+    )
+)
 
 # --- key sequences + macros ---
 _TV_SEND_KEYS_FIELDS = {
     vol.Required("entry_id"): cv.string,
     vol.Required("keys"): list,
-    vol.Optional("delay_ms", default=DEFAULT_KEY_DELAY_MS): vol.Coerce(int),
-    vol.Optional("settle_ms"): vol.Coerce(int),
+    vol.Optional("delay_ms", default=DEFAULT_KEY_DELAY_MS): _WAIT_MS,
+    vol.Optional("settle_ms"): _WAIT_MS,
     vol.Optional("anchor"): vol.In(["home"]),
 }
 _TV_MACRO_FIELDS = {
@@ -422,7 +441,7 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN,
         "tv_settings_sweep",
         _svc_tv_settings_sweep,
-        schema=vol.Schema(_TV_SETTINGS_SWEEP_FIELDS),
+        schema=SWEEP_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(

@@ -235,7 +235,8 @@ TV reporting `available: false`).
 `fibbers_bridge.tv_settings_sweep` — `{ entry_id, start, end, step? }`, **returns**
 `{ scanned, found: [{ node_id, string_id, controllable, value }] }`. A diagnostic
 that reads a range of ids to find nodes the structure omits; a few hundred requests,
-so run it by hand, not from a dashboard. Admin only.
+so run it by hand, not from a dashboard. Admin only; ids 0–100000, at most 2000 per
+sweep.
 
 Bodies are parsed by content type, not size: JSON up to 1 MB is parsed and mined
 for node ids, non-JSON never is. A parsed body over 4 KB is dropped from the
@@ -253,6 +254,9 @@ Runs the whole sequence server-side with fixed timing. A key is a name or
 addresses list item *N* by saturate-then-step; `anchor: "home"` prepends
 Back×3 → Home. Sent via the core `philips_js` remote where present, else the
 bridge's paired client.
+
+Limits: waits 0–10000 ms, `repeat` and `length + margin` at most 100, and at most
+500 key presses once expanded.
 
 `fibbers_bridge.tv_macro` — `{ entry_id, macro, args? }` and
 `fibbers_bridge.tv_macro_list` — `{ entry_id }` → `{ macros: [{ name, description,
