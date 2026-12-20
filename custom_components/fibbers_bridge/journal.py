@@ -12,13 +12,17 @@ from typing import Any
 from .keyseq import collapse_repeats, with_anchor
 
 
-def _steps(entry: Mapping[str, Any]) -> list[Any]:
-    # probe.fire stores {"keys": [...]}; older entries carry a single command/key
+def entry_keys(entry: Mapping[str, Any]) -> list[Any]:
+    """The keys an entry sent: a remote_key fire, or remote.send_command fired as a service."""
     stimulus = entry.get("stimulus") or {}
-    if keys := stimulus.get("keys"):
-        return list(keys)
-    single = stimulus.get("command") or stimulus.get("key")
-    return [single] if single else []
+    if entry.get("kind") == "remote_key":
+        return list(stimulus.get("keys") or [])
+    if entry.get("kind") == "service" and (
+        stimulus.get("domain"), stimulus.get("service")
+    ) == ("remote", "send_command"):
+        command = (stimulus.get("data") or {}).get("command")
+        return [command] if isinstance(command, str) else list(command or [])
+    return []
 
 
 def _plain_keys(step: Any) -> list[str] | None:
@@ -33,7 +37,7 @@ def _plain_keys(step: Any) -> list[str] | None:
 def macro_steps_from_entries(
     entries: Sequence[Mapping[str, Any]], *, anchor: bool = True
 ) -> list[Any]:
-    """Collapse a run of remote-key entries into macro steps, anchored by default."""
+    """Collapse the keys a run of entries sent into macro steps, anchored by default."""
     steps: list[Any] = []
     run: list[str] = []
 
@@ -45,9 +49,7 @@ def macro_steps_from_entries(
         run.clear()
 
     for entry in entries:
-        if entry.get("kind") != "remote_key":
-            continue
-        for step in _steps(entry):
+        for step in entry_keys(entry):
             if (keys := _plain_keys(step)) is not None:
                 run.extend(keys)
             else:
@@ -59,11 +61,11 @@ def macro_steps_from_entries(
 
 def _stimulus_text(entry: Mapping[str, Any]) -> str:
     stimulus = entry.get("stimulus") or {}
+    keys = " ".join(str(k) for k in entry_keys(entry))
     if entry.get("kind") == "remote_key":
-        keys = stimulus.get("keys") or ([stimulus["command"]] if stimulus.get("command") else [])
-        return " ".join(str(k) for k in keys) or "—"
+        return keys or "—"
     if entry.get("kind") == "service":
-        return f"{stimulus.get('domain', '?')}.{stimulus.get('service', '?')}"
+        return f"{stimulus.get('domain', '?')}.{stimulus.get('service', '?')} {keys}".strip()
     if entry.get("kind") == "http":
         return f"{stimulus.get('method', 'GET')} {stimulus.get('path', '')}".strip()
     return "—"

@@ -6,7 +6,7 @@ from custom_components.fibbers_bridge.journal import macro_steps_from_entries, t
 
 
 def _key(cmd: str) -> dict:
-    return {"kind": "remote_key", "stimulus": {"command": cmd}}
+    return {"kind": "remote_key", "stimulus": {"keys": [cmd]}}
 
 
 def test_macro_steps_collapse_and_anchor():
@@ -57,3 +57,28 @@ def test_macro_steps_keep_select_steps():
     select = {"select": {"direction": "down", "index": 2, "length": 5}}
     steps = macro_steps_from_entries([_fired("Home", select, "Confirm")], anchor=False)
     assert steps == ["Home", select, "Confirm"]
+
+
+def _card_fire(*keys) -> dict:
+    # how the fibbers-probe card records a key: remote.send_command via kind service
+    return {
+        "kind": "service",
+        "stimulus": {"domain": "remote", "service": "send_command", "data": {"entity_id": "remote.tv", "command": list(keys)}},
+    }
+
+
+def test_macro_steps_from_card_fired_entries():
+    steps = macro_steps_from_entries(
+        [_card_fire("CursorUp"), _card_fire("CursorUp"), _card_fire("Back", "Home")], anchor=False
+    )
+    assert steps == [{"key": "CursorUp", "repeat": 2}, "Back", "Home"]
+
+
+def test_other_service_entries_are_not_keys():
+    entry = {"kind": "service", "stimulus": {"domain": "light", "service": "turn_on", "data": {}}}
+    assert macro_steps_from_entries([entry], anchor=False) == []
+
+
+def test_markdown_shows_card_fired_keys():
+    md = to_markdown({"name": "N", "entries": [{"ts": "t", **_card_fire("Mute")}]})
+    assert "Mute" in md
