@@ -40,19 +40,58 @@ tied to any one card. Point [Fibbers](https://github.com/Elian0213/fibbers-home-
 1. HACS → ⋮ → **Custom repositories**
 2. Repository: `https://github.com/Elian0213/fibbers-bridge`, Category: **Integration** → **Add**
 3. Install **Fibbers Bridge**, then **restart** Home Assistant
-4. **Settings → Devices & Services → Add Integration → Fibbers Bridge** — the Apple TV entry needs no input; a Philips TV is paired with the PIN it shows
+4. **Settings → Devices & Services → Add Integration → Fibbers Bridge** — the Apple TV entry needs no input; a Philips TV is paired with the PIN it shows; a bank is below
 
 **Requirements:** the core **Apple TV** integration set up and paired via the
 **Companion** protocol (tvOS 15+). Fibbers Bridge borrows its live connection.
 
 ## Your bank on the finance page
 
-Connect your bank through [Enable Banking](https://enablebanking.com) (PSD2, read-only,
-free for your own accounts). The bridge publishes the sensors the
+Reads your accounts through [Enable Banking](https://enablebanking.com), a PSD2
+aggregator for most European banks (ING, Rabobank, ABN AMRO, …). Read-only, and
+free for your own accounts in its restricted mode. The bridge turns the
+transactions into the sensors the
 [Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md)
-read: spending per category this pay period, the savings account and extra income.
-**Add integration → Fibbers Bridge → Bank**, upload your application's key, pick your
-bank and approve. Setup guide, category rules and security notes:
+read, so with Fibbers' `packages/finance.yaml` the finance page fills itself.
+
+| Entity | |
+| --- | --- |
+| `sensor.bank_<category>_periode` | Spent this pay period, refunds subtracted; `transactions: [{date, amount, shop}]` |
+| `sensor.spaarrekening` | Savings balance; `last_withdrawal`, `months`, `today_in`, `today_out` |
+| `sensor.bank_extra_inkomen` | Income that isn't salary, a refund or your own transfer, since setup |
+| `sensor.<bank>_<account>_balance` | Booked balance per account (available if the bank gives none) |
+| *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why the last read failed |
+
+**Setup**
+
+1. [Enable Banking Control Panel](https://enablebanking.com/cp/applications) → new
+   *Production* application. Let the browser generate the key (you get a `.pem`),
+   allow the redirect `https://my.home-assistant.io/redirect/oauth`, then
+   **Activate by linking accounts** at your bank.
+2. **Add integration → Fibbers Bridge → Bank**: the application ID and the `.pem`.
+3. Pick country and bank, approve at the bank. The bank sends you back through
+   My Home Assistant and the entry is created.
+4. Optional, **Configure**: savings account, payday helper, read interval,
+   `category: keyword, …` rules, salary keywords, your IBANs at other banks.
+
+**Renewing access.** A bank consent lasts 90–180 days; the bank decides. A week
+before it ends, **Repairs** says so and the entry asks to re-authenticate:
+approve at the bank again and history, settings and entity ids stay. If the bank
+drops the consent early, the same happens and the sensors keep their last values
+meanwhile.
+
+**Read budget.** Banks may refuse more than 4 automatic reads a day. The default
+interval is 8 h; `bank_refresh` reads now, at most once an hour. Transactions are
+cached in `.storage`, so restarts and option changes don't read the bank.
+
+**Security.** The key is checked (unencrypted RSA, 2048–4096 bits) and only the
+key itself is stored, in the config entry; it's never logged, shown or in
+diagnostics, and signs one-hour tokens only. The bank redirect is HTTPS with Home
+Assistant's signed state plus a per-flow nonce. Bank services are admin only;
+transaction lists stay out of the recorder. Removing the bank deletes its data and
+closes the consent.
+
+Everything else (category rules, how transactions are matched, troubleshooting):
 **[docs/BANKING.md](docs/BANKING.md)**.
 
 ## Use it from a card or automation
@@ -100,7 +139,7 @@ snippet — is in **[docs/API.md](docs/API.md)**.
 | `fibbers_bridge.tv_probe_settings` | Read-only check of which JointSpace endpoints the TV really serves |
 | `fibbers_bridge.tv_send_keys` / `tv_macro` / `tv_macro_list` | Replay a timed key sequence or a named per-model macro |
 | `fibbers_bridge.probe_*` | The probe journal: fire a stimulus, annotate, export, promote to a macro |
-| `fibbers_bridge.bank_refresh` / `bank_transactions` | Read the bank now; list stored transactions with their category |
+| `fibbers_bridge.bank_refresh` / `bank_transactions` | Read the bank now (admin, once an hour); list stored transactions with their category |
 
 Websocket equivalents exist for the streaming/low-latency ones. Full contract in
 **[docs/API.md](docs/API.md)**; Titan OS quirks and node ids in

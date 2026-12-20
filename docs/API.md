@@ -304,13 +304,20 @@ The contract the Fibbers finance cards read. Entity ids are fixed:
 | --- | --- | --- |
 | `sensor.bank_<category>_periode` | spent this pay period (refunds subtracted) | `transactions: [{date, amount, shop}]`, `period_start`, `period_end` |
 | `sensor.spaarrekening` | savings balance | `last_withdrawal`, `months: [{month, in, out}]`, `today_in`, `today_out` |
-| `sensor.bank_extra_inkomen` | running total of extra income since setup (`total_increasing`) | — |
+| `sensor.bank_extra_inkomen` | running total of extra income since setup (only goes up) | — |
+| `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type` |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error` |
+| `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
 ### Services
 
+Both are admin only (`Unauthorized` otherwise) and raise a validation error when no
+bank is loaded.
+
 #### `fibbers_bridge.bank_refresh`
 Read the bank now, outside the schedule. Counts against the bank's PSD2 limit of
-about 4 automatic reads a day.
+about 4 automatic reads a day, so it's refused (validation error naming the wait)
+within an hour of the last read.
 
 | Field | Type | Req | Default |
 | --- | --- | --- | --- |
