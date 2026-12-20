@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
+
 if TYPE_CHECKING:
     from .ambilight import AmbilightSource
 
@@ -18,7 +20,7 @@ from .tvprobe import _TIMEOUT, endpoint_url
 _LOGGER = logging.getLogger(__name__)
 
 
-class JointSpaceError(Exception):
+class JointSpaceError(HomeAssistantError):
     """A non-2xx JointSpace response, or an unreachable TV (status None)."""
 
     def __init__(self, status: int | None, path: str, detail: str = "") -> None:

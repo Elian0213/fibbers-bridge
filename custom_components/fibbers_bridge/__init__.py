@@ -52,7 +52,6 @@ from .ambilight import (
     stop_sync,
 )
 from . import macros, probe, remote, touch, tvsettings
-from .jointspace import JointSpaceError
 from .touch import lane_for
 from .tvprobe import probe_capabilities
 from .const import (
@@ -281,36 +280,24 @@ def _register_global(hass: HomeAssistant) -> None:
 
     async def _svc_tv_settings_list(call: ServiceCall) -> ServiceResponse:
         source = get_source(hass, call.data["entry_id"])
-        try:
-            return await tvsettings.list_settings(source, refresh=call.data["refresh"])
-        except JointSpaceError as err:
-            raise HomeAssistantError(str(err)) from err
+        return await tvsettings.list_settings(source, refresh=call.data["refresh"])
 
     async def _svc_tv_settings_get(call: ServiceCall) -> ServiceResponse:
         source = get_source(hass, call.data["entry_id"])
-        try:
-            current = await tvsettings.read_current(source, call.data["node_ids"])
-        except JointSpaceError as err:
-            raise HomeAssistantError(str(err)) from err
+        current = await tvsettings.read_current(source, call.data["node_ids"])
         return {"nodes": list(current.values())}
 
     async def _svc_tv_settings_set(call: ServiceCall) -> ServiceResponse:
         source = get_source(hass, call.data["entry_id"])
-        try:
-            return await tvsettings.write_node(
-                source, call.data["node_id"], call.data.get("value"), call.data.get("data")
-            )
-        except JointSpaceError as err:
-            raise HomeAssistantError(str(err)) from err
+        return await tvsettings.write_node(
+            source, call.data["node_id"], call.data.get("value"), call.data.get("data")
+        )
 
     async def _svc_tv_settings_sweep(call: ServiceCall) -> ServiceResponse:
         source = get_source(hass, call.data["entry_id"])
-        try:
-            return await tvsettings.sweep_settings(
-                source, call.data["start"], call.data["end"], call.data["step"]
-            )
-        except JointSpaceError as err:
-            raise HomeAssistantError(str(err)) from err
+        return await tvsettings.sweep_settings(
+            source, call.data["start"], call.data["end"], call.data["step"]
+        )
 
     async def _svc_tv_send_keys(call: ServiceCall) -> ServiceResponse:
         source = get_source(hass, call.data["entry_id"])
@@ -818,7 +805,7 @@ async def _ws_tv_settings_list(
     try:
         source = get_source(hass, msg["entry_id"])
         result = await tvsettings.list_settings(source, refresh=msg["refresh"])
-    except (HomeAssistantError, JointSpaceError) as err:
+    except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return
     connection.send_result(msg["id"], result)
@@ -839,7 +826,7 @@ async def _ws_tv_settings_get(
     try:
         source = get_source(hass, msg["entry_id"])
         current = await tvsettings.read_current(source, msg["node_ids"])
-    except (HomeAssistantError, JointSpaceError) as err:
+    except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return
     connection.send_result(msg["id"], {"nodes": list(current.values())})
@@ -862,7 +849,7 @@ async def _ws_tv_settings_set(
         result = await tvsettings.write_node(
             source, msg["node_id"], msg.get("value"), msg.get("data")
         )
-    except (HomeAssistantError, JointSpaceError) as err:
+    except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return
     connection.send_result(msg["id"], result)
@@ -932,7 +919,7 @@ async def _ws_probe_fire(
             stimulus=msg["stimulus"],
             context=connection.context(msg),
         )
-    except (HomeAssistantError, JointSpaceError) as err:
+    except HomeAssistantError as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
         return
     connection.send_result(msg["id"], entry)
