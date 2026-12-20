@@ -12,20 +12,48 @@ from typing import Any
 from .keyseq import collapse_repeats, with_anchor
 
 
-def _command(entry: Mapping[str, Any]) -> str | None:
+def _steps(entry: Mapping[str, Any]) -> list[Any]:
+    # probe.fire stores {"keys": [...]}; older entries carry a single command/key
     stimulus = entry.get("stimulus") or {}
-    return stimulus.get("command") or stimulus.get("key")
+    if keys := stimulus.get("keys"):
+        return list(keys)
+    single = stimulus.get("command") or stimulus.get("key")
+    return [single] if single else []
+
+
+def _plain_keys(step: Any) -> list[str] | None:
+    """A step as repeated key names, or None when it can't be collapsed (a select)."""
+    if isinstance(step, str):
+        return [step]
+    if isinstance(step, Mapping) and set(step) <= {"key", "repeat"} and "key" in step:
+        return [step["key"]] * max(1, int(step.get("repeat", 1)))
+    return None
 
 
 def macro_steps_from_entries(
     entries: Sequence[Mapping[str, Any]], *, anchor: bool = True
 ) -> list[Any]:
     """Collapse a run of remote-key entries into macro steps, anchored by default."""
-    keys = [cmd for e in entries if e.get("kind") == "remote_key" and (cmd := _command(e))]
-    steps: list[Any] = [
-        {"key": c["key"], "repeat": c["repeat"]} if c["repeat"] > 1 else c["key"]
-        for c in collapse_repeats(keys)
-    ]
+    steps: list[Any] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        steps.extend(
+            {"key": c["key"], "repeat": c["repeat"]} if c["repeat"] > 1 else c["key"]
+            for c in collapse_repeats(run)
+        )
+        run.clear()
+
+    for entry in entries:
+        if entry.get("kind") != "remote_key":
+            continue
+        for step in _steps(entry):
+            if (keys := _plain_keys(step)) is not None:
+                run.extend(keys)
+            else:
+                flush()
+                steps.append(step)
+    flush()
     return with_anchor(steps) if anchor else steps
 
 
