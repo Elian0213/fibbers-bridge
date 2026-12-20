@@ -7,6 +7,7 @@ subscribed cards.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -78,13 +79,15 @@ class ProbeJournal:
         self._store: Store = Store(hass, PROBE_STORAGE_VERSION, PROBE_STORAGE_KEY)
         self._notebooks: dict[str, dict[str, Any]] = {}
         self._loaded = False
+        self._load_lock = asyncio.Lock()
 
     async def ensure_loaded(self) -> None:
-        if self._loaded:
-            return
-        data = await self._store.async_load()
-        self._notebooks = (data or {}).get("notebooks", {})
-        self._loaded = True
+        async with self._load_lock:
+            if self._loaded:
+                return
+            data = await self._store.async_load()
+            self._notebooks = (data or {}).get("notebooks", {})
+            self._loaded = True
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"notebooks": self._notebooks}, 2.0)
@@ -246,6 +249,7 @@ async def fire(
     """Send a stimulus and record the entry in one action."""
     journal_ = get_journal(hass)
     await journal_.ensure_loaded()
+    journal_._get(notebook_id)
     stimulus = dict(stimulus or {})
     began = time.monotonic()
 
