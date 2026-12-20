@@ -3,6 +3,66 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] — 2026-12-20
+
+Pay periods from the salary, a savings goal with daily and weekly wallets, and a
+query API the finance cards call with the parameters they need. Pairs with
+Fibbers 2.4.0.
+
+### Added
+
+- **Salary-based pay period**: a period starts on the day the salary is booked,
+  and the next payday is predicted from the options *payday*, *payday on a weekend
+  or holiday* (`previous` / `next` / `none`), *public holidays of* (any country the
+  [holidays](https://pypi.org/project/holidays/) package knows) and an optional
+  December day and Friday rule. A date in the payday helper overrides it.
+  `sensor.bank_next_payday` shows it, with `late` when the salary is overdue.
+- **Savings goal and wallets**: a *Savings goal* options page (amount, date,
+  household income, fixed categories, plan helpers). `sensor.bank_wallet_today`
+  and `sensor.bank_wallet_week` say what's left to spend, spread over the days to
+  the goal date or, without a goal, the plan's budget to the next payday.
+  `sensor.bank_savings_goal` has the balance, what's needed per payday and where
+  the current pace ends. Formulas: [docs/BANKING.md](docs/BANKING.md#goal-and-wallets).
+- **`bank_query`**: sums transactions over a range (`period`, `days`, `months` or
+  dates), filtered by kind, category, account and text, grouped by up to two of
+  day, week, month, period, category, shop, store, account and kind.
+- **`bank_budget`** (the wallets and the goal, for another goal or plan too, with
+  what-ifs per daily amount) and **`bank_periods`** (income, fixed and variable
+  spending, savings and categories for up to 13 salary periods).
+- **`bank_accounts`**, **`bank_set_savings_account`** and **`bank_add_rule`**: the
+  accounts with the goal's savings account, choosing it, and adding a keyword to a
+  category. Own savings accounts that transfers name count even when they aren't
+  linked; the *savings account pattern* option finds them.
+- Websocket twins for `bank_transactions`, `bank_query`, `bank_budget`,
+  `bank_periods` and `bank_accounts`. Every bank service and command is admin only.
+- `bank_transactions` gains `account` and `limit`, and returns the time, the
+  cleaned name and the account (`···1234`) of each transaction.
+- **Store brands** option (`needle: Brand` lines) for grouping by store.
+
+### Behaviour worth knowing
+
+- Transfers to and from the goal's savings account are kind `savings`: neither
+  spending nor income.
+- Keywords match around `&` with or without spaces, a keyword ending in `*` is a
+  prefix, and `BCK*SHOP` reads as `BCK SHOP`. More Dutch default keywords.
+- The wallets are recalculated every 5 minutes, at midnight and when the payday
+  or plan helper changes, without a bank read. On and after the goal date no days
+  are left and the daily budget is 0.
+- Without a household income option, the goal uses the average income of the
+  last 6 complete periods.
+- The options keep an unlinked savings account selectable after its transfers
+  have aged out of the history.
+- December paydays follow the other months unless *payday in December* or
+  *December weekday* is set. For an employer that pays on the Friday on or before
+  19 December: `december_day: 19`, `december_weekday: friday`.
+
+### Changed
+
+- Diagnostics add flags for the pay period and the wallets (from salary, late,
+  override, periods seen, wallet mode, has goal) and redact the goal amount and
+  household income.
+- `manifest.json` requires `holidays>=0.60`.
+
 ## [0.9.0] — 2026-12-20
 
 Your bank on the Fibbers finance page. Pairs with Fibbers' `packages/finance.yaml`.
