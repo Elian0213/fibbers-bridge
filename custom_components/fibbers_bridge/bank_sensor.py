@@ -9,11 +9,18 @@ up without any templates:
 * `sensor.bank_extra_inkomen` — running total of income that isn't salary
 
 plus a balance per account and two diagnostic timestamps (last sync, access end).
-Transaction lists are kept out of the recorder.
+
+From the salary-based period: `sensor.bank_next_payday`, `sensor.bank_wallet_today`,
+`sensor.bank_wallet_week`, and with a goal `sensor.bank_savings_goal`. Breakdowns
+and history are websocket queries (bank_query, bank_periods), not sensors.
+Attributes stay under 16 KB per sensor; transaction lists are kept out of the
+recorder.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -27,9 +34,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
-from .bank import BankCoordinator, BankData, account_key, account_label
-from .const import CONF_ASPSP, DOMAIN
+from .bank import BankCoordinator, BankData, account_key, account_label, period_view
+from .const import CONF_ASPSP, DOMAIN, OPT_GOAL_AMOUNT
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -46,6 +54,12 @@ async def async_setup_entry(
     if coordinator.savings_key in {account_key(a) for a in coordinator.accounts}:
         entities.append(SavingsSensor(coordinator))
     entities.extend(BalanceSensor(coordinator, account) for account in coordinator.accounts)
+    entities.extend(
+        cls(coordinator)
+        for cls in (NextPaydaySensor, WalletTodaySensor, WalletWeekSensor)
+    )
+    if float(entry.options.get(OPT_GOAL_AMOUNT) or 0) > 0:
+        entities.append(SavingsGoalSensor(coordinator))
     entities.append(LastSyncSensor(coordinator))
     entities.append(AccessEndsSensor(coordinator))
     _remove_stale(hass, entry, {e.unique_id for e in entities})
@@ -224,3 +238,131 @@ class AccessEndsSensor(_BankEntity):
     @property
     def native_value(self):
         return self._data.valid_until
+
+
+# --- pay period, wallets and the goal ------------------------------------------------
+
+ATTRIBUTE_LIMIT = 16_000  # bytes of JSON per sensor; the recorder warns above 16 KiB
+# Lists with the oldest entry first, so trimming drops from the front.
+_OLDEST_FIRST = frozenset({"periods"})
+
+
+def cap_attributes(attrs: dict[str, Any], limit: int = ATTRIBUTE_LIMIT) -> dict[str, Any]:
+    """Trim the longest list until the attributes fit in `limit` bytes of JSON."""
+
+    def size() -> int:
+        return len(json.dumps(attrs, default=str, separators=(",", ":")))
+
+    def lists(node: dict[str, Any]):
+        for key, value in node.items():
+            if isinstance(value, list) and value:
+                yield key, value
+            elif isinstance(value, dict):
+                yield from lists(value)
+
+    while size() > limit:
+        found = sorted(lists(attrs), key=lambda kv: -len(json.dumps(kv[1], default=str)))
+        if not found:
+            break
+        key, longest = found[0]
+        longest.pop(0 if key in _OLDEST_FIRST else -1)
+    return attrs
+
+
+class _DerivedSensor(_BankEntity):
+    """A sensor over one derived block of `BankData`; unknown while it's missing."""
+
+    _suffix: str
+
+    def __init__(self, coordinator: BankCoordinator) -> None:
+        super().__init__(coordinator, self._suffix)
+        self._attr_translation_key = self._suffix
+        self.entity_id = f"sensor.bank_{self._suffix}"
+
+    def _attrs(self) -> dict[str, Any]:
+        return {}
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return cap_attributes(copy.deepcopy(self._attrs()))
+
+
+class _DerivedMoney(_DerivedSensor, _MoneySensor):
+    pass
+
+
+class NextPaydaySensor(_DerivedSensor):
+    """The next payday; the period runs from the salary that last arrived."""
+
+    _suffix = "next_payday"
+    _attr_device_class = SensorDeviceClass.DATE
+    _attr_icon = "mdi:cash-clock"
+
+    @property
+    def native_value(self):
+        period = self._data.period
+        return period.next_payday if period else None
+
+    def _attrs(self) -> dict[str, Any]:
+        period = self._data.period
+        if period is None:
+            return {}
+        view = period_view(period, dt_util.now().date())
+        return {
+            "period_start": view["start"],
+            "period_days": view["days"],
+            "day": view["day"],
+            "days_left": view["days_left"],
+            "employer": self._data.employer,
+            "override": view["override"],
+            "late": view["late"],
+            "from_salary": view["from_salary"],
+        }
+
+
+class WalletTodaySensor(_DerivedMoney):
+    """What's left to spend today: the daily budget minus today's spending."""
+
+    _suffix = "wallet_today"
+    _attr_icon = "mdi:wallet-outline"
+
+    @property
+    def native_value(self) -> float | None:
+        return (self._data.wallet_today or {}).get("wallet")
+
+    def _attrs(self) -> dict[str, Any]:
+        wallet = dict(self._data.wallet_today or {})
+        wallet.pop("wallet", None)
+        return {"mode": self._data.mode, **wallet}
+
+
+class WalletWeekSensor(_DerivedMoney):
+    """What's left to spend this week (Monday to Sunday, within the period)."""
+
+    _suffix = "wallet_week"
+    _attr_icon = "mdi:calendar-week"
+
+    @property
+    def native_value(self) -> float | None:
+        return (self._data.wallet_week or {}).get("wallet")
+
+    def _attrs(self) -> dict[str, Any]:
+        week = dict(self._data.wallet_week or {})
+        week.pop("wallet", None)
+        return {"mode": self._data.mode, **week}
+
+
+class SavingsGoalSensor(_DerivedMoney):
+    """Savings balance against the goal, with what's needed and where the pace ends."""
+
+    _suffix = "savings_goal"
+    _attr_icon = "mdi:flag-checkered"
+
+    @property
+    def native_value(self) -> float | None:
+        return (self._data.goal or {}).get("balance")
+
+    def _attrs(self) -> dict[str, Any]:
+        goal = dict(self._data.goal or {})
+        goal.pop("balance", None)
+        return goal

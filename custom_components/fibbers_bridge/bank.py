@@ -13,8 +13,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import asyncio
+import copy
 import hashlib
 import logging
+import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -29,12 +31,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_change,
+    async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import banklogic
+from . import bankquery, banklogic, goal, merchants, payday
 from .const import (
     BANK_HISTORY_DAYS,
     BANK_STORAGE_VERSION,
@@ -43,20 +46,40 @@ from .const import (
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
     CONF_VALID_UNTIL,
+    DEFAULT_BUDGET_PATTERN,
+    DEFAULT_DECEMBER_DAY,
+    DEFAULT_DECEMBER_WEEKDAY,
+    DEFAULT_FIXED_CATEGORIES,
+    DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
+    DEFAULT_PAYDAY_SHIFT,
+    DEFAULT_PLAN_ENTITY,
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
     ISSUE_CONSENT_EXPIRING,
     ISSUE_KEY_REJECTED,
     MIN_REFRESH_GAP_S,
     NO_SAVINGS_ACCOUNT,
+    OPT_BUDGET_PATTERN,
+    OPT_DECEMBER_DAY,
+    OPT_DECEMBER_WEEKDAY,
+    OPT_FIXED_CATEGORIES,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_HOLIDAY_COUNTRY,
+    OPT_HOUSEHOLD_INCOME,
     OPT_OWN_IBANS,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
+    OPT_PAYDAY_SHIFT,
+    OPT_PLAN_ENTITY,
     OPT_RULES,
     OPT_SALARY_KEYWORDS,
     OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_BALANCE_ENTITY,
+    OPT_SAVINGS_PATTERN,
+    OPT_STORE_BRANDS,
     OPT_UPDATE_HOURS,
     REAUTH_BEFORE_DAYS,
 )
@@ -72,7 +95,14 @@ from .enablebanking import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Wallets depend on helpers (plan, budgets, savings balance) we don't track one by one.
+REDERIVE_EVERY = timedelta(minutes=5)
+
 DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
+
+MAX_PERIODS = 13  # salary periods kept for bank_periods and queries
+AVERAGE_PERIODS = 6  # periods the goal's averages look at
+HOLIDAY_YEARS = (-2, 12)  # years around this one whose holidays are loaded
 
 
 def account_key(account: dict[str, Any]) -> str:
@@ -120,6 +150,12 @@ async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _LOGGER.info("Could not close the Enable Banking session (it ends on its own): %s", err)
 
 
+def account_tail(account: dict[str, Any]) -> str:
+    """`···1234`, or empty without an IBAN."""
+    iban = ((account.get("account_id") or {}).get("iban") or "").replace(" ", "")
+    return f"···{iban[-4:]}" if len(iban) >= 4 else ""
+
+
 def default_savings_account(accounts: list[dict[str, Any]]) -> str:
     for account in accounts:
         if account.get("cash_account_type") == "SVGS":
@@ -142,6 +178,61 @@ class BankData:
     last_error: str | None
     valid_until: datetime | None
     category_order: list[str] = field(default_factory=list)
+    period: payday.Period | None = None
+    employer: str | None = None
+    mode: str | None = None  # "goal" | "plan" | None (no budget to spend against)
+    wallet_today: dict[str, Any] | None = None
+    wallet_week: dict[str, Any] | None = None
+    goal: dict[str, Any] | None = None
+    periods_seen: int = 0  # salary periods in the history
+
+
+@dataclass(slots=True)
+class _View:
+    """What the last derivation worked from; the queries read it too."""
+
+    today: date
+    pairs: list[tuple[str, banklogic.Classified]]  # (account key, classified)
+    period: payday.Period
+    bounds: list[tuple[date, date]]  # up to MAX_PERIODS, oldest first, the last ends today
+    rows: list[dict[str, Any]]  # periods_table over `bounds`
+    flows: list[tuple[date, float]]  # into the goal's savings account
+    by_day: dict[date, float]  # variable spending
+    fixed: set[str]
+    flex: set[str]
+
+
+@dataclass(slots=True)
+class _Plan:
+    mode: str | None = None
+    wallet_today: dict[str, Any] | None = None
+    wallet_week: dict[str, Any] | None = None
+    goal: dict[str, Any] | None = None
+
+
+def payday_rule(options: dict[str, Any]) -> payday.PaydayRule:
+    return payday.PaydayRule(
+        day=int(options.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY)),
+        shift=options.get(OPT_PAYDAY_SHIFT, DEFAULT_PAYDAY_SHIFT),
+        december_day=int(options.get(OPT_DECEMBER_DAY, DEFAULT_DECEMBER_DAY)),
+        december_weekday=options.get(OPT_DECEMBER_WEEKDAY, DEFAULT_DECEMBER_WEEKDAY),
+    )
+
+
+def holiday_check(country: str, year: int) -> payday.HolidayCheck:
+    """The public holidays of `country` around `year`. Loads the country's
+    calendar and its translations from disk: run it in the executor."""
+    import holidays  # noqa: PLC0415
+
+    first, last = HOLIDAY_YEARS
+    try:
+        calendar = holidays.country_holidays(
+            country, years=range(year + first, year + last + 1), expand=False
+        )
+    except NotImplementedError:
+        _LOGGER.warning("No public holidays known for %s; only weekends move a payday", country)
+        return payday.no_holidays
+    return calendar.__contains__
 
 
 class BankCoordinator(DataUpdateCoordinator[BankData]):
@@ -191,6 +282,48 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for a in self.accounts
             if (iban := (a.get("account_id") or {}).get("iban"))
         } | {i.replace(" ", "").upper() for i in banklogic.parse_keywords(options.get(OPT_OWN_IBANS, ""))}
+        self._by_key = {account_key(a): a for a in self.accounts}
+        linked = self._by_key.get(self.savings_key)
+        iban = ((linked or {}).get("account_id") or {}).get("iban")
+        self.savings_ibans = frozenset({iban.replace(" ", "").upper()} if iban else ())
+        self.savings_keys = frozenset(
+            {self.savings_key} if self.savings_key.startswith(merchants.SAVINGS_PREFIX) else ()
+        )
+        self.fixed_categories = [
+            c
+            for c in options.get(OPT_FIXED_CATEGORIES, DEFAULT_FIXED_CATEGORIES)
+            if c in self.categories
+        ]
+        self.payday_rule = payday_rule(options)
+        self.holiday_country = str(
+            options.get(OPT_HOLIDAY_COUNTRY) or hass.config.country or DEFAULT_HOLIDAY_COUNTRY
+        )
+        self._is_holiday: payday.HolidayCheck = payday.no_holidays
+        # The options flow checks both; a broken value from elsewhere falls back.
+        try:
+            self.brands = merchants.parse_brands(
+                options.get(OPT_STORE_BRANDS, merchants.DEFAULT_STORE_BRANDS)
+            )
+        except merchants.BrandsError as err:
+            _LOGGER.warning("Store brands ignored: %s", err)
+            self.brands = merchants.STORE_BRANDS
+        try:
+            self.savings_pattern = merchants.compile_savings_pattern(
+                options.get(OPT_SAVINGS_PATTERN) or merchants.DEFAULT_SAVINGS_PATTERN
+            )
+        except (re.error, ValueError) as err:
+            _LOGGER.warning("Savings account pattern ignored: %s", err)
+            self.savings_pattern = merchants.SAVINGS_RE
+        self.query_accounts = {
+            key: bankquery.Account(
+                key,
+                account_label(a),
+                uid=str(a.get("uid") or ""),
+                iban=(a.get("account_id") or {}).get("iban") or "",
+            )
+            for key, a in self._by_key.items()
+        }
+        self._view: _View | None = None
 
     # --- lifecycle ---------------------------------------------------------------
 
@@ -208,13 +341,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
+        self._is_holiday = await self.hass.async_add_executor_job(
+            holiday_check, self.holiday_country, dt_util.now().year
+        )
         self._unsubs.append(
             async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)
         )
+        self._unsubs.append(async_track_time_interval(self.hass, self._rederive, REDERIVE_EVERY))
         payday_entity = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
         if payday_entity:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [payday_entity], self._payday_changed)
+            )
+        if plan_entity := self.config_entry.options.get(OPT_PLAN_ENTITY, DEFAULT_PLAN_ENTITY):
+            self._unsubs.append(
+                async_track_state_change_event(self.hass, [plan_entity], self._rederive)
             )
 
     @callback
@@ -399,7 +540,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         total = float(extra.get("total", 0))
         for key in self._cancelled & seen.keys():
             total -= seen.pop(key)[1]
-        for key, item in self._classified():
+        for _, item in self._classified():
+            key = item.key
             if item.kind == "extra_income" and item.tx["d"] >= extra["since"] and key not in seen:
                 seen[key] = [item.tx["d"], item.tx["a"]]
                 total += item.tx["a"]
@@ -476,27 +618,166 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             return fallback
         return day if 1 <= day <= 31 else fallback
 
+    def _override(self) -> date | None:
+        """A full date in the payday entity: the override for the salary-based period."""
+        entity_id = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
+        if not entity_id or not entity_id.startswith(("input_datetime.", "sensor.")):
+            return None
+        if (state := self.hass.states.get(entity_id)) is None:
+            return None
+        if (moment := dt_util.parse_datetime(state.state)) is not None and moment.tzinfo:
+            return dt_util.as_local(moment).date()
+        return dt_util.parse_date(state.state[:10])
+
+    def _number(self, entity_id: str | None) -> float | None:
+        state = self.hass.states.get(entity_id) if entity_id else None
+        try:
+            return float(state.state) if state is not None else None
+        except ValueError:
+            return None
+
+    def _plan_budgets(self, plan: str | None = None) -> dict[str, float] | None:
+        """Per-period budget per category from the plan's helpers; None without a plan.
+
+        `plan` names another plan than the one the plan helper is set to.
+        """
+        options = self.config_entry.options
+        if plan is None:
+            state = self.hass.states.get(options.get(OPT_PLAN_ENTITY, DEFAULT_PLAN_ENTITY) or "")
+            if state is None or state.state in ("unknown", "unavailable", ""):
+                return None
+            plan = state.state
+        pattern = options.get(OPT_BUDGET_PATTERN, DEFAULT_BUDGET_PATTERN)
+        slug = banklogic.slug(plan)
+        budgets = {
+            category: value
+            for category in self.categories
+            if (value := self._number(pattern.format(category=category, plan=slug))) is not None
+        }
+        return budgets or None
+
+    def _goal(
+        self, today: date, amount: float | None = None, when: date | None = None
+    ) -> goal.Goal | None:
+        options = self.config_entry.options
+        if amount is None:
+            amount = float(options.get(OPT_GOAL_AMOUNT) or 0)
+        if when is None:
+            when = dt_util.parse_date(str(options.get(OPT_GOAL_DATE) or ""))
+        if amount <= 0 or when is None or when <= today:
+            return None
+        return goal.Goal(amount, when)
+
+    def _checking_items(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """(account key, namespaced key, transaction) outside the linked savings account."""
+        return [
+            (acc_key, f"{acc_key}:{tx_key}", tx)
+            for acc_key, entry in self._cache.get("accounts", {}).items()
+            if acc_key != self.savings_key and acc_key in self._account_keys
+            for tx_key, tx in (entry.get("transactions") or {}).items()
+        ]
+
+    def savings_accounts(self) -> dict[str, tuple[str, str]]:
+        """Own savings accounts the transfers name: {option value: (name, number)}."""
+        txs = [tx for _, _, tx in self._checking_items()]
+        return merchants.savings_accounts(txs, self.savings_pattern)
+
+    def savings_choices(self) -> dict[str, str]:
+        """{option value: label}: no account, the linked accounts, unlinked savings accounts."""
+        return {
+            NO_SAVINGS_ACCOUNT: "—",
+            **{key: account_label(a) for key, a in self._by_key.items()},
+            **{key: f"{name} {number}" for key, (name, number) in self.savings_accounts().items()},
+        }
+
+    def accounts_view(self) -> dict[str, Any]:
+        """Accounts with balances, and which one holds the goal; no full IBANs."""
+        cache = self._cache.get("accounts", {})
+        accounts = [
+            {
+                "key": key,
+                "name": account.get("product") or "Account",
+                "number": account_tail(account),
+                "type": account.get("cash_account_type"),
+                "balance": (cache.get(key) or {}).get("balance"),
+                "currency": (cache.get(key) or {}).get("currency", account.get("currency")),
+                "linked": True,
+                "savings_goal": key == self.savings_key,
+            }
+            for key, account in self._by_key.items()
+        ]
+        accounts.extend(
+            {
+                "key": key,
+                "name": name,
+                "number": number,
+                "type": "SVGS",
+                "balance": None,
+                "currency": None,
+                "linked": False,
+                "savings_goal": key == self.savings_key,
+            }
+            for key, (name, number) in self.savings_accounts().items()
+        )
+        last_sync = self._last_sync()
+        return {
+            "entry_id": self.config_entry.entry_id,
+            "bank": self.config_entry.title,
+            "accounts": accounts,
+            "last_sync": last_sync.isoformat() if last_sync else None,
+        }
+
     def _classified(self) -> list[tuple[str, banklogic.Classified]]:
-        """Classify every non-savings transaction (keys namespaced per account)."""
-        merged: dict[str, dict[str, Any]] = {}
-        for acc_key, entry in self._cache.get("accounts", {}).items():
-            if acc_key == self.savings_key or acc_key not in self._account_keys:
-                continue
-            for tx_key, tx in (entry.get("transactions") or {}).items():
-                merged[f"{acc_key}:{tx_key}"] = tx
-        items = banklogic.classify(
-            merged,
+        """(account key, classified) for every non-savings transaction."""
+        items = self._checking_items()
+        account_of = {key: acc_key for acc_key, key, _ in items}
+        classified = banklogic.classify(
+            {key: tx for _, key, tx in items},
             rules=self.rules,
             categories=self.categories,
             own_ibans=self.own_ibans,
             salary_keywords=self.salary_keywords,
+            savings_ibans=self.savings_ibans,
+            savings_keys=self.savings_keys,
+            savings_pattern=self.savings_pattern,
         )
-        return [(item.key, item) for item in items]
+        return [(account_of[item.key], item) for item in classified]
 
     def _derive(self) -> BankData:
         today = dt_util.now().date()
-        start, end = banklogic.pay_period(today, self._payday())
-        classified = [item for _, item in self._classified()]
+        pairs = self._classified()
+        classified = [item for _, item in pairs]
+        salaries = sorted((i for i in classified if i.kind == "salary"), key=lambda i: i.tx["d"])
+        salary_days = [date.fromisoformat(i.tx["d"]) for i in salaries]
+        period = payday.current_period(
+            today,
+            salary_days,
+            override=self._override(),
+            fallback_day=self._payday(),
+            rule=self.payday_rule,
+            is_holiday=self._is_holiday,
+        )
+        if period.from_salary:
+            bounds = payday.period_bounds(payday.salary_starts(salary_days), today, MAX_PERIODS)
+        else:
+            bounds = payday.day_number_bounds(today, self._payday(), MAX_PERIODS)
+        fixed = set(self.fixed_categories)
+        flex = set(self.categories) - fixed - {goal.SAVINGS_CATEGORY}
+        flows = self._savings_flows(classified)
+        self._view = _View(
+            today=today,
+            pairs=pairs,
+            period=period,
+            bounds=bounds,
+            rows=goal.periods_table(classified, bounds, fixed, flex, flows),
+            flows=flows,
+            by_day=goal.flex_by_day(classified, flex),
+            fixed=fixed,
+            flex=flex,
+        )
+
+        # A late salary keeps the period open past the predicted payday.
+        start, end = period.start, max(period.next_payday, today + timedelta(days=1))
         accounts = self._cache.get("accounts", {})
         balances = {
             key: (entry["balance"], entry.get("currency", "EUR"))
@@ -509,6 +790,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings = banklogic.savings_summary(entry.get("transactions") or {}, today)
             savings["balance"] = entry.get("balance")
         currency = next((c for _, c in balances.values()), "EUR")
+        plan = self._plan(self._view)
         return BankData(
             period_start=start,
             period_end=end,
@@ -521,23 +803,168 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             last_error=self.last_error,
             valid_until=self.valid_until,
             category_order=list(self.categories),
+            period=period,
+            employer=merchants.clean_name(salaries[-1].tx["shop"]) if salaries else None,
+            mode=plan.mode,
+            wallet_today=plan.wallet_today,
+            wallet_week=plan.wallet_week,
+            goal=plan.goal,
+            periods_seen=len(bounds) if period.from_salary else 0,
         )
 
-    # --- for the transactions service -------------------------------------------------------
-
-    def transactions(self, start: date, end: date) -> list[dict[str, Any]]:
-        """Every classified transaction in [start, end], newest first."""
-        lo, hi = start.isoformat(), end.isoformat()
-        out = [
-            {
-                "date": item.tx["d"],
-                "amount": item.tx["a"],
-                "shop": item.tx["shop"],
-                "description": item.tx["text"],
-                "kind": item.kind,
-                "category": item.category,
-            }
-            for _, item in self._classified()
-            if lo <= item.tx["d"] <= hi
+    def _savings_flows(self, classified: list[banklogic.Classified]) -> list[tuple[date, float]]:
+        """(day, amount into the goal's savings account), from whichever side we can read."""
+        accounts = self._cache.get("accounts", {})
+        if self.savings_key in self._by_key and self.savings_key in accounts:
+            txs = (accounts[self.savings_key].get("transactions") or {}).values()
+            return [(date.fromisoformat(t["d"]), t["a"]) for t in txs]
+        return [
+            (date.fromisoformat(i.tx["d"]), -i.tx["a"]) for i in classified if i.kind == "savings"
         ]
-        return sorted(out, key=lambda t: t["date"], reverse=True)
+
+    def _savings_balance(self) -> float | None:
+        entry = self._cache.get("accounts", {}).get(self.savings_key) or {}
+        if self.savings_key in self._by_key and isinstance(entry.get("balance"), (int, float)):
+            return float(entry["balance"])
+        return self._number(self.config_entry.options.get(OPT_SAVINGS_BALANCE_ENTITY))
+
+    def _plan(
+        self,
+        view: _View,
+        *,
+        goal_amount: float | None = None,
+        goal_date: date | None = None,
+        plan: str | None = None,
+    ) -> _Plan:
+        """The wallets and the goal: goal mode with a goal and a savings balance,
+        plan mode with the plan's budgets, else nothing to spend against."""
+        today, period = view.today, view.period
+        rows = view.rows[-AVERAGE_PERIODS:]
+        budgets = self._plan_budgets(plan)
+        balance = self._savings_balance()
+        target = self._goal(today, goal_amount, goal_date)
+
+        result = _Plan()
+        budget: goal.Budget | None = None
+        if target is not None and balance is not None:
+            income = float(self.config_entry.options.get(OPT_HOUSEHOLD_INCOME) or 0)
+            if income <= 0:
+                income = goal.average_income(rows) or (rows[-1]["income"] if rows else 0.0)
+            done = rows[:-1]
+            if budgets:
+                fixed_per_period = sum(v for c, v in budgets.items() if c in view.fixed)
+            else:
+                fixed_per_period = sum(r["fixed"] for r in done) / len(done) if done else 0.0
+            inputs = goal.GoalInputs(
+                balance=balance,
+                saved_this_period=sum(a for d, a in view.flows if period.start <= d <= today),
+                income=income,
+                fixed=fixed_per_period,
+            )
+            budget, counts = goal.goal_budget(
+                target, period, inputs, self.payday_rule, self._is_holiday
+            )
+            result.mode = "goal"
+            result.goal = goal.goal_summary(
+                target, budget, counts, inputs, today, view.by_day, goal.average_per_day(rows)
+            )
+        elif budgets:
+            room = sum(v for c, v in budgets.items() if c in view.flex)
+            horizon = max(period.next_payday, today + timedelta(days=1))
+            budget = goal.Budget(room, period.start, horizon)
+            result.mode = "plan"
+
+        if budget is not None:
+            result.wallet_today = goal.wallet_today(budget, today, view.by_day)
+            result.wallet_week = goal.wallet_week(budget, today, view.by_day)
+        return result
+
+    # --- for the services and websocket commands ---------------------------------------
+
+    def _current_view(self) -> _View:
+        if self._view is None:
+            raise ServiceValidationError(f"{self.config_entry.title} has no data yet")
+        return self._view
+
+    def budget_view(
+        self,
+        *,
+        goal_amount: float | None = None,
+        goal_date: date | None = None,
+        plan: str | None = None,
+        per_day: list[float] | None = None,
+    ) -> dict[str, Any]:
+        """The wallets and the goal, optionally for another goal or plan, with what-ifs."""
+        view = self._current_view()
+        if goal_date is not None and goal_date <= view.today:
+            raise ServiceValidationError("goal_date must be after today")
+        result = self._plan(view, goal_amount=goal_amount, goal_date=goal_date, plan=plan)
+        return {
+            "period": period_view(view.period, view.today),
+            "mode": result.mode,
+            "wallet_today": result.wallet_today,
+            "wallet_week": result.wallet_week,
+            "goal": result.goal,
+            "what_if": goal.what_if(result.goal, per_day or []) if result.goal else [],
+        }
+
+    def periods_view(self, count: int) -> list[dict[str, Any]]:
+        """The last `count` periods, oldest first; the running one ends today."""
+        return copy.deepcopy(self._current_view().rows[-count:])
+
+    def query_inputs(
+        self,
+    ) -> tuple[list[tuple[str, banklogic.Classified]], bankquery.Bounds, bankquery.QueryRules]:
+        view = self._current_view()
+        rules = bankquery.QueryRules(view.today, self.brands, self.query_accounts)
+        return view.pairs, view.bounds, rules
+
+    def transactions(
+        self,
+        start: date | None = None,
+        end: date | None = None,
+        *,
+        account: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Classified transactions in [start, end], newest first."""
+        lo = start.isoformat() if start else ""
+        hi = end.isoformat() if end else "9999"
+        out = []
+        for acc_key, item in self._current_view().pairs:
+            if not lo <= item.tx["d"] <= hi:
+                continue
+            known = self.query_accounts.get(acc_key) or bankquery.Account(acc_key, acc_key)
+            if account and not known.matches(account):
+                continue
+            acc = self._by_key.get(acc_key) or {}
+            out.append(
+                {
+                    "date": item.tx["d"],
+                    "time": item.tx.get("t"),
+                    "amount": item.tx["a"],
+                    "shop": item.tx["shop"],
+                    "name": merchants.clean_name(item.tx["shop"]),
+                    "description": item.tx["text"],
+                    "kind": item.kind,
+                    "category": item.category,
+                    "account": account_tail(acc) or None,
+                    "account_name": acc.get("product"),
+                }
+            )
+        out.sort(key=lambda t: (t["date"], t["time"] or ""), reverse=True)
+        return out[:limit] if limit else out
+
+
+def period_view(period: payday.Period, today: date) -> dict[str, Any]:
+    """The pay period as the next-payday sensor and bank_budget show it."""
+    return {
+        "start": period.start.isoformat(),
+        "next_payday": period.next_payday.isoformat(),
+        "days": period.days(),
+        "day": period.day(today),
+        "days_left": period.days_left(today),
+        "late": period.late,
+        "override": period.override,
+        "from_salary": period.from_salary,
+    }
