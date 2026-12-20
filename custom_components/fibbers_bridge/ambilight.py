@@ -145,6 +145,7 @@ class AmbilightSource:
         self.last_error: str | None = None
         self.available: bool = True
         self._structure: dict[str, Any] | None = None
+        self.static: dict[str, Any] = {}  # per-TV facts that never change (LED count, ...)
 
     async def ensure_transport(self) -> None:
         if self._transport_ready:

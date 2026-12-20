@@ -184,6 +184,7 @@ class _Source:
 
     def __init__(self, structure):
         self._s = structure
+        self.static = {}
 
     async def settings_structure(self, *, refresh=False):
         return self._s
@@ -218,3 +219,26 @@ async def test_read_current_is_chunked(monkeypatch):
     assert len(current) == 25
     sizes = [len(b["nodes"]) for m, p, b in requests if p == "menuitems/settings/current"]
     assert sizes == [10, 10, 5]
+
+
+async def test_static_reads_are_cached_per_tv(monkeypatch):
+    requests = []
+
+    async def request_json(source, method, path, body=None):
+        requests.append(path)
+        if path == "menuitems/settings/current":
+            return {"values": [{"value": {"Nodeid": 710, "Available": True, "data": {"value": 40}}}]}
+        if path == "ambilight/topology":
+            return {"left": 2, "top": 3, "right": 2, "bottom": 0}
+        if path == "ambilight/power":
+            return {"power": "On"}
+        raise jointspace.JointSpaceError(403, path)
+
+    monkeypatch.setattr(jointspace, "request_json", request_json)
+    source = _Source(STRUCTURE)
+    first = await tvsettings.list_settings(source)
+    second = await tvsettings.list_settings(source)
+    assert first["ambilight"] == second["ambilight"] == {"power": "On", "leds": 7}
+    assert requests.count("ambilight/topology") == 1
+    assert requests.count("menuitems/settings/strings") == 1
+    assert requests.count("ambilight/power") == 2

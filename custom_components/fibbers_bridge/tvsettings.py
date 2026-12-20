@@ -287,13 +287,15 @@ async def write_node(
 
 async def get_strings(source: AmbilightSource, ids: list[str]) -> dict[str, str]:
     """Best-effort label lookup; Titan OS 403s here, which we treat as 'no labels'."""
-    if not ids:
+    if not ids or source.static.get("no_strings"):
         return {}
     try:
         resp = await jointspace.request_json(
             source, "POST", _STRINGS, {"strings": [{"string_id": s} for s in ids]}
         )
-    except jointspace.JointSpaceError:
+    except jointspace.JointSpaceError as err:
+        if err.status in (403, 404):  # the firmware lacks it; don't ask again
+            source.static["no_strings"] = True
         return {}
     out: dict[str, str] = {}
     for row in (resp or {}).get("strings", []):
@@ -304,17 +306,20 @@ async def get_strings(source: AmbilightSource, ids: list[str]) -> dict[str, str]
 
 
 async def _ambilight_info(source: AmbilightSource) -> dict[str, Any]:
-    power = leds = None
+    power = None
     try:
         power = (await jointspace.request_json(source, "GET", "ambilight/power") or {}).get("power")
     except jointspace.JointSpaceError:
         pass
-    try:
-        topo = await jointspace.request_json(source, "GET", "ambilight/topology") or {}
-        leds = sum(int(topo.get(side, 0)) for side in ("left", "top", "right", "bottom"))
-    except (jointspace.JointSpaceError, TypeError, ValueError):
-        pass
-    return {"power": power, "leds": leds}
+    if source.static.get("leds") is None:  # the LED layout is fixed per TV
+        try:
+            topo = await jointspace.request_json(source, "GET", "ambilight/topology") or {}
+            source.static["leds"] = sum(
+                int(topo.get(side, 0)) for side in ("left", "top", "right", "bottom")
+            )
+        except (jointspace.JointSpaceError, TypeError, ValueError):
+            pass
+    return {"power": power, "leds": source.static.get("leds")}
 
 
 async def list_settings(
