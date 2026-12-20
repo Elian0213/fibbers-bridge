@@ -175,12 +175,18 @@ def pay_period(today: date, payday: int = 25) -> tuple[date, date]:
 # --- transactions ------------------------------------------------------------------
 
 
-def _amount(raw: dict[str, Any]) -> float | None:
+def _signed_amount(raw: dict[str, Any]) -> float | None:
+    """Negative for money out. The indicator decides; without one, the bank's own sign."""
     try:
         value = float((raw.get("transaction_amount") or {}).get("amount"))
     except (TypeError, ValueError):
         return None
-    return abs(value)
+    indicator = raw.get("credit_debit_indicator")
+    if indicator == "DBIT":
+        return -abs(value)
+    if indicator == "CRDT":
+        return abs(value)
+    return value
 
 
 def _iban(identification: Any) -> str | None:
@@ -209,12 +215,11 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
     status = raw.get("status")
     if status not in (None, "BOOK"):
         return None
-    amount = _amount(raw)
+    amount = _signed_amount(raw)
     day = raw.get("booking_date") or raw.get("value_date") or raw.get("transaction_date")
     if amount is None or not isinstance(day, str) or len(day) < 10:
         return None
-    outgoing = raw.get("credit_debit_indicator") == "DBIT"
-    if outgoing:
+    if outgoing := amount < 0:
         shop, iban = _party(raw, "creditor"), _iban(raw.get("creditor_account"))
     else:
         shop, iban = _party(raw, "debtor"), _iban(raw.get("debtor_account"))
@@ -227,7 +232,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
         shop = text[:60]
     return {
         "d": day[:10],
-        "a": round(-amount if outgoing else amount, 2),
+        "a": round(amount, 2),
         "shop": shop[:80],
         "text": text[:200],
         "iban": iban,
@@ -235,12 +240,18 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _entry_reference(raw: dict[str, Any]) -> str | None:
+    value = raw.get("entry_reference")
+    return value if isinstance(value, str) and value else None
+
+
 def transaction_key(raw: dict[str, Any], tx: dict[str, Any]) -> str:
-    """A stable id: the bank's own id when it gives one, else a content hash."""
-    for field in ("transaction_id", "entry_reference"):
-        value = raw.get(field)
-        if isinstance(value, str) and value:
-            return f"id:{value}"
+    """`entry_reference` (stable per account), else a content hash.
+
+    Not `transaction_id`: Enable Banking says it may change between reads.
+    """
+    if ref := _entry_reference(raw):
+        return f"id:{ref}"
     digest = hashlib.sha256(
         "|".join(str(tx.get(k)) for k in ("d", "a", "shop", "text", "iban")).encode()
     ).hexdigest()[:24]
@@ -258,6 +269,9 @@ def merge(
     merged = dict(existing)
     seen_in_batch: dict[str, int] = {}
     for raw in raws:
+        if raw.get("status") == "CNCL" and (ref := _entry_reference(raw)):
+            merged.pop(f"id:{ref}", None)
+            continue
         tx = normalize(raw)
         if tx is None:
             continue
@@ -269,6 +283,17 @@ def merge(
                 key = f"{key}#{n}"
         merged[key] = tx
     return merged
+
+
+def cancelled(existing: dict[str, dict[str, Any]], raws: list[dict[str, Any]]) -> set[str]:
+    """Keys of stored transactions this read reports as cancelled."""
+    return {
+        key
+        for raw in raws
+        if raw.get("status") == "CNCL"
+        and (ref := _entry_reference(raw))
+        and (key := f"id:{ref}") in existing
+    }
 
 
 def prune(transactions: dict[str, dict[str, Any]], keep_from: date) -> dict[str, dict[str, Any]]:
@@ -376,8 +401,8 @@ def savings_summary(
 
 
 def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
-    """The most useful balance: available before booked, interim before closing."""
-    order = ("ITAV", "CLAV", "XPCD", "ITBD", "CLBD", "OPAV", "OPBD", "INFO", "OTHR")
+    """Booked before available (available can include the overdraft), current first."""
+    order = ("ITBD", "CLBD", "XPCD", "ITAV", "CLAV", "OPBD", "OPAV", "INFO", "OTHR")
     ranked = sorted(
         balances,
         key=lambda b: order.index(b.get("balance_type")) if b.get("balance_type") in order else 99,

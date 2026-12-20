@@ -18,6 +18,7 @@ def raw(
     text: str = "",
     iban: str | None = None,
     tid: str | None = None,
+    ref: str | None = None,
     status: str = "BOOK",
     mcc: str | None = None,
 ) -> dict:
@@ -34,6 +35,8 @@ def raw(
         tx["creditor_account" if out else "debtor_account"] = {"iban": iban}
     if tid:
         tx["transaction_id"] = tid
+    if ref:
+        tx["entry_reference"] = ref
     if mcc:
         tx["merchant_category_code"] = mcc
     return tx
@@ -110,9 +113,30 @@ def test_normalize_direction_and_pending() -> None:
     assert bl.normalize(nameless)["shop"] == "CCV*BAKKER BART"
 
 
-def test_merge_dedupes_by_bank_id_and_keeps_identical_twins() -> None:
-    first = bl.merge({}, [raw(10, tid="a"), raw(10, tid="a")])
+def test_signed_amount_without_indicator() -> None:
+    """No credit/debit indicator: the bank's own sign, not money in."""
+    out = raw(12.5)
+    del out["credit_debit_indicator"]
+    out["transaction_amount"]["amount"] = "-12.50"
+    assert bl.normalize(out)["a"] == -12.5
+    incoming = raw(7, out=False)
+    del incoming["credit_debit_indicator"]
+    assert bl.normalize(incoming)["a"] == 7
+    # With an indicator, a signed amount still goes the indicated way.
+    signed = raw(5)
+    signed["transaction_amount"]["amount"] = "-5.00"
+    assert bl.normalize(signed)["a"] == -5
+
+
+def test_merge_dedupes_by_entry_reference_and_keeps_identical_twins() -> None:
+    first = bl.merge({}, [raw(10, ref="a"), raw(10, ref="a")])
     assert len(first) == 1
+    # transaction_id may change between reads (Enable Banking docs): not a key.
+    again = bl.merge(first, [raw(10, ref="a", tid="t1"), raw(10, ref="a", tid="t2")])
+    assert list(again) == ["id:a"]
+    churn = bl.merge({}, [raw(4, name="Lidl", tid="t1")])
+    churn = bl.merge(churn, [raw(4, name="Lidl", tid="t2")])
+    assert len(churn) == 1
     # Two identical coffees without bank ids on the same day: both are real.
     twins = bl.merge({}, [raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")])
     assert len(twins) == 2
@@ -122,7 +146,7 @@ def test_merge_dedupes_by_bank_id_and_keeps_identical_twins() -> None:
 
 
 def test_prune() -> None:
-    merged = bl.merge({}, [raw(1, "2025-01-01", tid="old"), raw(1, "2026-12-01", tid="new")])
+    merged = bl.merge({}, [raw(1, "2025-01-01", ref="old"), raw(1, "2026-12-01", ref="new")])
     assert list(bl.prune(merged, date(2026, 1, 1))) == ["id:new"]
 
 
@@ -144,11 +168,11 @@ def _classified(raws, own=frozenset()):
 def test_classify_kinds() -> None:
     items, _ = _classified(
         [
-            raw(40, name="Jumbo Utrecht", tid="1"),
-            raw(500, name="Me", iban="NL01OWN0000000001", tid="2"),
-            raw(2500, out=False, name="Werkgever BV", text="Salaris december", tid="3"),
-            raw(19.99, out=False, name="Zalando SE", text="Retour", tid="4"),
-            raw(50, out=False, name="Oma", text="Verjaardag", tid="5"),
+            raw(40, name="Jumbo Utrecht", ref="1"),
+            raw(500, name="Me", iban="NL01OWN0000000001", ref="2"),
+            raw(2500, out=False, name="Werkgever BV", text="Salaris december", ref="3"),
+            raw(19.99, out=False, name="Zalando SE", text="Retour", ref="4"),
+            raw(50, out=False, name="Oma", text="Verjaardag", ref="5"),
         ],
         own={"NL01OWN0000000001"},
     )
@@ -165,10 +189,10 @@ def test_classify_kinds() -> None:
 def test_category_totals_in_period_with_refunds() -> None:
     items, cats = _classified(
         [
-            raw(40, "2026-12-10", name="Jumbo", tid="1"),
-            raw(20, "2026-11-24", name="Jumbo", tid="old"),  # previous period
-            raw(60, "2026-12-01", name="Zalando", tid="2"),
-            raw(19.99, "2026-12-05", out=False, name="Zalando", tid="3"),
+            raw(40, "2026-12-10", name="Jumbo", ref="1"),
+            raw(20, "2026-11-24", name="Jumbo", ref="old"),  # previous period
+            raw(60, "2026-12-01", name="Zalando", ref="2"),
+            raw(19.99, "2026-12-05", out=False, name="Zalando", ref="3"),
         ]
     )
     totals = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25))
@@ -184,10 +208,10 @@ def test_savings_summary() -> None:
     txs = bl.merge(
         {},
         [
-            raw(600, "2026-11-26", out=False, name="Me", tid="1"),
-            raw(100, "2026-12-03", name="Me", tid="2"),
-            raw(50, "2026-12-20", name="Me", tid="3"),
-            raw(20, "2026-12-20", out=False, name="Me", tid="4"),
+            raw(600, "2026-11-26", out=False, name="Me", ref="1"),
+            raw(100, "2026-12-03", name="Me", ref="2"),
+            raw(50, "2026-12-20", name="Me", ref="3"),
+            raw(20, "2026-12-20", out=False, name="Me", ref="4"),
         ],
     )
     summary = bl.savings_summary(txs, date(2026, 12, 20))
@@ -201,13 +225,22 @@ def test_savings_summary() -> None:
     ]
 
 
-def test_pick_balance_prefers_available() -> None:
+def test_pick_balance_prefers_booked() -> None:
+    """Available can include the overdraft limit; booked is what's in the account."""
     balances = [
+        {"balance_type": "ITAV", "balance_amount": {"amount": "1012.50", "currency": "EUR"}},
         {"balance_type": "CLBD", "balance_amount": {"amount": "10.00", "currency": "EUR"}},
-        {"balance_type": "ITAV", "balance_amount": {"amount": "12.50", "currency": "EUR"}},
+        {"balance_type": "ITBD", "balance_amount": {"amount": "12.50", "currency": "EUR"}},
     ]
     assert bl.pick_balance(balances) == (12.5, "EUR")
+    assert bl.pick_balance(balances[:1]) == (1012.5, "EUR")
     assert bl.pick_balance([]) is None
+
+
+def test_cancelled_entry_leaves_the_cache() -> None:
+    stored = bl.merge({}, [raw(20, ref="r1"), raw(5, ref="r2")])
+    stored = bl.merge(stored, [raw(20, ref="r1", status="CNCL")])
+    assert list(stored) == ["id:r2"]
 
 
 def test_fetch_window() -> None:
