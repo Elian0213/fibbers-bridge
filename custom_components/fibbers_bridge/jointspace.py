@@ -44,6 +44,7 @@ async def request_json(
             timeout=_TIMEOUT,
         )
     except Exception as err:  # noqa: BLE001 - httpx errors vary by failure mode
+        source.drop_transport()
         raise JointSpaceError(None, path, str(err)) from err
 
     if resp.status_code // 100 != 2:

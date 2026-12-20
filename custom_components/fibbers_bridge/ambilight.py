@@ -143,7 +143,7 @@ class AmbilightSource:
         self.available: bool = True
         self._structure: dict[str, Any] | None = None
 
-    async def _ensure_transport(self) -> None:
+    async def ensure_transport(self) -> None:
         if self._transport_ready:
             return
         # Pin http/https + api version to whatever pairing negotiated; without
@@ -167,12 +167,15 @@ class AmbilightSource:
         except Exception:  # noqa: BLE001 - best effort on unload
             _LOGGER.debug("Fibbers Bridge: closing %s failed", self.host, exc_info=True)
 
-    async def ensure_transport(self) -> None:
-        """Pin the negotiated scheme/api-version, for callers outside this class."""
-        await self._ensure_transport()
+    def drop_transport(self) -> None:
+        """Re-pin the transport on the next request (after the TV went away)."""
+        self._transport_ready = False
 
     async def settings_structure(self, *, refresh: bool = False) -> dict[str, Any] | None:
-        """The settings tree, cached once fetched (static per firmware); retried while None."""
+        """The settings tree, cached once fetched (static per firmware); retried while None.
+
+        A failed refresh keeps the cached tree.
+        """
         from . import jointspace  # noqa: PLC0415 - avoid import cycle at module load
 
         if self._structure is not None and not refresh:
@@ -183,7 +186,6 @@ class AmbilightSource:
             )
         except jointspace.JointSpaceError as err:
             _LOGGER.debug("settings structure fetch failed for %s: %s", self.host, err)
-            self._structure = None
         return self._structure
 
     async def _read_layers(self, mode: str) -> Any:
@@ -197,10 +199,10 @@ class AmbilightSource:
     async def read_color(self, mode: str = DEFAULT_MODE) -> RGB | None:
         """Read the current averaged Ambilight colour, or None if unavailable."""
         try:
-            await self._ensure_transport()
+            await self.ensure_transport()
             layers = await self._read_layers(mode)
         except Exception as err:  # noqa: BLE001 - network/library errors vary
-            self._transport_ready = False
+            self.drop_transport()
             self.available = False
             self.last_error = str(err)
             _LOGGER.debug("Ambilight read failed for %s: %s", self.host, err)
@@ -224,7 +226,7 @@ class AmbilightSource:
         """
         result: dict[str, Any] = {"host": self.host, "name": self.name, "mode": mode}
         try:
-            await self._ensure_transport()
+            await self.ensure_transport()
             await self._client.getAmbilightTopology()
             result["topology"] = self._client.ambilight_topology
             layers = await self._read_layers(mode)
@@ -232,7 +234,7 @@ class AmbilightSource:
             result["raw"] = layers
             result["ok"] = result["color"] is not None
         except Exception as err:  # noqa: BLE001
-            self._transport_ready = False
+            self.drop_transport()
             result["ok"] = False
             result["error"] = str(err)
         return result
