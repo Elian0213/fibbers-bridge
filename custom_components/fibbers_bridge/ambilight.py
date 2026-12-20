@@ -66,29 +66,25 @@ def average_zones(layers: Mapping[str, Any] | None) -> RGB | None:
     off, or a non-Ambilight set), so callers can distinguish "black" from "no
     data".
     """
-    if not layers:
+    pixels = list(_pixels(layers))
+    if not pixels:
         return None
-    r = g = b = 0
-    n = 0
-    for layer in layers.values():
-        if not isinstance(layer, Mapping):
-            continue
-        for side in layer.values():
-            if not isinstance(side, Mapping):
-                continue
-            for pixel in side.values():
-                if not isinstance(pixel, Mapping):
-                    continue
+    r, g, b = (round(sum(channel) / len(pixels)) for channel in zip(*pixels))
+    return (r, g, b)
+
+
+def _mappings(value: Any) -> Iterable[Mapping[str, Any]]:
+    return (v for v in value.values() if isinstance(v, Mapping)) if isinstance(value, Mapping) else ()
+
+
+def _pixels(layers: Mapping[str, Any] | None) -> Iterable[RGB]:
+    for layer in _mappings(layers):
+        for side in _mappings(layer):
+            for pixel in _mappings(side):
                 try:
-                    r += int(pixel["r"])
-                    g += int(pixel["g"])
-                    b += int(pixel["b"])
+                    yield (int(pixel["r"]), int(pixel["g"]), int(pixel["b"]))
                 except (KeyError, TypeError, ValueError):
                     continue
-                n += 1
-    if n == 0:
-        return None
-    return (round(r / n), round(g / n), round(b / n))
 
 
 def colour_changed(old: RGB | None, new: RGB, deadband: int = DEFAULT_DEADBAND) -> bool:

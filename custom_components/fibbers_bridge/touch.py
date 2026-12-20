@@ -61,8 +61,7 @@ class TouchLane:
                     return  # released (or failed) while queued — never re-press
                 x, y = self._latest
             try:
-                async with asyncio.timeout(CALL_TIMEOUT_S):
-                    await send(mode, x, y)
+                await self._send(send, mode, x, y)
             except Exception:
                 if mode == "release":
                     self._set_pressed(False, send)
