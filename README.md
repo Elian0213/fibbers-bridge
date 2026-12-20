@@ -61,6 +61,10 @@ read, so with Fibbers' `packages/finance.yaml` the finance page fills itself.
 | `sensor.bank_extra_inkomen` | Income that isn't salary, a refund or your own transfer, since setup |
 | `sensor.<bank>_<account>_balance` | Booked balance per account (available if the bank gives none) |
 | *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why the last read failed |
+| `sensor.bank_next_payday` / `_wallet_today` / `_wallet_week` / `_savings_goal` | The salary-based pay period, what's left to spend today and this week, the savings goal |
+
+Breakdowns and history are websocket queries (`bank_query`, `bank_budget`,
+`bank_periods`) that cards call with the parameters they need.
 
 **Setup**
 
@@ -71,8 +75,9 @@ read, so with Fibbers' `packages/finance.yaml` the finance page fills itself.
 2. **Add integration → Fibbers Bridge → Bank**: the application ID and the `.pem`.
 3. Pick country and bank, approve at the bank. The bank sends you back through
    My Home Assistant and the entry is created.
-4. Optional, **Configure**: savings account, payday helper, read interval,
-   `category: keyword, …` rules, salary keywords, your IBANs at other banks.
+4. Optional, **Configure**: savings account, payday rule and holidays, read
+   interval, `category: keyword, …` rules, salary keywords, your IBANs at other
+   banks, store brands; and a savings goal.
 
 **Renewing access.** A bank consent lasts 90–180 days; the bank decides. A week
 before it ends, **Repairs** says so and the entry asks to re-authenticate:
@@ -140,6 +145,7 @@ snippet — is in **[docs/API.md](docs/API.md)**.
 | `fibbers_bridge.tv_send_keys` / `tv_macro` / `tv_macro_list` | Replay a timed key sequence or a named per-model macro |
 | `fibbers_bridge.probe_*` | The probe journal: fire a stimulus, annotate, export, promote to a macro |
 | `fibbers_bridge.bank_refresh` / `bank_transactions` | Read the bank now (admin, once an hour); list stored transactions with their category |
+| `fibbers_bridge.bank_query` / `bank_budget` / `bank_periods` | Sum transactions by day, store, category…; wallets and the savings goal with what-ifs; per-period history (admin) |
 
 Websocket equivalents exist for the streaming/low-latency ones. Full contract in
 **[docs/API.md](docs/API.md)**; Titan OS quirks and node ids in
