@@ -1,11 +1,4 @@
-"""Guard tests for `_resolve_atv`.
-
-This is the function that broke in 0.1.0: it read the live pyatv connection only
-from `hass.data["apple_tv"][entry_id]`, but core moved the manager onto
-`entry.runtime_data` in HA 2024.6, so every service call failed. The bridge now
-requires HA 2025.1 and reads only `runtime_data`. These tests pin that path down
-so the next core refactor is caught here, not by a user.
-"""
+"""`_resolve_atv`: device_id -> the core apple_tv entry's runtime_data.atv (internal API)."""
 
 from __future__ import annotations
 

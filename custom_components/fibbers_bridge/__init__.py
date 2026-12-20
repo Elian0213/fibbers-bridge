@@ -548,24 +548,12 @@ def _resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
 
 
 def _require_feature(atv: Any, feature_name: str) -> None:
-    """Best-effort feature gate. No-op if the pyatv version lacks the name/API,
-    so a genuinely-unsupported call still surfaces as a clean runtime error."""
-    try:
-        from pyatv.const import FeatureName, FeatureState  # noqa: PLC0415
-    except ImportError:  # pragma: no cover - pyatv is a manifest requirement
-        return
-    feature = getattr(FeatureName, feature_name, None)
-    if feature is None:
-        return
-    try:
-        # Only refuse what pyatv positively rules out; an `Unknown` state still
-        # gets a try (the call itself then fails cleanly if it really can't).
-        missing = atv.features.in_state(
-            [FeatureState.Unsupported, FeatureState.Unavailable], feature
-        )
-    except Exception:  # noqa: BLE001 - feature API differs across pyatv versions
-        return
-    if missing:
+    """Refuse what pyatv rules out; an Unknown state still gets a try."""
+    from pyatv.const import FeatureName, FeatureState  # noqa: PLC0415
+
+    if atv.features.in_state(
+        [FeatureState.Unsupported, FeatureState.Unavailable], FeatureName[feature_name]
+    ):
         raise ServiceValidationError(
             f"This Apple TV does not support {feature_name} "
             "(needs the Companion protocol / tvOS 15+)."
@@ -651,10 +639,7 @@ async def _do_key(hass: HomeAssistant, data: dict[str, Any]) -> None:
         )
     device_id = data["device_id"]
     atv = _resolve_atv(hass, device_id)
-    try:
-        remote = atv.remote_control.get(Protocol.Companion)
-    except Exception:  # noqa: BLE001 - relayer API differs across pyatv versions
-        remote = None
+    remote = atv.remote_control.get(Protocol.Companion)
     if remote is None:
         raise ServiceValidationError(
             f"No Companion connection to Apple TV {device_id} — is it paired via the "

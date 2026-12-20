@@ -18,6 +18,7 @@ from homeassistant.exceptions import ServiceValidationError
 
 from . import remote
 from .const import DOMAIN
+from .tvprobe import os_type as os_type_of
 
 if TYPE_CHECKING:
     from .ambilight import AmbilightSource
@@ -27,17 +28,12 @@ _LOGGER = logging.getLogger(__name__)
 _TEMPLATE = re.compile(r"^\{\{\s*(\w+)\s*\}\}$")
 
 
-def _os_type(source: AmbilightSource) -> str | None:
-    featuring = (source.system or {}).get("featuring") or {}
-    return (featuring.get("systemfeatures") or {}).get("os_type")
-
-
 def _matches(meta: dict[str, Any], source: AmbilightSource) -> bool:
     model = meta.get("model")
     os_type = meta.get("os_type")
     if model and not fnmatch.fnmatch(source.model or "", model):
         return False
-    if os_type and (_os_type(source) or "").lower() != str(os_type).lower():
+    if os_type and (os_type_of(source.system) or "").lower() != str(os_type).lower():
         return False
     return True
 

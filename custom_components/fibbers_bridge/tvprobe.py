@@ -113,6 +113,12 @@ def advertised_features(system: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def os_type(system: Mapping[str, Any] | None) -> str | None:
+    systemfeatures = advertised_features(system).get("systemfeatures")
+    found = systemfeatures.get("os_type") if isinstance(systemfeatures, Mapping) else None
+    return found or (system or {}).get("os_type")
+
+
 def feature_advertised(system: Mapping[str, Any] | None, feature: str) -> bool:
     """Whether the TV lists `feature` in its advertised json features."""
     jsonfeatures = advertised_features(system).get("jsonfeatures")
@@ -260,7 +266,6 @@ async def probe_capabilities(
     what each probed endpoint really answered, the addressable settings nodes if
     any, and a one-line verdict.
     """
-    client = source.client
     report: dict[str, Any] = {
         "host": source.host,
         "name": source.name,
@@ -272,17 +277,10 @@ async def probe_capabilities(
     except Exception as err:  # noqa: BLE001 - probe anyway; the statuses will tell
         report["transport_error"] = str(err)
 
-    # Prefer the blob stored at pairing: the client only fills its own copy after
-    # a `getSystem()` the bridge never makes, so reading it there reports null.
-    system = getattr(source, "system", None) or getattr(client, "system", None) or {}
-    advertised = advertised_features(system)
-    systemfeatures = advertised.get("systemfeatures") or {}
-    report["os_type"] = (
-        systemfeatures.get("os_type")
-        if isinstance(systemfeatures, Mapping)
-        else None
-    ) or system.get("os_type")
-    report["advertised"] = advertised
+    # the blob stored at pairing; the client's own copy needs a getSystem() we never make
+    system = source.system or {}
+    report["os_type"] = os_type(system)
+    report["advertised"] = advertised_features(system)
     report["menuitems_advertised"] = feature_advertised(system, "menuitems")
 
     # all reads, so ask at once: a sleeping TV costs one timeout, not eight
