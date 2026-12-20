@@ -595,8 +595,15 @@ async def _probe_promote(hass: HomeAssistant, data: dict[str, Any], context: Con
 
 
 async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
-        await coordinator.async_force_refresh()
+    coordinators = _bank_coordinators(hass, data.get("entry_id"))
+    refused: list[ServiceValidationError] = []
+    for coordinator in coordinators:
+        try:
+            await coordinator.async_force_refresh()
+        except ServiceValidationError as err:  # read too recently; the others still go
+            refused.append(err)
+    if len(refused) == len(coordinators):
+        raise refused[0]
 
 
 async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:

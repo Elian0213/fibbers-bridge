@@ -1,19 +1,11 @@
-"""Enable Banking coordinator: sync a bank's accounts and serve the finance view.
+"""Enable Banking coordinator: sync a bank's accounts and derive the finance sensors.
 
-One coordinator per bank config entry. It
+One coordinator per bank entry. It reads the bank at most every `update_hours`
+(PSD2 lets banks refuse more than 4 unattended reads a day), keeps transactions in
+a private `.storage` file so a restart doesn't spend that budget again, and
+re-derives the sensors without a bank read at midnight and when payday changes.
 
-* reads balances and transactions at most every `update_hours` (default 6 h, so
-  it stays inside PSD2's 4-unattended-reads-a-day budget per account),
-* keeps the transactions in a private `.storage` file so a restart or reload
-  doesn't spend that budget again, and the first fetch's history isn't lost,
-* re-derives the sensors without any network call at midnight and when the
-  payday helper changes (a new pay period starts on payday, not on a sync),
-* asks the user to re-authorise a week before the bank consent ends, and right
-  away when the bank refuses the session.
-
-Network errors keep serving the last good data (with `last_error` set), because a
-finance page that goes blank whenever a bank's API hiccups is worse than one that
-is a few hours old.
+Errors keep the last good data on screen, with `last_error` set.
 """
 
 from __future__ import annotations
@@ -21,19 +13,25 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import asyncio
+import hashlib
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryError,
+    ServiceValidationError,
+)
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_change,
 )
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import banklogic
@@ -49,6 +47,9 @@ from .const import (
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
+    ISSUE_CONSENT_EXPIRING,
+    ISSUE_KEY_REJECTED,
+    MIN_REFRESH_GAP_S,
     NO_SAVINGS_ACCOUNT,
     OPT_OWN_IBANS,
     OPT_PAYDAY_DAY,
@@ -60,38 +61,53 @@ from .const import (
     REAUTH_BEFORE_DAYS,
 )
 from .enablebanking import (
+    MAX_TRANSACTION_PAGES,
     EnableBankingAuthError,
     EnableBankingClient,
     EnableBankingError,
+    EnableBankingKeyRejected,
     EnableBankingRateLimited,
     load_private_key,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
+DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
+
 
 def account_key(account: dict[str, Any]) -> str:
-    """Stable id for an account: `uid` changes with every new session, the
-    identification hash doesn't, so entities survive a re-authorisation."""
+    """Stable account id: `uid` changes with every session, the identification hash
+    doesn't, so entities survive a re-authorisation. Never a readable IBAN."""
+    if hashed := account.get("identification_hash"):
+        return str(hashed)
     iban = (account.get("account_id") or {}).get("iban")
-    stable = account.get("identification_hash") or (
-        f"iban:{iban.replace(' ', '').upper()}" if isinstance(iban, str) and iban else None
-    )
-    return str(stable or account.get("uid"))
+    if isinstance(iban, str) and iban:
+        normalized = iban.replace(" ", "").upper()
+        return f"iban:{hashlib.sha256(normalized.encode()).hexdigest()[:16]}"
+    return str(account.get("uid"))
 
 
 def account_label(account: dict[str, Any]) -> str:
     """`Betaalrekening ···1234`: a name plus the last 4 of the IBAN, never the whole IBAN."""
     iban = ((account.get("account_id") or {}).get("iban") or "").replace(" ", "")
     tail = f" ···{iban[-4:]}" if len(iban) >= 4 else ""
-    name = account.get("product") or account.get("details") or account.get("name") or "Account"
+    # Not `details` or `name`: some banks put the holder's name there.
+    name = account.get("product") or "Account"
     return f"{name}{tail}"
 
 
+def issue_id(kind: str, entry: ConfigEntry) -> str:
+    return f"{kind}_{entry.entry_id}"
+
+
 async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """The entry was deleted: drop the stored transactions and close the
-    Enable Banking session, which revokes the bank consent where the bank allows."""
+    """Drop the stored transactions and close the session (revokes the consent
+    where the bank allows)."""
+    if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+        coordinator._closed = True
     await Store(hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}").async_remove()
+    for kind in (ISSUE_CONSENT_EXPIRING, ISSUE_KEY_REJECTED):
+        ir.async_delete_issue(hass, DOMAIN, issue_id(kind, entry))
     if not (session_id := entry.data.get(CONF_SESSION_ID)):
         return
     try:
@@ -152,6 +168,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._force_next = False
         self._sync_lock = asyncio.Lock()
         self._reauth_started = False
+        self._closed = False  # set when the entry is removed: don't write its store again
+        self._cancelled: set[str] = set()
         self.last_error: str | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
 
@@ -189,13 +207,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._client = EnableBankingClient(
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
+        ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
         self._unsubs.append(
             async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)
         )
         payday_entity = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
         if payday_entity:
             self._unsubs.append(
-                async_track_state_change_event(self.hass, [payday_entity], self._rederive)
+                async_track_state_change_event(self.hass, [payday_entity], self._payday_changed)
             )
 
     @callback
@@ -208,130 +227,223 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return self._client
 
     async def async_force_refresh(self) -> None:
-        """Fetch from the bank now, regardless of the interval (the service)."""
+        """Read the bank now (the bank_refresh service), at most once an hour."""
+        if (last := self._last_read()) is not None:
+            wait = timedelta(seconds=MIN_REFRESH_GAP_S) - (dt_util.utcnow() - last)
+            if wait > timedelta(0):
+                minutes = max(1, round(wait.total_seconds() / 60))
+                raise ServiceValidationError(
+                    f"{self.config_entry.title} was read less than an hour ago and banks "
+                    f"allow about 4 reads a day. Try again in {minutes} min."
+                )
         self._force_next = True
         await self.async_refresh()
 
     @callback
+    def _payday_changed(self, event: Event[EventStateChangedData]) -> None:
+        # Attribute-only updates (a busy sensor) don't move the period.
+        old, new = event.data["old_state"], event.data["new_state"]
+        if (old and old.state, old and old.attributes.get("day")) != (
+            new and new.state,
+            new and new.attributes.get("day"),
+        ):
+            self._rederive()
+
+    @callback
     def _rederive(self, *_: Any) -> None:
+        # Not async_set_updated_data: that would reset the sync timer.
         if self.data is not None:
             self.data = self._derive()
             self.async_update_listeners()
 
     # --- sync ----------------------------------------------------------------------
 
-    def _last_sync(self) -> datetime | None:
-        raw = self._cache.get("last_sync")
+    def _stamp(self, key: str) -> datetime | None:
+        raw = self._cache.get(key)
         return dt_util.parse_datetime(raw) if isinstance(raw, str) else None
 
+    def _last_sync(self) -> datetime | None:
+        return self._stamp("last_sync")
+
+    def _last_read(self) -> datetime | None:
+        """The last time the bank was asked, answered or not."""
+        return max(
+            (t for t in (self._stamp("last_sync"), self._stamp("last_attempt")) if t),
+            default=None,
+        )
+
+    def _wait(self) -> timedelta:
+        """Between reads: `update_hours`, or an hour while nothing was ever read."""
+        if self._last_sync() is None:
+            return timedelta(seconds=MIN_REFRESH_GAP_S)
+        return self._interval
+
     def _due(self) -> bool:
-        last = self._last_sync()
+        last = self._last_read()
         if self._force_next or last is None:
             return True
         # A little slack so the scheduled refresh isn't skipped by a few seconds.
-        return dt_util.utcnow() - last >= self._interval - timedelta(minutes=10)
+        return dt_util.utcnow() - last >= self._wait() - timedelta(minutes=10)
+
+    def _schedule_next(self) -> None:
+        """Next read a wait after the last one, also across restarts."""
+        last = self._last_read()
+        remaining = self._wait() if last is None else self._wait() - (dt_util.utcnow() - last)
+        self.update_interval = max(remaining, timedelta(minutes=10))
 
     async def _async_update_data(self) -> BankData:
         self._check_consent()
-        if not self._due():
-            return self._derive()
-        self._force_next = False
+        if self._due():
+            self._force_next = False
+            await self._async_read_bank()
+        self._schedule_next()
+        return self._derive()
+
+    async def _async_read_bank(self) -> None:
+        has_data = bool(self._cache.get("last_sync"))
         try:
             async with self._sync_lock:
-                await self._sync()
+                warning = await self._sync()
         except EnableBankingAuthError as err:
-            raise ConfigEntryAuthFailed(
-                f"The bank no longer accepts this connection: {err}"
-            ) from err
+            self.last_error = f"The bank no longer accepts this connection: {err}"
+            if not has_data:
+                raise ConfigEntryAuthFailed(self.last_error) from err
+            _LOGGER.warning("%s; showing the last data until you re-authorise", self.last_error)
+            self._start_reauth()
+        except EnableBankingKeyRejected as err:
+            self.last_error = f"Enable Banking refuses the application key: {err}"
+            self._create_issue(ISSUE_KEY_REJECTED)
+            if not has_data:
+                raise ConfigEntryError(self.last_error) from err
+            _LOGGER.error("%s", self.last_error)
         except EnableBankingRateLimited as err:
             self.last_error = f"Bank rate limit reached, showing the last data: {err}"
             _LOGGER.warning("%s", self.last_error)
         except EnableBankingError as err:
             self.last_error = str(err)
-            if not self._cache.get("last_sync"):
-                raise UpdateFailed(str(err)) from err
             _LOGGER.warning("Bank sync failed, showing the last data: %s", err)
         else:
-            self.last_error = None
-        return self._derive()
+            self.last_error = warning
 
-    async def _sync(self) -> None:
+    async def _sync(self) -> str | None:
+        """Read every account; returns a warning for a partial read."""
         assert self._client is not None
+        # Saved before the first request: a reload mid-read must not read again.
+        self._cache["last_attempt"] = dt_util.utcnow().isoformat()
+        await self._store.async_save(self._cache)
         today = dt_util.now().date()
-        last = self._last_sync()
-        date_from, longest = banklogic.fetch_window(
-            today, last.date() if last else None, BANK_HISTORY_DAYS
-        )
         stored = self._cache["accounts"]
         # Accounts that left the session (a re-auth with fewer accounts) are dropped,
         # so they can't keep counting.
         for gone in set(stored) - self._account_keys:
             stored.pop(gone)
+        syncable = [a for a in self.accounts if a.get("uid")]
         failures: list[EnableBankingError] = []
-        for account in self.accounts:
-            uid, key = account.get("uid"), account_key(account)
-            if not uid:
-                continue
-            try:
-                await self._sync_account(stored, uid, key, today, date_from, longest)
-            except EnableBankingAuthError:
-                raise
-            except EnableBankingError as err:
-                # One closed or failing account shouldn't keep the others stale.
-                failures.append(err)
-        if len(failures) < len(self.accounts):
-            self._count_extra_income()
-            self._cache["last_sync"] = dt_util.utcnow().isoformat()
-            await self._store.async_save(self._cache)
+        incomplete = 0
+        self._cancelled: set[str] = set()
+        try:
+            for account in syncable:
+                try:
+                    complete = await self._sync_account(
+                        stored, account["uid"], account_key(account), today
+                    )
+                except (EnableBankingAuthError, EnableBankingKeyRejected, EnableBankingRateLimited):
+                    raise  # every further call fails the same way, or spends the budget
+                except EnableBankingError as err:
+                    # One closed or failing account shouldn't keep the others stale.
+                    failures.append(err)
+                else:
+                    incomplete += not complete
+            if len(failures) < len(syncable):
+                self._count_extra_income()
+                self._cache["last_sync"] = dt_util.utcnow().isoformat()
+        finally:
+            if not self._closed:
+                await self._store.async_save(self._cache)
         if failures:
             raise failures[0]
+        if incomplete:
+            return (
+                f"Stopped after {MAX_TRANSACTION_PAGES} pages of transactions on "
+                f"{incomplete} account(s); older history may be missing"
+            )
+        return None
 
     async def _sync_account(
-        self,
-        stored: dict[str, Any],
-        uid: str,
-        key: str,
-        today: date,
-        date_from: date,
-        longest: bool,
-    ) -> None:
+        self, stored: dict[str, Any], uid: str, key: str, today: date
+    ) -> bool:
         assert self._client is not None
         entry = stored.setdefault(key, {"transactions": {}})
-        # First sync of an account added later (after a re-auth) needs history too.
-        if not entry.get("synced"):
-            date_from, longest = banklogic.fetch_window(today, None, BANK_HISTORY_DAYS)
+        # Per account: one that failed for a while catches up from its own last
+        # good read, and one added at a re-auth starts with full history.
+        last_ok = dt_util.parse_date(entry.get("last_ok") or "") if entry.get("synced") else None
+        date_from, longest = banklogic.fetch_window(today, last_ok, BANK_HISTORY_DAYS)
         balances = await self._client.get_balances(uid)
-        raws = await self._client.get_transactions(
+        raws, complete = await self._client.get_transactions(
             uid, date_from=date_from, date_to=today, longest=longest
         )
         if (picked := banklogic.pick_balance(balances)) is not None:
             entry["balance"], entry["currency"] = picked
-        entry["transactions"] = banklogic.prune(
-            banklogic.merge(entry.get("transactions") or {}, raws),
-            today - timedelta(days=BANK_HISTORY_DAYS),
-        )
+        before = entry.get("transactions") or {}
+        merged = banklogic.merge(before, raws)
+        self._cancelled |= {f"{key}:{k}" for k in banklogic.cancelled(before, raws)}
+        entry["transactions"] = banklogic.prune(merged, today - timedelta(days=BANK_HISTORY_DAYS))
         entry["synced"] = True
+        entry["last_ok"] = today.isoformat()
+        return complete
 
     def _count_extra_income(self) -> None:
-        """Add newly seen extra income to the running total (it only goes up)."""
+        """Add newly seen extra income to the running total; take back cancelled ones."""
         extra = self._cache["extra_income"]
-        seen: dict[str, str] = extra.setdefault("seen", {})
+        seen: dict[str, list[Any]] = extra.setdefault("seen", {})
+        total = float(extra.get("total", 0))
+        for key in self._cancelled & seen.keys():
+            total -= seen.pop(key)[1]
         for key, item in self._classified():
             if item.kind == "extra_income" and item.tx["d"] >= extra["since"] and key not in seen:
-                seen[key] = item.tx["d"]
-                extra["total"] = round(float(extra.get("total", 0)) + item.tx["a"], 2)
+                seen[key] = [item.tx["d"], item.tx["a"]]
+                total += item.tx["a"]
+        extra["total"] = round(total, 2)
         cutoff = (dt_util.now().date() - timedelta(days=BANK_HISTORY_DAYS)).isoformat()
-        extra["seen"] = {k: d for k, d in seen.items() if d >= cutoff}
+        extra["seen"] = {k: v for k, v in seen.items() if v[0] >= cutoff}
+
+    # --- consent -------------------------------------------------------------------
 
     def _check_consent(self) -> None:
-        """Start re-authorisation once, a week before the bank consent ends."""
+        """A week before the consent ends: a Repairs entry and a re-auth flow."""
         valid_until = self.valid_until
-        if valid_until is None or self._reauth_started:
+        if valid_until is None:
             return
-        if valid_until - dt_util.utcnow() <= timedelta(days=REAUTH_BEFORE_DAYS):
-            self._reauth_started = True
+        if valid_until - dt_util.utcnow() > timedelta(days=REAUTH_BEFORE_DAYS):
+            ir.async_delete_issue(
+                self.hass, DOMAIN, issue_id(ISSUE_CONSENT_EXPIRING, self.config_entry)
+            )
+            return
+        self._create_issue(
+            ISSUE_CONSENT_EXPIRING, date=dt_util.as_local(valid_until).date().isoformat()
+        )
+        if not self._reauth_started:
             _LOGGER.info("Bank access ends %s; asking to re-authorise", valid_until.date())
+        self._start_reauth()
+
+    def _start_reauth(self) -> None:
+        if not self._reauth_started:
+            self._reauth_started = True
             self.config_entry.async_start_reauth(self.hass)
+
+    def _create_issue(self, kind: str, **placeholders: str) -> None:
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id(kind, self.config_entry),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING
+            if kind == ISSUE_CONSENT_EXPIRING
+            else ir.IssueSeverity.ERROR,
+            translation_key=kind,
+            translation_placeholders={"bank": self.config_entry.title, **placeholders},
+            learn_more_url=DOCS_URL,
+        )
 
     @property
     def valid_until(self) -> datetime | None:

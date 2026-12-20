@@ -145,11 +145,12 @@ OPT_OWN_IBANS = "own_ibans"
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
 DEFAULT_PAYDAY_DAY = 25
-# PSD2 lets a bank refuse more than 4 unattended reads a day per account, so the
-# default and the minimum stay at that budget.
-DEFAULT_UPDATE_HOURS = 6
+# PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
+# which leaves room for a manual bank_refresh; 6 h is the floor.
+DEFAULT_UPDATE_HOURS = 8
 MIN_UPDATE_HOURS = 6
 MAX_UPDATE_HOURS = 24
+MIN_REFRESH_GAP_S = 3600  # bank_refresh within this of the last read is refused
 
 BANK_STORAGE_VERSION = 1
 BANK_HISTORY_DAYS = 400  # what the first fetch asks for, and what we keep
@@ -157,3 +158,5 @@ CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
 DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
 REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends
 MAX_KEY_FILE_BYTES = 32 * 1024
+ISSUE_CONSENT_EXPIRING = "consent_expiring"
+ISSUE_KEY_REJECTED = "key_rejected"

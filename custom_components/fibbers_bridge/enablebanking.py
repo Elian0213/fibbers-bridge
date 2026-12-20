@@ -1,9 +1,4 @@
-"""A small async client for the Enable Banking API (PSD2 account information).
-
-Enable Banking (https://enablebanking.com) is a licensed aggregator that talks to
-European banks through their official PSD2 APIs. Its free *restricted mode* lets
-anyone read their **own** accounts: register an application in the Control Panel,
-link your accounts there, and this client can read balances and transactions.
+"""Async client for the Enable Banking API (PSD2 account information).
 
 Authentication is a short-lived JWT the application signs itself (RS256) with the
 private key it got at registration; there is no client secret or refresh token.
@@ -15,8 +10,9 @@ Security notes:
   live for `JWT_LIFETIME` seconds, and nothing here logs it, the JWT, the session
   id or account identifiers;
 * every request goes to the fixed `API_BASE` over HTTPS with a timeout;
-* API errors are raised as typed exceptions so callers can tell "re-authorise"
-  (`EnableBankingAuthError`) from "try again later" (`EnableBankingError`).
+* API errors are typed: re-authorise (`EnableBankingAuthError`), fix the key or
+  application (`EnableBankingKeyRejected`), back off (`EnableBankingRateLimited`),
+  or try again later (`EnableBankingError`).
 """
 
 from __future__ import annotations
@@ -27,6 +23,7 @@ from datetime import date
 import logging
 import time
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 import jwt
@@ -40,8 +37,9 @@ JWT_LIFETIME = 3600  # seconds; the API accepts up to 24 h, shorter is safer
 REQUEST_TIMEOUT = 60  # banks can be slow; Enable Banking proxies them live
 MAX_TRANSACTION_PAGES = 50
 
-# ErrorCodes that mean the session (bank consent) is gone and the user must
-# authorise again, as opposed to a temporary problem.
+MAX_KEY_BITS = 4096  # RS256 signs on the event loop; bigger keys only cost time
+
+# The consent is gone: a new authorisation at the bank fixes it.
 SESSION_ERRORS = frozenset(
     {
         "EXPIRED_SESSION",
@@ -49,11 +47,12 @@ SESSION_ERRORS = frozenset(
         "REVOKED_SESSION",
         "SESSION_DOES_NOT_EXIST",
         "WRONG_SESSION_STATUS",
-        "ACCESS_DENIED",
-        "UNAUTHORIZED_ACCESS",
         "ASPSP_PSU_ACTION_REQUIRED",
     }
 )
+# The application or its key is refused: a new consent with the same key won't help.
+# Enable Banking's FAQ: decide on the error code, not the status.
+KEY_ERRORS = frozenset({"ACCESS_DENIED", "UNAUTHORIZED_ACCESS"})
 
 
 class EnableBankingError(Exception):
@@ -66,7 +65,11 @@ class EnableBankingError(Exception):
 
 
 class EnableBankingAuthError(EnableBankingError):
-    """The application key or the bank session is no longer accepted."""
+    """The bank session is no longer accepted; authorise again."""
+
+
+class EnableBankingKeyRejected(EnableBankingError):
+    """The application id or its key is refused."""
 
 
 class EnableBankingRateLimited(EnableBankingError):
@@ -78,11 +81,7 @@ class InvalidPrivateKey(ValueError):
 
 
 def load_private_key(pem: str | bytes) -> Any:
-    """Parse and check a PEM RSA private key. Raises InvalidPrivateKey.
-
-    Blocking-free (pure CPU), but call it once and keep the result: parsing a
-    4096-bit key takes a few milliseconds.
-    """
+    """Parse and check a PEM RSA private key. Raises InvalidPrivateKey."""
     from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
     from cryptography.hazmat.primitives.serialization import (  # noqa: PLC0415
         load_pem_private_key,
@@ -98,7 +97,20 @@ def load_private_key(pem: str | bytes) -> Any:
         raise InvalidPrivateKey("Enable Banking needs an RSA key")
     if key.key_size < 2048:
         raise InvalidPrivateKey("RSA key is shorter than 2048 bits")
+    if key.key_size > MAX_KEY_BITS:
+        raise InvalidPrivateKey(f"RSA key is longer than {MAX_KEY_BITS} bits")
     return key
+
+
+def private_key_pem(key: Any) -> str:
+    """The key alone as unencrypted PKCS8 PEM: whatever else the upload held is dropped."""
+    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
 
 
 @dataclass(slots=True)
@@ -191,8 +203,10 @@ class EnableBankingClient:
         text = f"{message} ({code})" if code else message
         if status == 429 or code == "ASPSP_RATE_LIMIT_EXCEEDED":
             raise EnableBankingRateLimited(text, code=code, status=status)
-        if code in SESSION_ERRORS or status in (401, 403):
+        if code in SESSION_ERRORS:
             raise EnableBankingAuthError(text, code=code, status=status)
+        if code in KEY_ERRORS or (code is None and status in (401, 403)):
+            raise EnableBankingKeyRejected(text, code=code, status=status)
         raise EnableBankingError(text, code=code, status=status)
 
     # --- endpoints -----------------------------------------------------------
@@ -250,17 +264,17 @@ class EnableBankingClient:
         )
 
     async def get_session(self, session_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/sessions/{session_id}")
+        return await self._request("GET", f"/sessions/{quote(session_id, safe='')}")
 
     async def delete_session(self, session_id: str) -> None:
         """Close the session; the bank consent is revoked where the bank allows."""
-        await self._request("DELETE", f"/sessions/{session_id}")
+        await self._request("DELETE", f"/sessions/{quote(session_id, safe='')}")
 
     async def get_account_details(self, account_uid: str) -> dict[str, Any]:
-        return await self._request("GET", f"/accounts/{account_uid}/details")
+        return await self._request("GET", f"/accounts/{quote(account_uid, safe='')}/details")
 
     async def get_balances(self, account_uid: str) -> list[dict[str, Any]]:
-        body = await self._request("GET", f"/accounts/{account_uid}/balances")
+        body = await self._request("GET", f"/accounts/{quote(account_uid, safe='')}/balances")
         return [b for b in body.get("balances") or [] if isinstance(b, dict)]
 
     async def get_transactions(
@@ -270,8 +284,8 @@ class EnableBankingClient:
         date_from: date | None = None,
         date_to: date | None = None,
         longest: bool = False,
-    ) -> list[dict[str, Any]]:
-        """All transactions in the window, following continuation keys."""
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """(transactions in the window, complete), following continuation keys."""
         params: dict[str, Any] = {}
         if date_from:
             params["date_from"] = date_from.isoformat()
@@ -279,14 +293,14 @@ class EnableBankingClient:
             params["date_to"] = date_to.isoformat()
         if longest:
             params["strategy"] = "longest"
+        path = f"/accounts/{quote(account_uid, safe='')}/transactions"
         out: list[dict[str, Any]] = []
         for _ in range(MAX_TRANSACTION_PAGES):
-            body = await self._request("GET", f"/accounts/{account_uid}/transactions", params=params)
+            body = await self._request("GET", path, params=params)
             out.extend(t for t in body.get("transactions") or [] if isinstance(t, dict))
             key = body.get("continuation_key")
             if not key:
-                break
+                return out, True
             params = {**params, "continuation_key": key}
-        else:
-            _LOGGER.warning("Stopped after %s pages of transactions", MAX_TRANSACTION_PAGES)
-        return out
+        _LOGGER.warning("Stopped after %s pages of transactions", MAX_TRANSACTION_PAGES)
+        return out, False
