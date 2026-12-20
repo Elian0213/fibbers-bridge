@@ -171,3 +171,52 @@ def test_control_value_reads_the_right_field_per_kind():
     assert control_value("slider", {"value": 40}) == 40
     assert control_value("enum", {"selected_item": 2}) == 2
     assert control_value("colors", {"selected_item": 7}) == 7
+
+
+# --- I/O against a fake TV -----------------------------------------------------
+
+import pytest  # noqa: E402
+
+from custom_components.fibbers_bridge import jointspace, tvsettings  # noqa: E402
+
+
+class _Source:
+    host = "192.0.2.40"
+    name = "tv"
+
+    def __init__(self, structure):
+        self._s = structure
+
+    async def settings_structure(self, *, refresh=False):
+        return self._s
+
+
+def _fake_tv(monkeypatch, values):
+    requests = []
+
+    async def request_json(source, method, path, body=None):
+        requests.append((method, path, body))
+        if path == "menuitems/settings/current":
+            ids = [n["nodeid"] for n in body["nodes"]]
+            return {"values": [{"value": {"Nodeid": i, "Available": True, "data": values[i]}} for i in ids if i in values]}
+        raise jointspace.JointSpaceError(404, path)
+
+    monkeypatch.setattr(jointspace, "request_json", request_json)
+    return requests
+
+
+async def test_list_settings_reads_a_nodes_list_root(monkeypatch):
+    root = {"nodes": [STRUCTURE["node"]]}
+    _fake_tv(monkeypatch, {710: {"value": 40}})
+    result = await tvsettings.list_settings(_Source(root))
+    brightness = _by_id(result["controls"])[710]
+    assert brightness["value"] == 40
+    assert not brightness.get("read_failed")
+
+
+async def test_read_current_is_chunked(monkeypatch):
+    requests = _fake_tv(monkeypatch, {i: {"value": i} for i in range(25)})
+    current = await tvsettings.read_current(_Source(None), list(range(25)))
+    assert len(current) == 25
+    sizes = [len(b["nodes"]) for m, p, b in requests if p == "menuitems/settings/current"]
+    assert sizes == [10, 10, 5]
