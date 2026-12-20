@@ -146,7 +146,7 @@ _PROBE_NOTE_FIELDS = {vol.Required("notebook"): cv.string, vol.Required("text"):
 _PROBE_EXPORT_FIELDS = {vol.Required("notebook"): cv.string}
 _PROBE_PROMOTE_FIELDS = {
     vol.Required("notebook"): cv.string,
-    vol.Required("name"): cv.string,
+    vol.Required("name"): vol.All(cv.string, vol.Match(probe.MACRO_NAME)),
     vol.Optional("entry_ids", default=list): [cv.string],
     vol.Optional("args"): dict,
 }

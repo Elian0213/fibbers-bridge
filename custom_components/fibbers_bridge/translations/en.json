@@ -423,7 +423,7 @@
         },
         "name": {
           "name": "Macro name",
-          "description": "Name for the new macro."
+          "description": "Lowercase letters, digits, _ and -; becomes the file name."
         },
         "entry_ids": {
           "name": "Entry ids",

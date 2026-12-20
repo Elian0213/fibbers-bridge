@@ -8,6 +8,7 @@ subscribed cards.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +30,8 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 Subscriber = Callable[[dict[str, Any]], None]
+
+MACRO_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 
 
 # --- subscribers (per notebook) ------------------------------------------------
@@ -160,6 +163,10 @@ class ProbeJournal:
     async def promote(
         self, notebook_id: str, entry_ids: list[str], name: str, args: dict[str, Any] | None
     ) -> dict[str, Any]:
+        if not MACRO_NAME.match(name):
+            raise ServiceValidationError(
+                f"Macro name {name!r} must be 1-64 of a-z, 0-9, _ and -"
+            )
         entries = self._get(notebook_id)["entries"]
         chosen = [e for e in entries if e["id"] in set(entry_ids)] if entry_ids else entries
         steps = journal.macro_steps_from_entries(chosen)
@@ -175,7 +182,10 @@ class ProbeJournal:
                 }
             },
         }
-        path = Path(self.hass.config.path(f"{DOMAIN}/macros/{name}.yaml"))
+        macros_dir = Path(self.hass.config.path(DOMAIN, "macros"))
+        path = macros_dir / f"{name}.yaml"
+        if path.resolve().parent != macros_dir.resolve():
+            raise ServiceValidationError(f"Macro name {name!r} leaves the macros folder")
         text = await self.hass.async_add_executor_job(_write_yaml, path, doc)
         return {"path": str(path), "yaml": text}
 

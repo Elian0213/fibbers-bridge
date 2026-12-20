@@ -577,6 +577,7 @@ probe_promote:
         text:
     name:
       name: Macro name
+      description: Lowercase letters, digits, _ and -; becomes the file name.
       required: true
       selector:
         text:
