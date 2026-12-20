@@ -115,7 +115,7 @@ class FakeClient:
                 {"balance_type": "ITAV", "balance_amount": {"amount": "2234.56", "currency": "EUR"}},
                 {"balance_type": "ITBD", "balance_amount": {"amount": "1234.56", "currency": "EUR"}},
             ],
-            "uid-savings": [{"balance_type": "CLBD", "balance_amount": {"amount": "15196.00", "currency": "EUR"}}],
+            "uid-savings": [{"balance_type": "CLBD", "balance_amount": {"amount": "8450.00", "currency": "EUR"}}],
         }
         cls.transactions = {
             "uid-checking": [
@@ -248,6 +248,13 @@ def _state(hass: HomeAssistant) -> dict:
 
 def _value(hass: HomeAssistant, entity_id: str) -> float:
     return float(hass.states.get(entity_id).state)
+
+
+def _without_salary() -> None:
+    """Drop the salary from the checking account, so the day-number period applies."""
+    FakeClient.transactions["uid-checking"] = [
+        t for t in FakeClient.transactions["uid-checking"] if "Werkgever" not in t["entry_reference"]
+    ]
 
 
 # --- config flow ------------------------------------------------------------------
@@ -468,7 +475,7 @@ async def test_sensors_follow_the_fibbers_contract(
         assert hass.states.get(f"sensor.bank_{category}_periode") is not None
 
     savings = hass.states.get("sensor.spaarrekening")
-    assert float(savings.state) == 15196.0
+    assert float(savings.state) == 8450.0
     assert savings.attributes["last_withdrawal"] == "2026-12-12"
     assert savings.attributes["months"][-1] == {"month": "2026-12", "in": 600.0, "out": 100.0}
     # Income before setup is history, not new extra income.
@@ -851,6 +858,7 @@ async def test_reauth_with_a_rejected_key(hass: HomeAssistant, entry: MockConfig
 async def test_new_pay_period_at_midnight_without_a_read(
     hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
+    _without_salary()
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     freezer.move_to("2026-12-24T23:59:00+01:00")
     await _setup(hass, entry)
@@ -914,14 +922,16 @@ async def test_transactions_service_and_payday_helper(
     hass.states.async_set("input_number.payday", "1")
     hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "input_number.payday"})
     await _setup(hass, entry)
+    # A salary was seen: the period runs from it, whatever day the helper says.
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
-    assert groceries.attributes["period_start"] == "2026-12-01"
+    assert groceries.attributes["period_start"] == "2026-11-25"
 
     result = await hass.services.async_call(
         DOMAIN, "bank_transactions", {"start_date": "2026-11-01"}, blocking=True, return_response=True
     )
     kinds = {(t["shop"], t["kind"]) for t in result["transactions"]}
-    assert ("Werkgever BV", "salary") in kinds and ("Me", "own") in kinds
+    # The 600 goes to the linked savings account of the goal: `savings`, not `own`.
+    assert ("Werkgever BV", "salary") in kinds and ("Me", "savings") in kinds
     assert all(t["date"] >= "2026-11-01" for t in result["transactions"])
     dates = [t["date"] for t in result["transactions"]]
     assert dates == sorted(dates, reverse=True)
@@ -939,6 +949,20 @@ async def test_transactions_service_and_payday_helper(
             blocking=True,
             return_response=True,
         )
+
+
+
+async def test_payday_helper_until_a_salary_is_seen(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    _without_salary()
+    hass.states.async_set("input_number.payday", "1")
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "input_number.payday"})
+    await _setup(hass, entry)
+    groceries = hass.states.get("sensor.bank_boodschappen_periode")
+    assert groceries.attributes["period_start"] == "2026-12-01"
+    assert hass.states.get("sensor.bank_next_payday").attributes["from_salary"] is False
 
     # Payday helper moves → new period, no bank call.
     calls = len(FakeClient.calls)
@@ -983,6 +1007,11 @@ async def test_options_flow_validates_rules_and_reloads(
 ) -> None:
     await _setup(hass, entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == FlowResultType.MENU
+    assert result["menu_options"] == ["general", "goal"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general"}
+    )
     assert result["type"] == FlowResultType.FORM
     base = {
         "savings_account": "hash-savings",
@@ -1100,3 +1129,680 @@ def test_account_key_is_stable_without_a_hash() -> None:
     b = {"uid": "u2", "account_id": {"iban": "NL01INGB0001234567"}}
     assert account_key(a) == account_key(b)
     assert account_key(a).startswith("iban:") and "NL01" not in account_key(a)
+
+
+# --- salary period, savings goal, wallets -------------------------------------------
+
+GOAL_SAVINGS_NUMBER = "A1234567"
+
+
+def _goal_month() -> None:
+    """Made-up data: salary on 18 Dec, groceries, rent, and a transfer to an unlinked
+    Oranje Spaarrekening."""
+    FakeClient.transactions = {
+        "uid-checking": [
+            tx(3000, "2026-11-25", out=False, name="Werkgever BV", text="Salaris nov"),
+            tx(3000, "2026-12-18", out=False, name="Werkgever BV", text="Salaris dec"),
+            tx(50, "2026-12-18", name="Albert Heijn 1234"),
+            tx(30, "2026-12-19", name="Lidl 0042"),
+            tx(100, "2026-12-20", name="Jumbo 77", text="Pasvolgnr: 001 20-12-2026 14:32"),
+            tx(600, "2026-12-19", name="Verhuurder", text="Huur januari"),
+            tx(
+                500,
+                "2026-12-18",
+                name="J. Voorbeeld",
+                text=f"Naar Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}",
+            ),
+            tx(200, "2026-12-19", out=False, name="J. Voorbeeld",
+               text=f"Van Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}"),
+        ],
+        "uid-savings": [],
+    }
+
+
+@pytest.fixture
+def goal_entry(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry:
+    from custom_components.fibbers_bridge.merchants import savings_key
+
+    _goal_month()
+    hass.states.async_set("input_number.spaargeld", "10000")
+    hass.states.async_set("input_select.financieel_plan", "Zoals nu")
+    hass.states.async_set("input_number.budget_wonen_zoals_nu", "600")
+    hass.states.async_set("input_number.budget_vaste_lasten_zoals_nu", "400")
+    hass.states.async_set("input_number.budget_boodschappen_zoals_nu", "300")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "savings_account": savings_key(GOAL_SAVINGS_NUMBER),
+            "savings_balance_entity": "input_number.spaargeld",
+            "goal_amount": 20_000,
+            "goal_date": "2027-05-25",
+            "household_income": 4_000,
+        },
+    )
+    return entry
+
+
+async def test_salary_period_goal_and_wallets(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    await _setup(hass, goal_entry)
+
+    payday = hass.states.get("sensor.bank_next_payday")
+    assert payday.state == "2027-01-25"
+    assert payday.attributes["period_start"] == "2026-12-18"
+    assert payday.attributes["days_left"] == 36
+    assert payday.attributes["employer"] == "Werkgever"
+    assert payday.attributes["late"] is False
+    assert hass.states.get("sensor.bank_boodschappen_periode").attributes["period_start"] == "2026-12-18"
+
+    # Savings at the start: 10,000 − (500 in − 200 out) = 9,700. Room: 9,700 + 6 × 4,000
+    # − 5 × 1,000 fixed − 20,000 = 8,700. Variable before today 80, today 100.
+    today = hass.states.get("sensor.bank_wallet_today")
+    assert today.attributes["mode"] == "goal"
+    assert today.attributes["daily_budget"] == pytest.approx((8_700 - 80) / 156, abs=0.01)
+    assert float(today.state) == pytest.approx((8_700 - 80) / 156 - 100, abs=0.01)
+    assert today.attributes["spent_today"] == 100
+
+    week = hass.states.get("sensor.bank_wallet_week")
+    assert week.attributes["week_start"] == "2026-12-18"
+    assert week.attributes["spent_week"] == 180
+    assert "per_day" not in week.attributes
+
+    goal = hass.states.get("sensor.bank_savings_goal")
+    assert float(goal.state) == 10_000
+    assert "balance" not in goal.attributes
+    assert goal.attributes["needed_per_payday"] == 2_000
+    assert goal.attributes["base_at_goal"] == pytest.approx(8_700 + 20_000 - 80)
+
+    # Transfers to and from the savings account are neither spending nor income.
+    assert _value(hass, "sensor.bank_overig_periode") == 0.0
+    # Breakdowns and history are queries now, not sensors.
+    for gone in REMOVED_SENSORS:
+        assert hass.states.get(f"sensor.bank_{gone}") is None
+
+
+REMOVED_SENSORS = (
+    "spend_since_salary",
+    "spend_last_7_days",
+    "groceries_per_store",
+    "periods",
+    "savings_goal_account",
+)
+
+
+async def test_removed_sensors_leave_the_registry(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Entities of 0.9-era sensors that no longer exist are removed on setup."""
+    freezer.move_to(NOW)
+    registry = er.async_get(hass)
+    for suffix in REMOVED_SENSORS:
+        registry.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            f"{goal_entry.entry_id}_{suffix}",
+            config_entry=goal_entry,
+            suggested_object_id=f"bank_{suffix}",
+        )
+    await _setup(hass, goal_entry)
+    for suffix in REMOVED_SENSORS:
+        assert registry.async_get(f"sensor.bank_{suffix}") is None
+    assert registry.async_get("sensor.bank_wallet_today") is not None
+
+
+async def test_plan_mode_without_a_goal(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    hass.config_entries.async_update_entry(
+        goal_entry, options={**goal_entry.options, "goal_amount": 0}
+    )
+    await _setup(hass, goal_entry)
+    assert hass.states.get("sensor.bank_savings_goal") is None
+    today = hass.states.get("sensor.bank_wallet_today")
+    # The plan's variable budget (300) until the next payday (36 days left).
+    assert today.attributes["mode"] == "plan"
+    assert today.attributes["daily_budget"] == pytest.approx((300 - 80) / 36, abs=0.01)
+
+
+async def test_transactions_with_time_account_and_limit(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    result = await hass.services.async_call(
+        DOMAIN,
+        "bank_transactions",
+        {"account": "4567", "limit": 2},
+        blocking=True,
+        return_response=True,
+    )
+    first = result["transactions"][0]
+    assert len(result["transactions"]) == 2
+    assert (first["shop"], first["time"], first["account"]) == ("Jumbo 77", "14:32", "···4567")
+    assert first["account_name"] == "Betaalrekening"
+    assert first["name"] == "Jumbo"
+    none = await hass.services.async_call(
+        DOMAIN, "bank_transactions", {"account": "9999"}, blocking=True, return_response=True
+    )
+    assert none["transactions"] == []
+
+
+async def _ws_call(client, message: dict) -> dict:
+    await client.send_json_auto_id(message)
+    return await client.receive_json()
+
+
+async def _admin_client(hass: HomeAssistant, hass_ws_client, user):
+    """A websocket client whose token is issued at the frozen time."""
+    refresh = await hass.auth.async_create_refresh_token(user, "https://example.com/app")
+    return await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+
+
+async def test_transactions_websocket(
+    hass: HomeAssistant,
+    goal_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client,
+    hass_admin_user,
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    client = await _admin_client(hass, hass_ws_client, hass_admin_user)
+    # With a limit and no start date: the newest, whatever the period.
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_transactions", "limit": 3})
+    assert reply["success"]
+    assert [t["date"] for t in reply["result"]["transactions"]] == [
+        "2026-12-20",
+        "2026-12-19",
+        "2026-12-19",
+    ]
+    older = await _ws_call(
+        client, {"type": "fibbers_bridge/bank_transactions", "limit": 50, "account": "4567"}
+    )
+    assert older["result"]["transactions"][-1]["date"] == "2026-11-25"
+    # Without a limit: this pay period.
+    period = await _ws_call(client, {"type": "fibbers_bridge/bank_transactions"})
+    assert min(t["date"] for t in period["result"]["transactions"]) == "2026-12-18"
+    gone = await _ws_call(client, {"type": "fibbers_bridge/bank_transactions/recent"})
+    assert not gone["success"] and gone["error"]["code"] == "unknown_command"
+
+
+async def test_query_websocket_and_service(
+    hass: HomeAssistant,
+    goal_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client,
+    hass_admin_user,
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    client = await _admin_client(hass, hass_ws_client, hass_admin_user)
+
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_query"})
+    assert reply["success"]
+    assert reply["result"] == {
+        "range": {"start": "2026-12-18", "end": "2026-12-20"},
+        "total": 780,
+        "count": 4,
+        "rows": [{"key": {}, "total": 780, "count": 4}],
+    }
+
+    stores = await _ws_call(
+        client,
+        {
+            "type": "fibbers_bridge/bank_query",
+            "categories": ["boodschappen"],
+            "group_by": ["store"],
+        },
+    )
+    assert [(r["key"]["store"], r["total"]) for r in stores["result"]["rows"]] == [
+        ("Jumbo", 100),
+        ("Albert Heijn", 50),
+        ("Lidl", 30),
+    ]
+
+    per_period = await hass.services.async_call(
+        DOMAIN,
+        "bank_query",
+        {
+            "range": {"start": "2026-11-01"},
+            "kinds": ["salary", "savings"],
+            "group_by": ["period", "kind"],
+            "order": "key",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert [(tuple(r["key"].values()), r["total"]) for r in per_period["rows"]] == [
+        (("2026-11-25", "salary"), 3_000),
+        (("2026-12-18", "salary"), 3_000),
+        (("2026-12-18", "savings"), -300),
+    ]
+
+    by_account = await _ws_call(
+        client,
+        {"type": "fibbers_bridge/bank_query", "group_by": ["account"], "accounts": ["4567"]},
+    )
+    assert by_account["result"]["rows"][0]["key"] == {"account": "Betaalrekening ···4567"}
+    assert "NL01INGB" not in str(by_account)
+
+    for bad in (
+        {"range": {"period": -1}, "group_by": ["day"], "limit": 1},  # fine: one period back
+        {"range": {"period": -5}},  # only two periods are known
+        {"range": {"period": 1}},
+        {"group_by": ["day", "shop", "kind"]},
+        {"group_by": ["colour"]},
+        {"kinds": ["gift"]},
+        {"range": {"start": "2026-12-10", "end": "2026-12-01"}},
+    ):
+        reply = await _ws_call(client, {"type": "fibbers_bridge/bank_query", **bad})
+        if bad.get("limit"):
+            assert reply["success"] and reply["result"]["range"]["start"] == "2026-11-25"
+        else:
+            assert not reply["success"], bad
+            assert reply["error"]["code"] in ("invalid_format", "fibbers_bridge_error"), bad
+
+
+async def test_budget_websocket_overrides_and_what_if(
+    hass: HomeAssistant,
+    goal_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client,
+    hass_admin_user,
+) -> None:
+    freezer.move_to(NOW)
+    hass.states.async_set("input_number.budget_boodschappen_krap", "150")
+    await _setup(hass, goal_entry)
+    client = await _admin_client(hass, hass_ws_client, hass_admin_user)
+
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_budget", "per_day": [30, 60]})
+    assert reply["success"]
+    budget = reply["result"]
+    assert set(budget) == {"period", "mode", "wallet_today", "wallet_week", "goal", "what_if"}
+    assert budget["period"] == {
+        "start": "2026-12-18",
+        "next_payday": "2027-01-25",
+        "days": 38,
+        "day": 3,
+        "days_left": 36,
+        "late": False,
+        "override": False,
+        "from_salary": True,
+    }
+    assert budget["mode"] == "goal"
+    # The same numbers as the sensors.
+    assert budget["wallet_today"]["wallet"] == float(hass.states.get("sensor.bank_wallet_today").state)
+    assert "per_day" not in budget["wallet_week"]
+    assert budget["goal"]["balance"] == 10_000 and budget["goal"]["days_left"] == 156
+    base = 8_700 + 20_000 - 80
+    assert budget["what_if"] == [
+        {"per_day": 30, "projected": base - 30 * 156, "difference": base - 30 * 156 - 20_000},
+        {"per_day": 60, "projected": base - 60 * 156, "difference": base - 60 * 156 - 20_000},
+    ]
+    assert (await _ws_call(client, {"type": "fibbers_bridge/bank_budget"}))["result"]["what_if"] == []
+
+    # Another goal: 2,000 more leaves 2,000 less room, the same base.
+    bigger = (await _ws_call(
+        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 22_000}
+    ))["result"]
+    assert bigger["goal"]["variable_room"] == 8_700 - 2_000
+    assert bigger["goal"]["base_at_goal"] == base
+    sooner = (await _ws_call(
+        client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2027-02-25"}
+    ))["result"]
+    assert (sooner["goal"]["goal_date"], sooner["goal"]["days_left"]) == ("2027-02-25", 67)
+    assert sooner["goal"]["paydays_left"] == 2
+
+    # No goal: the plan's budgets, also another plan's.
+    plan = (await _ws_call(
+        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 0, "per_day": [30]}
+    ))["result"]
+    assert (plan["mode"], plan["goal"], plan["what_if"]) == ("plan", None, [])
+    assert plan["wallet_today"]["daily_budget"] == pytest.approx((300 - 80) / 36, abs=0.01)
+    tight = (await _ws_call(
+        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 0, "plan": "Krap"}
+    ))["result"]
+    assert tight["wallet_today"]["daily_budget"] == pytest.approx((150 - 80) / 36, abs=0.01)
+    nothing = (await _ws_call(
+        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 0, "plan": "Onbekend"}
+    ))["result"]
+    assert (nothing["mode"], nothing["wallet_today"]) == (None, None)
+    # The configured goal is untouched.
+    assert goal_entry.options["goal_amount"] == 20_000
+
+    past = await _ws_call(client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2026-12-20"})
+    assert not past["success"] and "after today" in past["error"]["message"]
+
+    service = await hass.services.async_call(
+        DOMAIN, "bank_budget", {"per_day": [45]}, blocking=True, return_response=True
+    )
+    assert service["what_if"][0]["per_day"] == 45
+
+
+async def test_periods_websocket_and_service(
+    hass: HomeAssistant,
+    goal_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client,
+    hass_admin_user,
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    client = await _admin_client(hass, hass_ws_client, hass_admin_user)
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_periods"})
+    assert reply["success"]
+    periods = reply["result"]["periods"]
+    assert [(p["start"], p["end"], p["days"]) for p in periods] == [
+        ("2026-11-25", "2026-12-17", 23),
+        ("2026-12-18", "2026-12-20", 3),
+    ]
+    assert periods[-1] == {
+        "start": "2026-12-18",
+        "end": "2026-12-20",
+        "days": 3,
+        "income": 3_000,
+        "fixed": 600,
+        "variable": 180,
+        "per_day": 60,
+        "savings_net": 300,
+        "categories": {"boodschappen": 180, "wonen": 600},
+    }
+    last = await hass.services.async_call(
+        DOMAIN, "bank_periods", {"count": 1}, blocking=True, return_response=True
+    )
+    assert [p["start"] for p in last["periods"]] == ["2026-12-18"]
+    too_many = await _ws_call(client, {"type": "fibbers_bridge/bank_periods", "count": 14})
+    assert not too_many["success"]
+
+
+async def test_periods_without_a_salary_follow_the_payday_number(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    _without_salary()
+    await _setup(hass, entry)
+    result = await hass.services.async_call(
+        DOMAIN, "bank_periods", {"count": 2}, blocking=True, return_response=True
+    )
+    assert [(p["start"], p["end"]) for p in result["periods"]] == [
+        ("2026-10-25", "2026-11-24"),
+        ("2026-11-25", "2026-12-20"),
+    ]
+    previous = await hass.services.async_call(
+        DOMAIN, "bank_query", {"range": {"period": -1}}, blocking=True, return_response=True
+    )
+    assert previous["range"] == {"start": "2026-10-25", "end": "2026-11-24"}
+    assert previous["total"] == 30  # the 20 Nov Jumbo
+
+
+async def test_accounts_and_choosing_the_savings_account(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    from custom_components.fibbers_bridge.merchants import savings_key
+
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    result = await hass.services.async_call(
+        DOMAIN, "bank_accounts", {}, blocking=True, return_response=True
+    )
+    accounts = result["banks"][0]["accounts"]
+    assert [(a["name"], a["number"], a["linked"], a["savings_goal"]) for a in accounts] == [
+        ("Betaalrekening", "···4567", True, False),
+        ("Spaarrekening", "···4321", True, False),
+        ("Oranje Spaarrekening", "A ···· 4567", False, True),
+    ]
+    assert result["banks"][0]["last_sync"]
+    assert "NL01INGB0001234567" not in str(result)
+    assert savings_key(GOAL_SAVINGS_NUMBER) == accounts[2]["key"]
+
+    await hass.services.async_call(
+        DOMAIN, "bank_set_savings_account", {"account": "hash-savings"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert goal_entry.options["savings_account"] == "hash-savings"
+    assert goal_entry.runtime_data.savings_key == "hash-savings"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "bank_set_savings_account", {"account": "nope"}, blocking=True
+        )
+
+
+async def test_accounts_websocket(
+    hass: HomeAssistant,
+    goal_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client,
+    hass_admin_user,
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    client = await _admin_client(hass, hass_ws_client, hass_admin_user)
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_accounts"})
+    assert reply["success"]
+    bank = reply["result"]["banks"][0]
+    assert bank["entry_id"] == goal_entry.entry_id
+    assert [a["savings_goal"] for a in bank["accounts"]] == [False, False, True]
+
+
+async def test_add_rule_service(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, entry)
+    await hass.services.async_call(
+        DOMAIN,
+        "bank_add_rule",
+        {"category": "boodschappen", "keyword": "Thuisbezorgd.nl"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert "thuisbezorgd.nl" in entry.options["rules"].splitlines()[2]
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "bank_add_rule", {"category": "nope", "keyword": "x"}, blocking=True
+        )
+
+
+ADMIN_SERVICES = {
+    "bank_accounts": ({}, True),
+    "bank_set_savings_account": ({"account": "none"}, False),
+    "bank_add_rule": ({"category": "overig", "keyword": "x"}, False),
+    "bank_query": ({}, True),
+    "bank_budget": ({}, True),
+    "bank_periods": ({}, True),
+}
+
+
+@pytest.mark.parametrize("service", list(ADMIN_SERVICES))
+async def test_new_bank_services_need_admin(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_read_only_user, service: str
+) -> None:
+    await _setup(hass, entry)
+    data, response = ADMIN_SERVICES[service]
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            data,
+            blocking=True,
+            return_response=response,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+
+
+@pytest.mark.parametrize(
+    "command", ["bank_transactions", "bank_query", "bank_budget", "bank_periods", "bank_accounts"]
+)
+async def test_bank_websocket_commands_need_admin(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token,
+    command: str,
+) -> None:
+    await _setup(hass, entry)
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    reply = await _ws_call(reader, {"type": f"fibbers_bridge/{command}"})
+    assert not reply["success"] and reply["error"]["code"] == "unauthorized"
+
+
+async def test_bank_websocket_without_a_bank(hass: HomeAssistant, hass_ws_client) -> None:
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_ws_client(hass)
+    reply = await _ws_call(client, {"type": "fibbers_bridge/bank_budget"})
+    assert not reply["success"] and reply["error"]["code"] == "fibbers_bridge_error"
+    assert "No bank" in reply["error"]["message"]
+
+
+async def test_goal_options_step(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    await _setup(hass, entry)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "goal"}
+    )
+    assert result["step_id"] == "goal"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"goal_amount": 12_000, "goal_date": "2027-06-25", "fixed_categories": ["wonen"]},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options["goal_amount"] == 12_000
+    assert entry.options["fixed_categories"] == ["wonen"]
+    # The other page's options are kept.
+    assert entry.options["savings_account"] == "hash-savings"
+    assert hass.states.get("sensor.bank_savings_goal") is not None
+
+
+async def _general_page(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general"}
+    )
+
+
+GENERAL = {
+    "savings_account": "hash-savings",
+    "payday_day": 25,
+    "update_hours": 8,
+    "salary_keywords": "salaris",
+    "rules": "boodschappen: albert heijn, jumbo, lidl\nwonen: huur",
+}
+
+
+async def test_general_options_validate_brands_and_pattern(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    await _setup(hass, entry)
+    result = await _general_page(hass, entry)
+    schema = result["data_schema"].schema
+    defaults = {str(key): key.default() for key in schema if callable(key.default)}
+    assert defaults["payday_shift"] == "previous"
+    assert defaults["holiday_country"] == "NL"
+    assert defaults["december_day"] == 0 and defaults["december_weekday"] == "none"
+    assert defaults["store_brands"].startswith("albert heijn: Albert Heijn\n")
+    assert "oranje spaarrekening" in defaults["savings_pattern"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**GENERAL, "store_brands": "jumbo Jumbo", "savings_pattern": "spaar(\\d+"},
+    )
+    assert result["errors"] == {
+        "store_brands": "invalid_store_brands",
+        "savings_pattern": "invalid_savings_pattern",
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**GENERAL, "store_brands": "jumbo: Jumbo", "savings_pattern": "spaarrekening \\d+"},
+    )
+    assert result["errors"] == {"savings_pattern": "invalid_savings_pattern"}  # no group
+    assert entry.options.get("store_brands") is None
+
+
+async def test_general_options_set_the_payday_rule_brands_and_pattern(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    result = await _general_page(hass, goal_entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            **GENERAL,
+            "savings_account": goal_entry.options["savings_account"],
+            "payday_day": 23,  # Saturday 23 January 2027
+            "payday_shift": "none",
+            "holiday_country": "BE",
+            "december_day": 19,
+            "december_weekday": "friday",
+            "store_brands": "jumbo: Supermarkt J\n",
+            "savings_pattern": " oranje spaarrekening\\s+([a-z]\\d+) ",
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    options = goal_entry.options
+    assert (options["payday_day"], options["december_day"]) == (23, 19)
+    assert options["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"
+    assert goal_entry.options["goal_amount"] == 20_000  # the goal page's options stay
+
+    coordinator = goal_entry.runtime_data
+    assert coordinator.holiday_country == "BE"
+    assert coordinator.payday_rule.december_weekday == "friday"
+    assert hass.states.get("sensor.bank_next_payday").state == "2027-01-23"
+    stores = await hass.services.async_call(
+        DOMAIN,
+        "bank_query",
+        {"categories": ["boodschappen"], "group_by": ["store"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert [r["key"]["store"] for r in stores["rows"]] == ["Supermarkt J", "Albert Heijn", "Lidl"]
+    # The new pattern still finds the goal's savings account (the same number).
+    assert _value(hass, "sensor.bank_overig_periode") == 0.0
+    assert hass.states.get("sensor.bank_wallet_today").attributes["mode"] == "goal"
+
+
+async def test_diagnostics_flags_and_goal_redaction(
+    hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    from custom_components.fibbers_bridge.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    freezer.move_to(NOW)
+    await _setup(hass, goal_entry)
+    diag = await async_get_config_entry_diagnostics(hass, goal_entry)
+    assert diag["sync"]["pay_period"] == {
+        "from_salary": True,
+        "late": False,
+        "override": False,
+        "periods_seen": 2,
+        "wallet_mode": "goal",
+        "has_goal": True,
+    }
+    for key in ("goal_amount", "household_income", "savings_account"):
+        assert diag["options"][key] == "**REDACTED**", key
+    text = repr(diag)
+    for secret in ("20000", "4000", GOAL_SAVINGS_NUMBER, "Werkgever", "Jumbo"):
+        assert secret not in text
+
+
+def test_attributes_are_capped() -> None:
+    from custom_components.fibbers_bridge.bank_sensor import cap_attributes
+
+    attrs = {
+        "periods": [{"start": f"2026-{m:02}-01", "pad": "x" * 3000} for m in range(1, 7)],
+        "top_shops": [{"name": f"Shop {i}", "pad": "y" * 500} for i in range(12)],
+    }
+    capped = cap_attributes(attrs, limit=10_000)
+    import json
+
+    assert len(json.dumps(capped, separators=(",", ":"))) <= 10_000
+    # The oldest period goes first; the newest stays.
+    assert capped["periods"][-1]["start"] == "2026-06-01"

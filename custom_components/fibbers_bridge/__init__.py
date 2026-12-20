@@ -58,7 +58,7 @@ from .ambilight import (
     stop_all_syncs,
     stop_sync,
 )
-from . import bankquery, macros, probe, remote, touch, tvsettings
+from . import bankquery, banklogic, macros, probe, remote, touch, tvsettings
 from .touch import lane_for
 from .tvprobe import probe_capabilities
 from .const import (
@@ -77,6 +77,8 @@ from .const import (
     MAX_SWEEP_NODES,
     MAX_WAIT_MS,
     MIN_RATE_HZ,
+    OPT_RULES,
+    OPT_SAVINGS_ACCOUNT,
     PROBE_OUTCOMES,
 )
 
@@ -233,6 +235,16 @@ _BANK_PERIODS_FIELDS = {
     vol.Optional("count", default=6): vol.All(
         vol.Coerce(int), vol.Range(min=1, max=_BANK_MAX_PERIODS)
     ),
+}
+_BANK_ACCOUNTS_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_SET_SAVINGS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Required("account"): cv.string,
+}
+_BANK_ADD_RULE_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Required("category"): cv.string,
+    vol.Required("keyword"): cv.string,
 }
 
 _LOGGER = logging.getLogger(__name__)
@@ -702,6 +714,45 @@ async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Cont
     return {"periods": coordinator.periods_view(data["count"])}
 
 
+async def _bank_accounts(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    return {
+        "banks": [c.accounts_view() for c in _bank_coordinators(hass, data.get("entry_id"))]
+    }
+
+
+async def _bank_set_savings_account(
+    hass: HomeAssistant, data: dict[str, Any], context: Context
+) -> None:
+    """Pick the savings account of the goal; the entry reloads with it."""
+    chosen = [
+        c
+        for c in _bank_coordinators(hass, data.get("entry_id"))
+        if data["account"] in c.savings_choices()
+    ]
+    if not chosen:
+        raise ServiceValidationError(f"No bank has an account {data['account']!r}")
+    for coordinator in chosen:
+        entry = coordinator.config_entry
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]}
+        )
+
+
+async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    """Add a keyword to a category's rule line; the entry reloads with it."""
+    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
+        entry = coordinator.config_entry
+        try:
+            rules = banklogic.add_keyword(
+                entry.options.get(OPT_RULES, banklogic.DEFAULT_RULES),
+                data["category"],
+                data["keyword"],
+            )
+        except banklogic.RulesError as err:
+            raise ServiceValidationError(str(err)) from err
+        hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_RULES: rules})
+
+
 # --- registration --------------------------------------------------------------
 
 _NONE, _ONLY, _OPTIONAL = SupportsResponse.NONE, SupportsResponse.ONLY, SupportsResponse.OPTIONAL
@@ -736,6 +787,9 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
     ("bank_query", _bank_query, _BANK_QUERY_FIELDS, _ONLY, True),
     ("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, _ONLY, True),
     ("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, _ONLY, True),
+    ("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, _ONLY, True),
+    ("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, _NONE, True),
+    ("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, _NONE, True),
 )
 
 
@@ -874,4 +928,5 @@ _WS_COMMANDS = (
     _ws("bank_query", _BANK_QUERY_FIELDS, _bank_query, admin=True),
     _ws("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
     _ws("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
+    _ws("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
 )

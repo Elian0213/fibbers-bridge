@@ -815,3 +815,62 @@ bank_periods:
           min: 1
           max: 13
           mode: box
+
+bank_accounts:
+  name: Bank accounts
+  description: >-
+    Return the accounts with their balances, including own savings accounts that
+    transfers name but that aren't linked, and which one holds the savings goal.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+
+bank_set_savings_account:
+  name: Set savings account
+  description: >-
+    Choose the savings account of the goal: a linked account or one from
+    bank_accounts. Transfers to and from it count as saving. Admin only.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    account:
+      name: Account
+      description: The key from bank_accounts.
+      required: true
+      selector:
+        text:
+
+bank_add_rule:
+  name: Add category rule
+  description: >-
+    Add a keyword to a category's line in the rules. Admin only.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    category:
+      name: Category
+      description: For example boodschappen.
+      required: true
+      selector:
+        text:
+    keyword:
+      name: Keyword
+      description: Matches the counterparty or the description, whole words.
+      required: true
+      selector:
+        text:
