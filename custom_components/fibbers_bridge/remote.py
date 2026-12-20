@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from .const import DEFAULT_KEY_DELAY_MS, PHILIPS_JS_DOMAIN
@@ -66,7 +67,10 @@ async def send_keys(
     defaults: dict[str, Any] = {"delay_ms": delay_ms}
     if settle_ms is not None:
         defaults["settle_ms"] = settle_ms
-    expanded = expand_steps(raw, defaults)
+    try:
+        expanded = expand_steps(raw, defaults)
+    except (KeyError, TypeError, ValueError) as err:
+        raise ServiceValidationError(f"Bad key step: {err!r}") from err
 
     remote_entity = _philips_js_remote(hass, source.host)
     results: list[dict[str, Any]] = []

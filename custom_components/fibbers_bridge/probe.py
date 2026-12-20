@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
@@ -261,17 +263,21 @@ async def fire(
         target = target or source.name
         stimulus = {"keys": list(keys)}
     elif kind == "service":
-        await hass.services.async_call(
-            stimulus["domain"], stimulus["service"], stimulus.get("data") or {},
-            blocking=True,
-            context=context,
-        )
+        domain = _require(stimulus.get("domain"), "stimulus.domain")
+        service = _require(stimulus.get("service"), "stimulus.service")
+        try:
+            await hass.services.async_call(
+                domain, service, stimulus.get("data") or {}, blocking=True, context=context
+            )
+        except vol.Invalid as err:
+            raise ServiceValidationError(f"{domain}.{service}: {err}") from err
         elapsed = round((time.monotonic() - began) * 1000)
-        target = target or f"{stimulus['domain']}.{stimulus['service']}"
+        target = target or f"{domain}.{service}"
     elif kind == "http":
+        path = _require(stimulus.get("path"), "stimulus.path")
         source = get_source(hass, _require(entry_id, "entry_id"))
         await jointspace.request_json(
-            source, stimulus.get("method", "GET"), stimulus["path"], stimulus.get("body")
+            source, stimulus.get("method", "GET"), path, stimulus.get("body")
         )
         elapsed = round((time.monotonic() - began) * 1000)
         target = target or source.host
