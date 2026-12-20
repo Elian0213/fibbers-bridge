@@ -497,7 +497,13 @@ def _resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
             "The Apple TV integration is not set up in Home Assistant."
         )
 
-    for entry_id in device.config_entries:
+    # HA 2026.10 gives a device one config entry and deprecates `config_entries`.
+    entry_ids = (
+        (device.config_entry_id,)
+        if hasattr(device, "config_entry_id")
+        else device.config_entries
+    )
+    for entry_id in entry_ids:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.domain != APPLE_TV_DOMAIN:
             continue
