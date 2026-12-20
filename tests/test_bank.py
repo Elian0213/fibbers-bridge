@@ -16,9 +16,6 @@ from unittest.mock import patch
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -80,16 +77,6 @@ def tx(amount, day, *, out=True, name="Jumbo", text="", iban=None, ref=None) -> 
     if iban:
         t[f"{side}_account"] = {"iban": iban}
     return t
-
-
-@pytest.fixture(scope="module")
-def pem() -> str:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    return key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode()
 
 
 class FakeClient:
@@ -1009,7 +996,7 @@ async def test_options_flow_validates_rules_and_reloads(
     await _setup(hass, entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
-    assert result["menu_options"] == ["general", "goal"]
+    assert result["menu_options"] == ["general", "person", "goal"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general"}
     )
@@ -1161,15 +1148,6 @@ async def test_accounts_dropped_at_reauth_stop_counting(
     await _later(hass, freezer, 2)
     await _refresh(hass)
     assert _value(hass, "sensor.bank_boodschappen_periode") == 0.0
-
-
-def test_account_key_is_stable_without_a_hash() -> None:
-    from custom_components.fibbers_bridge.bank import account_key
-
-    a = {"uid": "u1", "account_id": {"iban": "nl01 ingb 0001 2345 67"}}
-    b = {"uid": "u2", "account_id": {"iban": "NL01INGB0001234567"}}
-    assert account_key(a) == account_key(b)
-    assert account_key(a).startswith("iban:") and "NL01" not in account_key(a)
 
 
 # --- salary period, savings goal, wallets -------------------------------------------

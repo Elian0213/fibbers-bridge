@@ -326,12 +326,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start syncing one bank (see bank.py) and add its finance sensors."""
-    from .bank import BankCoordinator, async_banks, async_release  # noqa: PLC0415
+    from .bank import (  # noqa: PLC0415
+        BankCoordinator,
+        async_banks,
+        async_rebuild_household,
+        async_release,
+    )
     from .enablebanking import InvalidPrivateKey  # noqa: PLC0415
 
     banks = await async_banks(hass)
     coordinator = banks.coordinators[entry.entry_id] = BankCoordinator(hass, entry, banks.db)
     entry.async_on_unload(lambda: async_release(hass, entry.entry_id))
+    async_rebuild_household(hass)
     try:
         await coordinator.async_setup()
     except InvalidPrivateKey as err:

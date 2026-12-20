@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import asyncio
 import copy
-import hashlib
 import logging
 import re
 from typing import Any
@@ -41,6 +40,15 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import bankquery, banklogic, goal, merchants, payday
+from .household import (
+    Household,
+    Member,
+    account_key,
+    account_label,
+    account_tail,
+    build,
+    default_savings_account,
+)
 from .store import FILENAME, Rows, TransactionStore
 from .const import (
     BANK_DOCS_URL,
@@ -81,7 +89,9 @@ from .const import (
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
+    OPT_PERSON_NAME,
     OPT_PLAN_ENTITY,
+    OPT_ACCOUNT_ROLES,
     OPT_RULES,
     OPT_SALARY_KEYWORDS,
     OPT_SAVINGS_ACCOUNT,
@@ -110,34 +120,14 @@ AVERAGE_PERIODS = 6  # complete periods the goal's averages look at
 HOLIDAY_YEARS = (-2, 12)  # years around this one whose holidays are loaded
 
 
-def account_key(account: dict[str, Any]) -> str:
-    """Stable account id: `uid` changes with every session, the identification hash
-    doesn't, so entities survive a re-authorisation. Never a readable IBAN."""
-    if hashed := account.get("identification_hash"):
-        return str(hashed)
-    if number := account_iban(account):
-        return f"iban:{hashlib.sha256(number.encode()).hexdigest()[:16]}"
-    return str(account.get("uid"))
-
-
-def account_iban(account: dict[str, Any]) -> str | None:
-    return banklogic.iban((account.get("account_id") or {}).get("iban"))
-
-
-def account_label(account: dict[str, Any]) -> str:
-    """`Betaalrekening ···1234`: a name plus the last 4 of the IBAN, never the whole IBAN."""
-    # Not `details` or `name`: some banks put the holder's name there.
-    name = account.get("product") or "Account"
-    return f"{name} {tail}" if (tail := account_tail(account)) else name
-
-
 def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
 
 
 # --- what the bank entries share --------------------------------------------------
 
-BANKS = "banks"  # hass.data[DOMAIN] key
+BANKS = "banks"  # hass.data[DOMAIN] keys
+HOUSEHOLD = "household"
 
 
 @dataclass(slots=True)
@@ -165,11 +155,28 @@ async def async_banks(hass: HomeAssistant) -> Banks:
     return banks
 
 
+def household(hass: HomeAssistant) -> Household:
+    return hass.data.get(DOMAIN, {}).get(HOUSEHOLD) or Household()
+
+
+@callback
+def async_rebuild_household(hass: HomeAssistant) -> None:
+    """A bank entry came or went: rebuild the household and re-sort every entry."""
+    coordinators = sorted(
+        hass.data[DOMAIN][BANKS].coordinators.values(),
+        key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id),
+    )
+    hass.data[DOMAIN][HOUSEHOLD] = build(c.member for c in coordinators)
+    for coordinator in coordinators:
+        coordinator.rederive()
+
+
 async def async_release(hass: HomeAssistant, entry_id: str | None) -> None:
     """An entry is done with the database; the last one closes it."""
     if (banks := hass.data.get(DOMAIN, {}).get(BANKS)) is None:
         return
-    banks.coordinators.pop(entry_id or "", None)
+    if banks.coordinators.pop(entry_id or "", None) is not None:
+        async_rebuild_household(hass)
     if not banks.coordinators:
         if banks.unsub_stop is not None:
             banks.unsub_stop()
@@ -213,19 +220,6 @@ async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
         await client.delete_session(session_id)
     except Exception as err:  # noqa: BLE001 - best effort; the session expires anyway
         _LOGGER.info("Could not close the Enable Banking session (it ends on its own): %s", err)
-
-
-def account_tail(account: dict[str, Any]) -> str:
-    """`···1234`, or empty without an IBAN."""
-    number = account_iban(account) or ""
-    return f"···{number[-4:]}" if len(number) >= 4 else ""
-
-
-def default_savings_account(accounts: list[dict[str, Any]]) -> str:
-    for account in accounts:
-        if account.get("cash_account_type") == "SVGS":
-            return account_key(account)
-    return NO_SAVINGS_ACCOUNT
 
 
 @dataclass(slots=True)
@@ -343,17 +337,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.savings_key: str = options.get(
             OPT_SAVINGS_ACCOUNT, default_savings_account(self.accounts)
         )
-        self.own_ibans = {n for a in self.accounts if (n := account_iban(a))} | {
-            n
-            for text in banklogic.parse_keywords(options.get(OPT_OWN_IBANS, ""))
-            if (n := banklogic.iban(text))
-        }
-        self._by_key = {account_key(a): a for a in self.accounts}
-        linked = account_iban(self._by_key.get(self.savings_key) or {})
-        self.savings_ibans = frozenset({linked} if linked else ())
-        self.savings_keys = frozenset(
-            {self.savings_key} if self.savings_key.startswith(merchants.SAVINGS_PREFIX) else ()
+        self.member = Member(
+            entry_id=entry.entry_id,
+            person=str(options.get(OPT_PERSON_NAME) or entry.title),
+            accounts=tuple(self.accounts),
+            roles=dict(options.get(OPT_ACCOUNT_ROLES) or {}),
+            extra_ibans=str(options.get(OPT_OWN_IBANS) or ""),
+            savings_account=self.savings_key,
         )
+        self._by_key = {account_key(a): a for a in self.accounts}
         self.fixed_categories = [
             c
             for c in options.get(OPT_FIXED_CATEGORIES, DEFAULT_FIXED_CATEGORIES)
@@ -470,6 +462,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             new and new.attributes.get("day"),
         ):
             self._rederive()
+
+    @callback
+    def rederive(self) -> None:
+        """Derive again from what's stored, without reading the bank."""
+        self._rederive()
 
     @callback
     def _rederive(self, *_: Any) -> None:
@@ -753,11 +750,12 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return goal.Goal(amount, when)
 
     def _checking_items(self) -> list[tuple[str, str, dict[str, Any]]]:
-        """(account key, namespaced key, transaction) outside the linked savings account."""
+        """(account key, namespaced key, transaction) outside the savings accounts."""
+        savings = household(self.hass).keys("savings") | {self.savings_key}
         return [
             (acc_key, f"{acc_key}:{tx_key}", tx)
             for acc_key, rows in self._transactions.items()
-            if acc_key != self.savings_key and acc_key in self._account_keys
+            if acc_key not in savings and acc_key in self._account_keys
             for tx_key, tx in rows.items()
         ]
 
@@ -778,6 +776,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def accounts_view(self) -> dict[str, Any]:
         """Accounts with balances, and which one holds the goal; no full IBANs."""
         cache = self._cache.get("accounts", {})
+        home = household(self.hass)
         accounts = [
             {
                 "key": key,
@@ -788,6 +787,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 "currency": (cache.get(key) or {}).get("currency", account.get("currency")),
                 "linked": True,
                 "savings_goal": key == self.savings_key,
+                "role": known.role if (known := home.account(key)) else self.member.role(account),
+                "person": known.person if known else None,
             }
             for key, account in self._by_key.items()
         ]
@@ -801,6 +802,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 "currency": None,
                 "linked": False,
                 "savings_goal": key == self.savings_key,
+                "role": "savings",
+                "person": None,
             }
             for key, (name, number) in self.savings_accounts().items()
         )
@@ -816,14 +819,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         """(account key, classified) for every non-savings transaction."""
         items = self._checking_items()
         account_of = {key: acc_key for acc_key, key, _ in items}
+        home = household(self.hass)
         classified = banklogic.classify(
             {key: tx for _, key, tx in items},
             rules=self.rules,
             categories=self.categories,
-            own_ibans=self.own_ibans,
+            own_ibans=home.own_ibans,
             salary_keywords=self.salary_keywords,
-            savings_ibans=self.savings_ibans,
-            savings_keys=self.savings_keys,
+            savings_ibans=home.savings_ibans,
+            savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
         )
         return [(account_of[item.key], item) for item in classified]

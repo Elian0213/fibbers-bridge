@@ -662,6 +662,7 @@
         "description": "Changes apply right away, without a new bank read.",
         "menu_options": {
           "general": "Bank, payday and rules",
+          "person": "Person and accounts",
           "goal": "Savings goal"
         }
       },
@@ -697,6 +698,16 @@
           "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
           "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
           "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."
+        }
+      },
+      "person": {
+        "title": "Person and accounts",
+        "description": "Whose bank login this is ({bank}), and what each of its accounts is. Transfers between any accounts of the household, at this bank or another linked one, are never spending or income.",
+        "data": {
+          "person_name": "Name"
+        },
+        "data_description": {
+          "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name."
         }
       },
       "goal": {
@@ -746,6 +757,13 @@
       "options": {
         "none": "Any day",
         "friday": "The Friday on or before"
+      }
+    },
+    "account_role": {
+      "options": {
+        "person": "Personal current account",
+        "joint": "Joint account",
+        "savings": "Savings account"
       }
     }
   },

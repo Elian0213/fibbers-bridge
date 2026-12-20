@@ -56,8 +56,8 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import banklogic, merchants, payday
-from .bank import account_key, account_label, default_savings_account
+from . import banklogic, household, merchants, payday
+from .household import Member, account_key, account_label, default_savings_account
 from .const import (
     BANK_DOCS_URL,
     CONF_ACCOUNTS,
@@ -87,6 +87,8 @@ from .const import (
     MAX_KEY_FILE_BYTES,
     MAX_UPDATE_HOURS,
     MIN_UPDATE_HOURS,
+    OPT_ACCOUNT_ROLES,
+    OPT_PERSON_NAME,
     OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
@@ -531,11 +533,23 @@ class BankFlowMixin:
         return await self.async_step_bank_auth()
 
 
+def _role_fields(accounts: list[dict[str, Any]]) -> dict[str, str]:
+    """{form field: account key}; the field is the account's label, so the form names it."""
+    fields: dict[str, str] = {}
+    for account in accounts:
+        label = account_label(account)
+        while label in fields:
+            label += " ·"
+        fields[label] = account_key(account)
+    return fields
+
+
 class BankOptionsFlow(OptionsFlow):
-    """Two pages: the bank itself (savings account, payday, sync, rules) and the goal."""
+    """The bank itself (savings account, payday, sync, rules), whose accounts these
+    are, and the goal."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["general", "goal"])
+        return self.async_show_menu(step_id="init", menu_options=["general", "person", "goal"])
 
     def _save(self, values: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **values})
@@ -651,6 +665,46 @@ class BankOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="general", data_schema=schema, errors=errors)
+
+    async def async_step_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self.config_entry
+        accounts = list(entry.data.get(CONF_ACCOUNTS) or [])
+        fields = _role_fields(accounts)
+        if user_input is not None:
+            return self._save(
+                {
+                    OPT_PERSON_NAME: (user_input.get(OPT_PERSON_NAME) or "").strip(),
+                    OPT_ACCOUNT_ROLES: {
+                        key: user_input[field] for field, key in fields.items() if field in user_input
+                    },
+                }
+            )
+
+        opts = entry.options
+        member = Member(
+            entry_id=entry.entry_id,
+            person="",
+            accounts=tuple(accounts),
+            roles=opts.get(OPT_ACCOUNT_ROLES) or {},
+            savings_account=opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts)),
+        )
+        roles = SelectSelector(
+            SelectSelectorConfig(options=list(household.ROLES), translation_key="account_role")
+        )
+        schema: dict[Any, Any] = {
+            vol.Optional(
+                OPT_PERSON_NAME, description={"suggested_value": opts.get(OPT_PERSON_NAME) or None}
+            ): TextSelector()
+        }
+        for field, account in zip(fields, accounts):
+            schema[vol.Required(field, default=member.role(account))] = roles
+        return self.async_show_form(
+            step_id="person",
+            data_schema=vol.Schema(schema),
+            description_placeholders={"bank": entry.title},
+        )
 
     async def async_step_goal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:

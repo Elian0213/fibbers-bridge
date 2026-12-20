@@ -147,6 +147,9 @@ OPT_DECEMBER_DAY = "december_day"
 OPT_DECEMBER_WEEKDAY = "december_weekday"
 OPT_STORE_BRANDS = "store_brands"
 OPT_SAVINGS_PATTERN = "savings_pattern"
+# The partner this entry is, and the role of each account (options step "person")
+OPT_PERSON_NAME = "person_name"
+OPT_ACCOUNT_ROLES = "account_roles"
 # The savings goal (options step "goal")
 OPT_GOAL_AMOUNT = "goal_amount"
 OPT_GOAL_DATE = "goal_date"

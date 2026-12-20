@@ -8,7 +8,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 import hashlib
@@ -324,7 +324,7 @@ def classify(
     *,
     rules: list[Rule],
     categories: list[str],
-    own_ibans: set[str],
+    own_ibans: Set[str],
     salary_keywords: list[str],
     savings_ibans: frozenset[str] = frozenset(),
     savings_keys: frozenset[str] = frozenset(),
