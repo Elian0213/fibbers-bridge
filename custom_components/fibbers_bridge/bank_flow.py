@@ -56,7 +56,9 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import banklogic, household, merchants, payday
+from . import banklogic, fixed_costs, household, income, merchants, payday
+from .bank import household as household_of
+from .bank_household import host_entry_id
 from .household import Member, account_key, account_label, default_savings_account
 from .const import (
     BANK_DOCS_URL,
@@ -72,12 +74,14 @@ from .const import (
     CONF_SESSION_ID,
     CONF_VALID_UNTIL,
     CONSENT_MARGIN_S,
+    DEFAULT_ALLOWANCE_DAY,
     DEFAULT_BUDGET_PATTERN,
     DEFAULT_CONSENT_DAYS,
     DEFAULT_DECEMBER_DAY,
     DEFAULT_DECEMBER_WEEKDAY,
     DEFAULT_FIXED_CATEGORIES,
     DEFAULT_HOLIDAY_COUNTRY,
+    DEFAULT_INCOME_AMOUNT,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
@@ -88,6 +92,13 @@ from .const import (
     MAX_UPDATE_HOURS,
     MIN_UPDATE_HOURS,
     OPT_ACCOUNT_ROLES,
+    OPT_ALLOWANCE_DAY,
+    OPT_ALLOWANCE_MATCH,
+    OPT_ALLOWANCE_PERSON,
+    OPT_FIXED_COSTS,
+    OPT_INCOME_AMOUNT,
+    OPT_INCOME_MIN_GAP_DAYS,
+    OPT_MAIN_EARNER,
     OPT_PERSON_NAME,
     OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
@@ -549,7 +560,43 @@ class BankOptionsFlow(OptionsFlow):
     are, and the goal."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["general", "person", "goal"])
+        pages = ["general", "person"]
+        if host_entry_id(self.hass) == self.config_entry.entry_id:
+            pages.append("household")
+        return self.async_show_menu(step_id="init", menu_options=[*pages, "goal"])
+
+    async def async_step_household(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What the whole household shares; only on the entry that hosts it."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                fixed_costs.parse_edits(user_input.get(OPT_FIXED_COSTS, ""))
+            except fixed_costs.EditsError as err:
+                errors[OPT_FIXED_COSTS] = "invalid_fixed_costs"
+                _LOGGER.debug("Invalid fixed-cost edits: %s", err)
+            else:
+                return self._save(
+                    {
+                        OPT_MAIN_EARNER: user_input.get(OPT_MAIN_EARNER) or "",
+                        OPT_FIXED_COSTS: user_input.get(OPT_FIXED_COSTS) or "",
+                    }
+                )
+
+        opts = {**self.config_entry.options, **(user_input or {})}
+        persons = list(household_of(self.hass).persons)
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    OPT_MAIN_EARNER, description={"suggested_value": opts.get(OPT_MAIN_EARNER) or None}
+                ): SelectSelector(SelectSelectorConfig(options=persons)),
+                vol.Optional(
+                    OPT_FIXED_COSTS, description={"suggested_value": opts.get(OPT_FIXED_COSTS) or None}
+                ): TextSelector(TextSelectorConfig(multiline=True)),
+            }
+        )
+        return self.async_show_form(step_id="household", data_schema=schema, errors=errors)
 
     def _save(self, values: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **values})
@@ -585,8 +632,7 @@ class BankOptionsFlow(OptionsFlow):
             errors = _general_errors(user_input)
             if not errors:
                 cleaned = dict(user_input)
-                for key in (OPT_UPDATE_HOURS, OPT_PAYDAY_DAY, OPT_DECEMBER_DAY):
-                    cleaned[key] = int(cleaned[key])
+                cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
                 cleaned[OPT_SAVINGS_PATTERN] = cleaned[OPT_SAVINGS_PATTERN].strip()
                 cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
                 cleaned.setdefault(OPT_OWN_IBANS, "")
@@ -610,31 +656,8 @@ class BankOptionsFlow(OptionsFlow):
                 ): EntitySelector(
                     EntitySelectorConfig(domain=["input_datetime", "input_number", "sensor"])
                 ),
-                vol.Required(
-                    OPT_PAYDAY_DAY, default=opts.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY)
-                ): NumberSelector(
-                    NumberSelectorConfig(min=1, max=31, step=1, mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required(
-                    OPT_PAYDAY_SHIFT, default=opts.get(OPT_PAYDAY_SHIFT, DEFAULT_PAYDAY_SHIFT)
-                ): SelectSelector(
-                    SelectSelectorConfig(options=list(payday.SHIFTS), translation_key="payday_shift")
-                ),
                 vol.Required(OPT_HOLIDAY_COUNTRY, default=country): SelectSelector(
                     SelectSelectorConfig(options=countries, mode=SelectSelectorMode.DROPDOWN)
-                ),
-                vol.Required(
-                    OPT_DECEMBER_DAY, default=opts.get(OPT_DECEMBER_DAY, DEFAULT_DECEMBER_DAY)
-                ): NumberSelector(
-                    NumberSelectorConfig(min=0, max=31, step=1, mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required(
-                    OPT_DECEMBER_WEEKDAY,
-                    default=opts.get(OPT_DECEMBER_WEEKDAY, DEFAULT_DECEMBER_WEEKDAY),
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=list(payday.DECEMBER_WEEKDAYS), translation_key="december_weekday"
-                    )
                 ),
                 vol.Required(
                     OPT_UPDATE_HOURS, default=opts.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
@@ -647,10 +670,6 @@ class BankOptionsFlow(OptionsFlow):
                 vol.Required(
                     OPT_RULES, default=opts.get(OPT_RULES, banklogic.DEFAULT_RULES)
                 ): TextSelector(TextSelectorConfig(multiline=True)),
-                vol.Required(
-                    OPT_SALARY_KEYWORDS,
-                    default=opts.get(OPT_SALARY_KEYWORDS, banklogic.DEFAULT_SALARY_KEYWORDS),
-                ): TextSelector(),
                 vol.Optional(
                     OPT_OWN_IBANS, description={"suggested_value": opts.get(OPT_OWN_IBANS, "")}
                 ): TextSelector(TextSelectorConfig(multiline=True)),
@@ -673,14 +692,15 @@ class BankOptionsFlow(OptionsFlow):
         accounts = list(entry.data.get(CONF_ACCOUNTS) or [])
         fields = _role_fields(accounts)
         if user_input is not None:
-            return self._save(
-                {
-                    OPT_PERSON_NAME: (user_input.get(OPT_PERSON_NAME) or "").strip(),
-                    OPT_ACCOUNT_ROLES: {
-                        key: user_input[field] for field, key in fields.items() if field in user_input
-                    },
-                }
-            )
+            cleaned = {k: v for k, v in user_input.items() if k not in fields}
+            for key in (OPT_PAYDAY_DAY, OPT_DECEMBER_DAY, OPT_INCOME_MIN_GAP_DAYS, OPT_ALLOWANCE_DAY):
+                cleaned[key] = int(cleaned[key])
+            for key in (OPT_PERSON_NAME, OPT_ALLOWANCE_MATCH, OPT_ALLOWANCE_PERSON):
+                cleaned[key] = (cleaned.get(key) or "").strip()
+            cleaned[OPT_ACCOUNT_ROLES] = {
+                key: user_input[field] for field, key in fields.items() if field in user_input
+            }
+            return self._save(cleaned)
 
         opts = entry.options
         member = Member(
@@ -700,6 +720,51 @@ class BankOptionsFlow(OptionsFlow):
         }
         for field, account in zip(fields, accounts):
             schema[vol.Required(field, default=member.role(account))] = roles
+
+        def day(key: str, default: int, low: int = 1) -> dict[Any, Any]:
+            return {
+                vol.Required(key, default=opts.get(key, default)): NumberSelector(
+                    NumberSelectorConfig(min=low, max=31, step=1, mode=NumberSelectorMode.BOX)
+                )
+            }
+
+        def text(key: str) -> dict[Any, Any]:
+            return {
+                vol.Optional(key, description={"suggested_value": opts.get(key) or None}): (
+                    TextSelector()
+                )
+            }
+
+        schema |= {
+            vol.Required(
+                OPT_SALARY_KEYWORDS,
+                default=opts.get(OPT_SALARY_KEYWORDS, banklogic.DEFAULT_SALARY_KEYWORDS),
+            ): TextSelector(),
+            **day(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY),
+            vol.Required(
+                OPT_PAYDAY_SHIFT, default=opts.get(OPT_PAYDAY_SHIFT, DEFAULT_PAYDAY_SHIFT)
+            ): SelectSelector(
+                SelectSelectorConfig(options=list(payday.SHIFTS), translation_key="payday_shift")
+            ),
+            **day(OPT_DECEMBER_DAY, DEFAULT_DECEMBER_DAY, low=0),
+            vol.Required(
+                OPT_DECEMBER_WEEKDAY,
+                default=opts.get(OPT_DECEMBER_WEEKDAY, DEFAULT_DECEMBER_WEEKDAY),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(payday.DECEMBER_WEEKDAYS), translation_key="december_weekday"
+                )
+            ),
+            **day(OPT_INCOME_MIN_GAP_DAYS, payday.MIN_PERIOD_DAYS),
+            vol.Required(
+                OPT_INCOME_AMOUNT, default=opts.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT)
+            ): SelectSelector(
+                SelectSelectorConfig(options=list(income.AMOUNTS), translation_key="income_amount")
+            ),
+            **text(OPT_ALLOWANCE_MATCH),
+            **day(OPT_ALLOWANCE_DAY, DEFAULT_ALLOWANCE_DAY),
+            **text(OPT_ALLOWANCE_PERSON),
+        }
         return self.async_show_form(
             step_id="person",
             data_schema=vol.Schema(schema),

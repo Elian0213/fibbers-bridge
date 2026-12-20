@@ -661,8 +661,9 @@
         "title": "Bank settings",
         "description": "Changes apply right away, without a new bank read.",
         "menu_options": {
-          "general": "Bank, payday and rules",
-          "person": "Person and accounts",
+          "general": "Bank, rules and sync",
+          "person": "Person, accounts and income",
+          "household": "Household",
           "goal": "Savings goal"
         }
       },
@@ -672,42 +673,64 @@
         "data": {
           "savings_account": "Savings account",
           "payday_entity": "Payday helper",
-          "payday_day": "Payday",
           "update_hours": "Read the bank every",
           "rules": "Category rules",
-          "salary_keywords": "Salary keywords",
           "own_ibans": "Other own IBANs",
-          "payday_shift": "Payday on a weekend or holiday",
           "holiday_country": "Public holidays of",
-          "december_day": "Payday in December",
-          "december_weekday": "December weekday",
           "store_brands": "Store brands",
           "savings_pattern": "Savings account pattern"
         },
         "data_description": {
           "savings_account": "The savings account of the goal. Transfers to and from it count as saving, never as spending or income. Own savings accounts that transfers name are listed even when they aren't linked; a linked one also feeds sensor.spaarrekening.",
-          "payday_entity": "The period runs from the day the salary arrives. A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday. Before any salary is seen, its day of the month is used.",
-          "payday_day": "Day of the month the salary is due. Predicts the next payday, and is the period start until a salary is seen (when the helper is empty or missing).",
+          "payday_entity": "A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday of this entry. Before any salary is seen, its day of the month starts the period.",
           "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum.",
           "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
-          "salary_keywords": "Incoming payments whose description contains one of these are salary, not extra income.",
           "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
-          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
           "holiday_country": "Which public holidays move a payday.",
-          "december_day": "Another day for December, for example 19; 0 uses the payday above.",
-          "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
           "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
           "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."
         }
       },
       "person": {
-        "title": "Person and accounts",
+        "title": "Person, accounts and income",
         "description": "Whose bank login this is ({bank}), and what each of its accounts is. Transfers between any accounts of the household, at this bank or another linked one, are never spending or income.",
         "data": {
-          "person_name": "Name"
+          "person_name": "Name",
+          "salary_keywords": "Salary keywords",
+          "payday_day": "Payday",
+          "payday_shift": "Payday on a weekend or holiday",
+          "december_day": "Payday in December",
+          "december_weekday": "December weekday",
+          "income_min_gap_days": "Days between two salaries",
+          "income_amount": "Expected salary",
+          "allowance_match": "Allowance keywords",
+          "allowance_day": "Allowance day",
+          "allowance_person": "Allowance for"
         },
         "data_description": {
-          "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name."
+          "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name.",
+          "salary_keywords": "Incoming payments whose counterparty or description contains one of these are this person's salary. Use the employer's name when salary arrives in the joint account.",
+          "payday_day": "Day of the month the salary is due. Predicts the next one.",
+          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
+          "december_day": "Another day for December, for example 19; 0 uses the payday above.",
+          "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
+          "income_min_gap_days": "A payment this soon after the salary (holiday pay, a correction) belongs to it, and the next salary is expected at least this many days later.",
+          "income_amount": "The amount to expect next time.",
+          "allowance_match": "Words that find a regular allowance (a benefit, a pension) among incoming payments. Empty: none.",
+          "allowance_day": "Day of the month it's due; it isn't moved off weekends.",
+          "allowance_person": "Whose it is, as shown. Empty: this person."
+        }
+      },
+      "household": {
+        "title": "Household",
+        "description": "Shared by every bank of the household, and set here on the bank added first.",
+        "data": {
+          "main_earner": "Main earner",
+          "fixed_costs": "Fixed costs"
+        },
+        "data_description": {
+          "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
+          "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional)."
         }
       },
       "goal": {
@@ -736,7 +759,8 @@
     "error": {
       "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`.",
       "invalid_store_brands": "Every non-empty line needs the form `needle: Brand`.",
-      "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number."
+      "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number.",
+      "invalid_fixed_costs": "Every line starts with - or +, or has the form `name = new name`; an added one needs `+ name, day, amount`."
     }
   },
   "selector": {
@@ -764,6 +788,12 @@
         "person": "Personal current account",
         "joint": "Joint account",
         "savings": "Savings account"
+      }
+    },
+    "income_amount": {
+      "options": {
+        "last": "The last salary",
+        "median": "The median of the last six"
       }
     }
   },

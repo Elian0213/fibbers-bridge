@@ -7,6 +7,7 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -19,6 +20,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fibbers_bridge import household as hh
 from custom_components.fibbers_bridge.bank import HOUSEHOLD
+from custom_components.fibbers_bridge.bank_household import BANKS
 from custom_components.fibbers_bridge.const import DOMAIN
 
 from . import household_data as data
@@ -132,8 +134,22 @@ def entries(hass: HomeAssistant, pem: str) -> tuple[MockConfigEntry, MockConfigE
         person_name="Person A",
         account_roles={"hash-joint": "joint"},
         savings_account="hash-savings",
+        salary_keywords="employer a",
+        december_day=19,
+        december_weekday="friday",
+        allowance_match="allowance",
+        allowance_day=15,
     )
-    b = _entry("b", "Bank B", [data.ACCOUNT_B], pem, person_name="Person B", own_ibans=data.IBAN_ELSEWHERE)
+    b = _entry(
+        "b",
+        "Bank B",
+        [data.ACCOUNT_B],
+        pem,
+        person_name="Person B",
+        own_ibans=data.IBAN_ELSEWHERE,
+        salary_keywords="employer b",
+        payday_day=1,
+    )
     a.add_to_hass(hass)
     b.add_to_hass(hass)
     return a, b
@@ -214,25 +230,25 @@ async def test_person_options_set_the_name_and_roles(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     result = await hass.config_entries.options.async_init("entry-a")
-    assert result["menu_options"] == ["general", "person", "goal"]
+    assert result["menu_options"] == ["general", "person", "household", "goal"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "person"}
     )
     assert result["step_id"] == "person"
     fields = [str(key) for key in result["data_schema"].schema]
-    assert fields == [
+    assert fields[:4] == [
         "person_name",
         "Current account ···0001",
         "Joint account ···0003",
         "Savings account ···0004",
     ]
+    defaults = {str(k): k.default() for k in result["data_schema"].schema if callable(k.default)}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            **defaults,
             "person_name": " Person C ",
-            "Current account ···0001": "person",
             "Joint account ···0003": "person",
-            "Savings account ···0004": "savings",
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -243,3 +259,100 @@ async def test_person_options_set_the_name_and_roles(
     home = hass.data[DOMAIN][HOUSEHOLD]
     assert home.persons == ("Person C", "Person B")
     assert home.account("hash-joint").person == "Person C"
+
+
+def _household(hass: HomeAssistant):
+    return hass.data[DOMAIN][BANKS].host.data
+
+
+async def test_incomes_period_and_fixed_costs_of_the_household(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    home = _household(hass)
+    assert hass.data[DOMAIN][BANKS].host.config_entry.entry_id == "entry-a"
+    assert [(i.person, i.kind, i.next_date, i.amount) for i in home.incomes] == [
+        ("Person A", "salary", date(2027, 1, 25), 3000),
+        ("Person A", "allowance", date(2027, 1, 15), 300),
+        # New Year's Day is a holiday: the Thursday before.
+        ("Person B", "salary", date(2026, 12, 31), 2000),
+    ]
+    assert home.main.person == "Person A"
+    assert (home.period.start, home.period.next_payday) == (date(2026, 12, 18), date(2027, 1, 25))
+    assert [c.name for c in home.fixed_costs] == [
+        "Energy Company",
+        "Insurer",
+        "Landlord",
+        "Phone Company",
+        "Streaming Service",
+    ]
+    # The allowance is regular income, not extra income.
+    kinds = await _kinds(hass, "entry-a")
+    assert kinds[("2026-12-15", "Allowance office")] == "salary"
+
+
+async def test_queries_use_the_household_period_for_any_bank(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    result = await hass.services.async_call(
+        DOMAIN,
+        "bank_query",
+        {"entry_id": "entry-b", "range": {"period": -1}, "group_by": ["account"]},
+        blocking=True,
+        return_response=True,
+    )
+    # Person B's own salary days don't cut the periods; Person A's do.
+    assert result["range"] == {"start": "2026-11-25", "end": "2026-12-17"}
+    assert [r["key"]["account"] for r in result["rows"]] == ["Current account ···0002"]
+    every = await hass.services.async_call(
+        DOMAIN, "bank_query", {"group_by": ["account"]}, blocking=True, return_response=True
+    )
+    # Person B spent nothing this period; Person A and the joint account did.
+    assert [r["key"]["account"] for r in every["rows"]] == [
+        "Current account ···0001",
+        "Joint account ···0003",
+    ]
+
+
+async def test_household_options_only_on_the_host(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    result = await hass.config_entries.options.async_init("entry-b")
+    assert "household" not in result["menu_options"]
+
+    result = await hass.config_entries.options.async_init("entry-a")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "household"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"fixed_costs": "Landlord"}
+    )
+    assert result["errors"] == {"fixed_costs": "invalid_fixed_costs"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"main_earner": "Person B", "fixed_costs": "- Streaming service\nLandlord = Rent"},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = _household(hass)
+    assert home.main.person == "Person B"
+    assert (home.period.start, home.period.next_payday) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert "Rent" in [c.name for c in home.fixed_costs]
+    assert "Streaming Service" not in [c.name for c in home.fixed_costs]
+
+
+async def test_the_next_entry_hosts_when_the_host_is_removed(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    await hass.config_entries.async_remove("entry-a")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    banks = hass.data[DOMAIN][BANKS]
+    assert banks.host is not None and banks.host.config_entry.entry_id == "entry-b"
+    assert _household(hass).main.person == "Person B"

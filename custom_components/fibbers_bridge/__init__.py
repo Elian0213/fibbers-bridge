@@ -20,7 +20,6 @@ clear error instead of raising.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 import logging
 from typing import Any
 
@@ -326,11 +325,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start syncing one bank (see bank.py) and add its finance sensors."""
-    from .bank import (  # noqa: PLC0415
-        BankCoordinator,
+    from .bank import BankCoordinator  # noqa: PLC0415
+    from .bank_household import (  # noqa: PLC0415
+        HouseholdCoordinator,
         async_banks,
+        async_household_changed,
         async_rebuild_household,
         async_release,
+        host_entry_id,
     )
     from .enablebanking import InvalidPrivateKey  # noqa: PLC0415
 
@@ -348,6 +350,12 @@ async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(coordinator.async_shutdown_listeners)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    entry.async_on_unload(coordinator.async_add_listener(lambda: async_household_changed(hass)))
+    if host_entry_id(hass) == entry.entry_id:
+        banks.host = HouseholdCoordinator(hass, entry, banks)
+        await banks.host.async_config_entry_first_refresh()
+    else:
+        async_household_changed(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     await hass.config_entries.async_forward_entry_setups(entry, _PLATFORMS)
     return True
@@ -366,8 +374,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if entry.data.get(CONF_KIND) != KIND_BANK:
         return
     from .bank import async_remove_bank  # noqa: PLC0415
+    from .bank_household import async_forget_entry  # noqa: PLC0415
 
     await async_remove_bank(hass, entry)
+    await async_forget_entry(hass, entry)
 
 
 def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[Any]:
@@ -690,18 +700,26 @@ async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context:
     return {"transactions": out[:limit] if limit else out}
 
 
+def _household_data(hass: HomeAssistant) -> Any:
+    """What the household coordinator last worked out; raise before it has."""
+    from .bank_household import BANKS  # noqa: PLC0415
+
+    banks = hass.data.get(DOMAIN, {}).get(BANKS)
+    if banks is None or banks.host is None or banks.host.data is None:
+        raise ServiceValidationError("No bank is set up in Fibbers Bridge.")
+    return banks.host.data
+
+
 async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Sum transactions by up to two dimensions (bankquery.py); periods and dates
-    come from the first bank."""
+    """Sum transactions by up to two dimensions (bankquery.py) over the household's
+    periods; with entry_id only that bank's accounts."""
     coordinators = _bank_coordinators(hass, data.get("entry_id"))
-    pairs, bounds, rules = coordinators[0].query_inputs()
-    accounts = dict(rules.accounts)
-    for coordinator in coordinators[1:]:
-        more, _, other = coordinator.query_inputs()
-        pairs = [*pairs, *more]
-        accounts.update(other.accounts)
+    home = _household_data(hass)
+    accounts = {k: a for c in coordinators for k, a in c.query_accounts.items()}
+    pairs = [(account, item) for account, item in home.pairs if account in accounts]
+    rules = bankquery.QueryRules(home.today, coordinators[0].brands, accounts)
     try:
-        return bankquery.run(pairs, data, bounds, replace(rules, accounts=accounts))
+        return bankquery.run(pairs, data, home.bounds, rules)
     except bankquery.QueryError as err:
         raise ServiceValidationError(str(err)) from err
 

@@ -8,7 +8,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Set
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 import hashlib
@@ -113,7 +113,7 @@ def _keyword_pattern(keyword: str) -> re.Pattern[str]:
     return re.compile(r"(?<![a-z0-9])" + body + tail)
 
 
-def _haystack(tx: dict[str, Any]) -> str:
+def _haystack(tx: Mapping[str, Any]) -> str:
     # Terminal prefixes glue the name on with a "*" (BCK*SHOP); read it as a space.
     return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
 
@@ -179,7 +179,7 @@ def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str])
     return FALLBACK_CATEGORY
 
 
-def matches_any(tx: dict[str, Any], keywords: list[str]) -> bool:
+def matches_any(tx: Mapping[str, Any], keywords: list[str]) -> bool:
     haystack = _haystack(tx)
     return any(_keyword_pattern(k).search(haystack) for k in keywords)
 

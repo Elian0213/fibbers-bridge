@@ -150,6 +150,14 @@ OPT_SAVINGS_PATTERN = "savings_pattern"
 # The partner this entry is, and the role of each account (options step "person")
 OPT_PERSON_NAME = "person_name"
 OPT_ACCOUNT_ROLES = "account_roles"
+OPT_INCOME_MIN_GAP_DAYS = "income_min_gap_days"
+OPT_INCOME_AMOUNT = "income_amount"
+OPT_ALLOWANCE_MATCH = "allowance_match"
+OPT_ALLOWANCE_DAY = "allowance_day"
+OPT_ALLOWANCE_PERSON = "allowance_person"
+# The household, on its oldest bank entry (options step "household")
+OPT_MAIN_EARNER = "main_earner"
+OPT_FIXED_COSTS = "fixed_costs"
 # The savings goal (options step "goal")
 OPT_GOAL_AMOUNT = "goal_amount"
 OPT_GOAL_DATE = "goal_date"
@@ -169,6 +177,8 @@ DEFAULT_DECEMBER_WEEKDAY = "none"
 DEFAULT_PLAN_ENTITY = "input_select.financieel_plan"
 DEFAULT_BUDGET_PATTERN = "input_number.budget_{category}_{plan}"
 DEFAULT_FIXED_CATEGORIES = ("wonen", "vaste_lasten")
+DEFAULT_ALLOWANCE_DAY = 20
+DEFAULT_INCOME_AMOUNT = "last"
 # PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
 # which leaves room for a manual bank_refresh; 6 h is the floor.
 DEFAULT_UPDATE_HOURS = 8

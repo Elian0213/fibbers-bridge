@@ -80,6 +80,7 @@ class Member:
     roles: Mapping[str, str] = field(default_factory=dict)  # {account key: role}
     extra_ibans: str = ""  # own accounts at other banks, comma or line separated
     savings_account: str = NO_SAVINGS_ACCOUNT  # a linked key, or an unlinked `cp:` one
+    income_keywords: tuple[str, ...] = ()  # salary and allowance
 
     def role(self, account: Mapping[str, Any]) -> str:
         """The chosen role; by default a savings account (SVGS, or the one picked
@@ -108,6 +109,7 @@ class Household:
     own_ibans: frozenset[str] = frozenset()
     savings_keys: frozenset[str] = frozenset()  # unlinked savings accounts, from transfers
     persons: tuple[str, ...] = ()
+    income_keywords: tuple[str, ...] = ()  # anyone's salary or allowance: regular income
 
     def account(self, key: str) -> Account | None:
         return next((a for a in self.accounts if a.key == key), None)
@@ -126,9 +128,11 @@ def build(members: Iterable[Member]) -> Household:
     extra: set[str] = set()
     savings_keys: set[str] = set()
     persons: list[str] = []
+    keywords: list[str] = []
     for member in members:
         if member.person not in persons:
             persons.append(member.person)
+        keywords += [k for k in member.income_keywords if k not in keywords]
         for raw in member.accounts:
             role = member.role(raw)
             accounts.setdefault(
@@ -151,4 +155,5 @@ def build(members: Iterable[Member]) -> Household:
         own_ibans=frozenset(linked | extra),
         savings_keys=frozenset(savings_keys),
         persons=tuple(persons),
+        income_keywords=tuple(keywords),
     )

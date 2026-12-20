@@ -996,17 +996,12 @@ async def test_options_flow_validates_rules_and_reloads(
     await _setup(hass, entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
-    assert result["menu_options"] == ["general", "person", "goal"]
+    assert result["menu_options"] == ["general", "person", "household", "goal"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general"}
     )
     assert result["type"] == FlowResultType.FORM
-    base = {
-        "savings_account": "hash-savings",
-        "payday_day": 25,
-        "update_hours": 12,
-        "salary_keywords": "salaris",
-    }
+    base = {"savings_account": "hash-savings", "update_hours": 12}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**base, "rules": "boodschappen lidl"}
     )
@@ -1698,19 +1693,33 @@ async def test_goal_options_step(hass: HomeAssistant, entry: MockConfigEntry) ->
     assert hass.states.get("sensor.bank_savings_goal") is not None
 
 
-async def _general_page(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+async def _options_page(hass: HomeAssistant, entry: MockConfigEntry, page: str) -> dict:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     return await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "general"}
+        result["flow_id"], {"next_step_id": page}
     )
+
+
+async def _general_page(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    return await _options_page(hass, entry, "general")
 
 
 GENERAL = {
     "savings_account": "hash-savings",
-    "payday_day": 25,
     "update_hours": 8,
-    "salary_keywords": "salaris",
     "rules": "boodschappen: albert heijn, jumbo, lidl\nwonen: huur",
+}
+PERSON = {
+    "Betaalrekening ···4567": "person",
+    "Spaarrekening ···4321": "savings",
+    "salary_keywords": "salaris",
+    "payday_day": 25,
+    "payday_shift": "previous",
+    "december_day": 0,
+    "december_weekday": "none",
+    "income_min_gap_days": 12,
+    "income_amount": "last",
+    "allowance_day": 20,
 }
 
 
@@ -1721,9 +1730,7 @@ async def test_general_options_validate_brands_and_pattern(
     result = await _general_page(hass, entry)
     schema = result["data_schema"].schema
     defaults = {str(key): key.default() for key in schema if callable(key.default)}
-    assert defaults["payday_shift"] == "previous"
     assert defaults["holiday_country"] == "NL"
-    assert defaults["december_day"] == 0 and defaults["december_weekday"] == "none"
     assert defaults["store_brands"].startswith("albert heijn: Albert Heijn\n")
     assert "oranje spaarrekening" in defaults["savings_pattern"]
 
@@ -1758,10 +1765,42 @@ async def test_general_options_keep_a_savings_account_no_transfer_names(
     assert entry.options["savings_account"] == gone
 
 
+async def test_person_options_default_and_set_the_payday_rule(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    await _setup(hass, entry)
+    result = await _options_page(hass, entry, "person")
+    defaults = {str(key): key.default() for key in result["data_schema"].schema if callable(key.default)}
+    assert defaults["payday_shift"] == "previous"
+    assert defaults["december_day"] == 0 and defaults["december_weekday"] == "none"
+    assert defaults["allowance_day"] == 20 and defaults["income_amount"] == "last"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**PERSON, "payday_day": 23, "december_day": 19.0, "allowance_match": " benefit "},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (entry.options["payday_day"], entry.options["december_day"]) == (23, 19)
+    assert entry.options["allowance_match"] == "benefit"
+    assert [r.kind for r in entry.runtime_data.income_rules] == ["salary", "allowance"]
+    # The general page's options stay.
+    assert entry.options["savings_account"] == "hash-savings"
+
+
 async def test_general_options_set_the_payday_rule_brands_and_pattern(
     hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     freezer.move_to(NOW)
+    hass.config_entries.async_update_entry(
+        goal_entry,
+        options={
+            **goal_entry.options,
+            "payday_day": 23,  # Saturday 23 January 2027
+            "payday_shift": "none",
+            "december_day": 19,
+            "december_weekday": "friday",
+        },
+    )
     await _setup(hass, goal_entry)
     result = await _general_page(hass, goal_entry)
     result = await hass.config_entries.options.async_configure(
@@ -1769,11 +1808,7 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
         {
             **GENERAL,
             "savings_account": goal_entry.options["savings_account"],
-            "payday_day": 23,  # Saturday 23 January 2027
-            "payday_shift": "none",
             "holiday_country": "BE",
-            "december_day": 19,
-            "december_weekday": "friday",
             "store_brands": "jumbo: Supermarkt J\n",
             "savings_pattern": " oranje spaarrekening\\s+([a-z]\\d+) ",
         },
@@ -1781,7 +1816,6 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     options = goal_entry.options
-    assert (options["payday_day"], options["december_day"]) == (23, 19)
     assert options["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"
     assert goal_entry.options["goal_amount"] == 20_000  # the goal page's options stay
 

@@ -12,7 +12,7 @@ Errors keep the last good data on screen, with `last_error` set.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import asyncio
 import copy
@@ -21,7 +21,6 @@ import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
@@ -39,14 +38,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import bankquery, banklogic, goal, merchants, payday
+from . import bankquery, banklogic, goal, income, merchants, payday
 from .household import (
     Household,
     Member,
     account_key,
     account_label,
     account_tail,
-    build,
     default_savings_account,
 )
 from .store import FILENAME, Rows, TransactionStore
@@ -56,16 +54,17 @@ from .const import (
     BANK_MAX_PERIODS,
     BANK_STORAGE_VERSION,
     CONF_ACCOUNTS,
-    CONF_KIND,
     CONF_APPLICATION_ID,
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
     CONF_VALID_UNTIL,
+    DEFAULT_ALLOWANCE_DAY,
     DEFAULT_BUDGET_PATTERN,
     DEFAULT_DECEMBER_DAY,
     DEFAULT_DECEMBER_WEEKDAY,
     DEFAULT_FIXED_CATEGORIES,
     DEFAULT_HOLIDAY_COUNTRY,
+    DEFAULT_INCOME_AMOUNT,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
@@ -74,9 +73,11 @@ from .const import (
     DOMAIN,
     ISSUE_CONSENT_EXPIRING,
     ISSUE_KEY_REJECTED,
-    KIND_BANK,
     MIN_REFRESH_GAP_S,
     NO_SAVINGS_ACCOUNT,
+    OPT_ALLOWANCE_DAY,
+    OPT_ALLOWANCE_MATCH,
+    OPT_ALLOWANCE_PERSON,
     OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
@@ -85,6 +86,8 @@ from .const import (
     OPT_GOAL_DATE,
     OPT_HOLIDAY_COUNTRY,
     OPT_HOUSEHOLD_INCOME,
+    OPT_INCOME_AMOUNT,
+    OPT_INCOME_MIN_GAP_DAYS,
     OPT_OWN_IBANS,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
@@ -124,90 +127,19 @@ def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
 
 
-# --- what the bank entries share --------------------------------------------------
-
-BANKS = "banks"  # hass.data[DOMAIN] keys
-HOUSEHOLD = "household"
-
-
-@dataclass(slots=True)
-class Banks:
-    """The database every bank entry shares, open while one of them is loaded."""
-
-    db: TransactionStore
-    coordinators: dict[str, BankCoordinator] = field(default_factory=dict)
-    unsub_stop: CALLBACK_TYPE | None = None
-
-
-async def async_banks(hass: HomeAssistant) -> Banks:
-    """The shared state; the first caller opens the database."""
-    domain = hass.data.setdefault(DOMAIN, {})
-    if (banks := domain.get(BANKS)) is not None:
-        return banks
-    banks = domain[BANKS] = Banks(TransactionStore(hass.config.path(FILENAME)))
-
-    async def on_stop(_: Event) -> None:
-        banks.unsub_stop = None
-        await _async_close(hass, banks)
-
-    banks.unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
-    await banks.db.async_open()
-    return banks
+HOUSEHOLD = "household"  # hass.data[DOMAIN] key
 
 
 def household(hass: HomeAssistant) -> Household:
     return hass.data.get(DOMAIN, {}).get(HOUSEHOLD) or Household()
 
 
-@callback
-def async_rebuild_household(hass: HomeAssistant) -> None:
-    """A bank entry came or went: rebuild the household and re-sort every entry."""
-    coordinators = sorted(
-        hass.data[DOMAIN][BANKS].coordinators.values(),
-        key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id),
-    )
-    hass.data[DOMAIN][HOUSEHOLD] = build(c.member for c in coordinators)
-    for coordinator in coordinators:
-        coordinator.rederive()
-
-
-async def async_release(hass: HomeAssistant, entry_id: str | None) -> None:
-    """An entry is done with the database; the last one closes it."""
-    if (banks := hass.data.get(DOMAIN, {}).get(BANKS)) is None:
-        return
-    if banks.coordinators.pop(entry_id or "", None) is not None:
-        async_rebuild_household(hass)
-    if not banks.coordinators:
-        if banks.unsub_stop is not None:
-            banks.unsub_stop()
-        await _async_close(hass, banks)
-
-
-async def _async_close(hass: HomeAssistant, banks: Banks) -> None:
-    if hass.data.get(DOMAIN, {}).get(BANKS) is banks:
-        hass.data[DOMAIN].pop(BANKS)
-        await banks.db.async_close()
-
-
 async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the stored transactions and close the session (revokes the consent
-    where the bank allows). Accounts another bank entry also links stay."""
+    """Drop the stored read stamps and close the session (revokes the consent
+    where the bank allows)."""
     if (coordinator := getattr(entry, "runtime_data", None)) is not None:
         coordinator._closed = True
     await Store(hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}").async_remove()
-    others = {
-        account_key(a)
-        for other in hass.config_entries.async_entries(DOMAIN)
-        if other.entry_id != entry.entry_id and other.data.get(CONF_KIND) == KIND_BANK
-        for a in other.data.get(CONF_ACCOUNTS) or []
-    }
-    banks = await async_banks(hass)
-    try:
-        await banks.db.async_forget(
-            {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []} - others
-        )
-    finally:
-        await async_release(hass, None)
     for kind in (ISSUE_CONSENT_EXPIRING, ISSUE_KEY_REJECTED):
         ir.async_delete_issue(hass, DOMAIN, issue_id(kind, entry))
     if not (session_id := entry.data.get(CONF_SESSION_ID)):
@@ -277,6 +209,27 @@ def payday_rule(options: Mapping[str, Any]) -> payday.PaydayRule:
     )
 
 
+def income_rules(
+    options: Mapping[str, Any], person: str, salary: list[str], rule: payday.PaydayRule
+) -> tuple[income.IncomeRule, ...]:
+    """This entry's salary, and its allowance when one is set."""
+    gap = int(options.get(OPT_INCOME_MIN_GAP_DAYS) or payday.MIN_PERIOD_DAYS)
+    amount = options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT)
+    rules = [income.IncomeRule(person, tuple(salary), rule, "salary", gap, amount)]
+    if allowance := banklogic.parse_keywords(options.get(OPT_ALLOWANCE_MATCH, "")):
+        rules.append(
+            income.IncomeRule(
+                str(options.get(OPT_ALLOWANCE_PERSON) or person),
+                tuple(allowance),
+                payday.PaydayRule(day=int(options.get(OPT_ALLOWANCE_DAY, DEFAULT_ALLOWANCE_DAY)), shift="none"),
+                "allowance",
+                gap,
+                amount,
+            )
+        )
+    return tuple(rules)
+
+
 def holiday_check(country: str, year: int) -> payday.HolidayCheck:
     """The public holidays of `country` around `year`. Loads the country's
     calendar and its translations from disk: run it in the executor."""
@@ -332,18 +285,22 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.salary_keywords = banklogic.parse_keywords(
             options.get(OPT_SALARY_KEYWORDS, banklogic.DEFAULT_SALARY_KEYWORDS)
         )
+        self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
         self.savings_key: str = options.get(
             OPT_SAVINGS_ACCOUNT, default_savings_account(self.accounts)
         )
+        self.payday_rule = payday_rule(options)
+        self.income_rules = income_rules(options, self.person, self.salary_keywords, self.payday_rule)
         self.member = Member(
             entry_id=entry.entry_id,
-            person=str(options.get(OPT_PERSON_NAME) or entry.title),
+            person=self.person,
             accounts=tuple(self.accounts),
             roles=dict(options.get(OPT_ACCOUNT_ROLES) or {}),
             extra_ibans=str(options.get(OPT_OWN_IBANS) or ""),
             savings_account=self.savings_key,
+            income_keywords=tuple(k for rule in self.income_rules for k in rule.keywords),
         )
         self._by_key = {account_key(a): a for a in self.accounts}
         self.fixed_categories = [
@@ -351,11 +308,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for c in options.get(OPT_FIXED_CATEGORIES, DEFAULT_FIXED_CATEGORIES)
             if c in self.categories
         ]
-        self.payday_rule = payday_rule(options)
         self.holiday_country = str(
             options.get(OPT_HOLIDAY_COUNTRY) or hass.config.country or DEFAULT_HOLIDAY_COUNTRY
         )
-        self._is_holiday: payday.HolidayCheck = payday.no_holidays
+        self.is_holiday: payday.HolidayCheck = payday.no_holidays
         # The options flow checks both; a broken value from elsewhere falls back.
         try:
             self.brands = merchants.parse_brands(
@@ -399,7 +355,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
-        self._is_holiday = await self.hass.async_add_executor_job(
+        self.is_holiday = await self.hass.async_add_executor_job(
             holiday_check, self.holiday_country, dt_util.now().year
         )
         self._unsubs.append(
@@ -462,6 +418,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             new and new.attributes.get("day"),
         ):
             self._rederive()
+
+    @property
+    def view(self) -> _View | None:
+        """What the last derivation worked from; None before the first."""
+        return self._view
 
     @callback
     def rederive(self) -> None:
@@ -825,7 +786,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             rules=self.rules,
             categories=self.categories,
             own_ibans=home.own_ibans,
-            salary_keywords=self.salary_keywords,
+            salary_keywords=list(home.income_keywords or self.salary_keywords),
             savings_ibans=home.savings_ibans,
             savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
@@ -836,7 +797,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         today = dt_util.now().date()
         pairs = self._classified()
         classified = [item for _, item in pairs]
-        salaries = sorted((i for i in classified if i.kind == "salary"), key=lambda i: i.tx["d"])
+        # Regular income is anyone's salary or allowance; this entry's period is its own salary.
+        salaries = sorted(
+            (
+                i
+                for i in classified
+                if i.kind == "salary" and banklogic.matches_any(i.tx, self.salary_keywords)
+            ),
+            key=lambda i: i.tx["d"],
+        )
         salary_days = [date.fromisoformat(i.tx["d"]) for i in salaries]
         period = payday.current_period(
             today,
@@ -844,7 +813,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             override=self._override(),
             fallback_day=self._payday(),
             rule=self.payday_rule,
-            is_holiday=self._is_holiday,
+            is_holiday=self.is_holiday,
         )
         if period.from_salary:
             bounds = payday.period_bounds(payday.salary_starts(salary_days), today, BANK_MAX_PERIODS)
@@ -948,7 +917,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 fixed=fixed_per_period,
             )
             budget, counts = goal.goal_budget(
-                target, period, inputs, self.payday_rule, self._is_holiday
+                target, period, inputs, self.payday_rule, self.is_holiday
             )
             result.mode = "goal"
             result.goal = goal.goal_summary(
@@ -997,13 +966,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def periods_view(self, count: int) -> list[dict[str, Any]]:
         """The last `count` periods, oldest first; the running one ends today."""
         return copy.deepcopy(self._current_view().rows[-count:])
-
-    def query_inputs(
-        self,
-    ) -> tuple[list[tuple[str, banklogic.Classified]], bankquery.Bounds, bankquery.QueryRules]:
-        view = self._current_view()
-        rules = bankquery.QueryRules(view.today, self.brands, self.query_accounts)
-        return view.pairs, view.bounds, rules
 
     def transactions(
         self,
