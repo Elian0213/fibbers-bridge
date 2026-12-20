@@ -14,6 +14,9 @@ From the salary-based period: `sensor.bank_next_payday`, `sensor.bank_wallet_tod
 `sensor.bank_wallet_week`, and with a goal `sensor.bank_savings_goal`. Breakdowns
 and history are websocket queries (bank_query, bank_periods), not sensors.
 Transaction lists are kept out of the recorder.
+
+The entry that hosts the household adds the household's sensors, on a device
+named Household: `sensor.household_savings`.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .bank import BankCoordinator, BankData, period_view
+from .bank_household import BANKS, HouseholdCoordinator, HouseholdData
 from .const import CONF_ASPSP, DOMAIN, OPT_GOAL_AMOUNT
 from .household import account_key, account_label
 
@@ -60,6 +64,9 @@ async def async_setup_entry(
         entities.append(SavingsGoalSensor(coordinator))
     entities.append(LastSyncSensor(coordinator))
     entities.append(AccessEndsSensor(coordinator))
+    host = hass.data[DOMAIN][BANKS].host
+    if host is not None and host.config_entry.entry_id == entry.entry_id:
+        entities.extend(cls(host) for cls in (HouseholdSavingsSensor,))
     _remove_stale(hass, entry, {e.unique_id for e in entities})
     async_add_entities(entities)
 
@@ -335,3 +342,56 @@ class SavingsGoalSensor(_DerivedMoney):
         goal = dict(self._data.goal or {})
         goal.pop("balance", None)
         return goal
+
+
+# --- the household ----------------------------------------------------------------------
+
+
+class _HouseholdEntity(CoordinatorEntity[HouseholdCoordinator], SensorEntity):
+    """A household sensor: one per household, whichever entry hosts it."""
+
+    _attr_has_entity_name = True
+    _key: str
+
+    def __init__(self, coordinator: HouseholdCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"household_{self._key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, "household")},
+            name="Household",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def _data(self) -> HouseholdData:
+        return self.coordinator.data
+
+
+class _HouseholdMoney(_HouseholdEntity):
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return self._data.currency if self.coordinator.data else "EUR"
+
+
+class HouseholdSavingsSensor(_HouseholdMoney):
+    """The household's savings, month by month, and the pace to the goal."""
+
+    _key = "savings"
+    _attr_translation_key = "household_savings"
+    _attr_icon = "mdi:piggy-bank-outline"
+    _attr_state_class = SensorStateClass.TOTAL
+    _unrecorded_attributes = frozenset({"months"})
+
+    @property
+    def native_value(self) -> float | None:
+        return self._data.savings["balance"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attributes = dict(self._data.savings)
+        attributes.pop("balance")
+        attributes.pop("needed_this_period")
+        return attributes

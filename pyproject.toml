@@ -35,6 +35,7 @@ files = [
     "custom_components/fibbers_bridge/income.py",
     "custom_components/fibbers_bridge/merchants.py",
     "custom_components/fibbers_bridge/payday.py",
+    "custom_components/fibbers_bridge/savings.py",
     "custom_components/fibbers_bridge/store.py",
 ]
 follow_imports = "silent"

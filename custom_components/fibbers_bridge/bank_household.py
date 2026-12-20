@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -22,7 +23,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import fixed_costs, income, merchants, payday
+from . import fixed_costs, income, merchants, payday, savings
 from .bank import HOUSEHOLD, BankCoordinator, household
 from .banklogic import Classified
 from .const import (
@@ -32,7 +33,11 @@ from .const import (
     DOMAIN,
     KIND_BANK,
     OPT_FIXED_COSTS,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
     OPT_MAIN_EARNER,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
 )
 from .household import account_key, build
 from .store import FILENAME, TransactionStore
@@ -161,6 +166,10 @@ class HouseholdData:
     fixed_costs: list[fixed_costs.FixedCost]
     pairs: list[tuple[str, Classified]]  # (account key, classified), every entry, once
     bounds: list[tuple[date, date]]  # household periods, oldest first; the last ends today
+    balances: dict[str, float]  # per account
+    currency: str
+    flows: list[savings.Flow]  # into savings (+) and out (−)
+    savings: dict[str, Any]  # balance, pace, last withdrawal and months
 
 
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
@@ -200,11 +209,16 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
         pairs: dict[str, tuple[str, Classified]] = {}
         incomes: list[income.Income] = []
+        balances: dict[str, float] = {}
+        currency = "EUR"
         for member in members:
-            view = member.view
+            view, data = member.view, member.data
             assert view is not None
             for account, item in view.pairs:
                 pairs.setdefault(item.key, (account, item))
+            for account, (amount, unit) in data.balances.items():
+                balances.setdefault(account, amount)
+                currency = unit
             received = [item.tx for _, item in view.pairs if item.kind in INCOME_KINDS]
             for rule in member.income_rules:
                 if (found := income.expected(rule, received, today, member.is_holiday)) is not None:
@@ -224,6 +238,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             _LOGGER.warning("Fixed-cost edits ignored: %s", err)
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
+        flows = self._flows(members, pairs.values())
         return HouseholdData(
             today=today,
             period=period,
@@ -232,7 +247,72 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             fixed_costs=costs,
             pairs=list(pairs.values()),
             bounds=bounds,
+            balances=balances,
+            currency=currency,
+            flows=flows,
+            savings=self._savings(flows, balances, period, main, today),
         )
+
+    def _flows(
+        self, members: list[BankCoordinator], pairs: Iterable[tuple[str, Classified]]
+    ) -> list[savings.Flow]:
+        """The linked savings accounts' transactions, and transfers to unlinked ones."""
+        home = household(self.hass)
+        # An account two entries link is stored once, under the same keys.
+        linked = {
+            (account, key): tx
+            for account in home.keys("savings")
+            for member in members
+            for key, tx in member.stored(account).items()
+        }
+        flows = [(date.fromisoformat(tx["d"]), tx["a"]) for tx in linked.values()]
+        flows += [
+            (date.fromisoformat(item.tx["d"]), -item.tx["a"])
+            for _, item in pairs
+            if item.kind == "savings" and item.tx.get("iban") not in home.savings_ibans
+        ]
+        return sorted(flows)
+
+    def _savings(
+        self,
+        flows: list[savings.Flow],
+        balances: dict[str, float],
+        period: payday.Period,
+        main: income.Income | None,
+        today: date,
+    ) -> dict[str, Any]:
+        options = self.config_entry.options
+        linked = [balances[k] for k in household(self.hass).keys("savings") if k in balances]
+        anchor = None
+        if (day := dt_util.parse_date(str(options.get(OPT_SAVINGS_ANCHOR_DATE) or ""))) is not None:
+            anchor = savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), day)
+        now = savings.balance(sum(linked) if linked else None, flows, anchor)
+        goal = None
+        amount = float(options.get(OPT_GOAL_AMOUNT) or 0)
+        when = dt_util.parse_date(str(options.get(OPT_GOAL_DATE) or ""))
+        if amount > 0 and when is not None and when > today:
+            goal = savings.Goal(amount, when)
+        rule = main.payday if main else payday.PaydayRule(day=self._host.payday_rule.day)
+        paydays = (
+            payday.paydays_through(period.next_payday, goal.day, rule, self._host.is_holiday)
+            if goal
+            else []
+        )
+        withdrawn = savings.last_withdrawal(flows)
+        return {
+            "balance": now,
+            **savings.pace(goal, now, flows, paydays, period.start, today),
+            "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
+            "months": savings.months(flows, now or 0.0, today),
+        }
+
+    def spending(self) -> list[tuple[date, float, str]]:
+        """(day, amount, name) of every spending transaction, for `bank_savings`."""
+        return [
+            (date.fromisoformat(item.tx["d"]), -item.tx["a"], merchants.clean_name(item.tx["shop"]))
+            for _, item in (self.data.pairs if self.data else [])
+            if item.kind == "spend"
+        ]
 
     def _debits(self, pairs: Iterable[tuple[str, Classified]]) -> list[fixed_costs.Debit]:
         home = household(self.hass)

@@ -55,6 +55,7 @@ class Income:
 
     person: str
     kind: str
+    payday: PaydayRule
     starts: tuple[date, ...]  # each payment day, later ones within the gap left out
     last_amount: float | None
     next_date: date
@@ -121,6 +122,7 @@ def expected(
     return Income(
         person=rule.person,
         kind=rule.kind,
+        payday=rule.payday,
         starts=starts,
         last_amount=main[-1] if main else None,
         next_date=next_date,

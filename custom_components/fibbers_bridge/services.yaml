@@ -830,6 +830,24 @@ bank_accounts:
         config_entry:
           integration: fibbers_bridge
 
+bank_savings:
+  name: Bank savings
+  description: >-
+    The household's savings: the balance, in and out per month, and each
+    withdrawal with the largest spending in the three days after it, what it was
+    probably for. Admin only.
+  fields:
+    months:
+      name: Months
+      description: How many, up to 13 (default 12).
+      required: false
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 13
+          mode: box
+
 bank_set_savings_account:
   name: Set savings account
   description: >-

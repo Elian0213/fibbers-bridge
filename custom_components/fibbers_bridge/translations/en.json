@@ -622,6 +622,16 @@
         }
       }
     },
+    "bank_savings": {
+      "name": "Bank savings",
+      "description": "The household's savings: the balance, in and out per month, and each withdrawal with what it was probably for (the largest spending in the three days after it).",
+      "fields": {
+        "months": {
+          "name": "Months",
+          "description": "How many, up to 13 (default 12)."
+        }
+      }
+    },
     "bank_set_savings_account": {
       "name": "Set savings account",
       "description": "Choose the savings account of the goal: a linked account or one from bank_accounts. Transfers to and from it count as saving.",
@@ -726,11 +736,15 @@
         "description": "Shared by every bank of the household, and set here on the bank added first.",
         "data": {
           "main_earner": "Main earner",
-          "fixed_costs": "Fixed costs"
+          "fixed_costs": "Fixed costs",
+          "savings_anchor_amount": "Savings on a date",
+          "savings_anchor_date": "That date"
         },
         "data_description": {
           "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
-          "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional)."
+          "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional).",
+          "savings_anchor_amount": "Only without a linked savings account: its balance on the date below. Transfers to and from savings after that date are added.",
+          "savings_anchor_date": "The day of that balance, after that day's transfers."
         }
       },
       "goal": {
@@ -828,6 +842,9 @@
       },
       "savings_goal": {
         "name": "Savings goal"
+      },
+      "household_savings": {
+        "name": "Savings"
       }
     }
   },

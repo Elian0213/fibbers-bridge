@@ -100,6 +100,8 @@ from .const import (
     OPT_INCOME_MIN_GAP_DAYS,
     OPT_MAIN_EARNER,
     OPT_PERSON_NAME,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
     OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
@@ -147,6 +149,10 @@ FALLBACK_COUNTRIES = (
 
 # Account fields worth keeping in the entry. The holder's name and address that
 # some banks return are left out: nothing here needs them.
+MONEY = NumberSelectorConfig(
+    min=0, max=10_000_000, step=1, unit_of_measurement="€", mode=NumberSelectorMode.BOX
+)
+
 _ACCOUNT_FIELDS = (
     "uid",
     "identification_hash",
@@ -581,19 +587,33 @@ class BankOptionsFlow(OptionsFlow):
                     {
                         OPT_MAIN_EARNER: user_input.get(OPT_MAIN_EARNER) or "",
                         OPT_FIXED_COSTS: user_input.get(OPT_FIXED_COSTS) or "",
+                        OPT_SAVINGS_ANCHOR_AMOUNT: float(
+                            user_input.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0
+                        ),
+                        OPT_SAVINGS_ANCHOR_DATE: user_input.get(OPT_SAVINGS_ANCHOR_DATE) or "",
                     }
                 )
 
         opts = {**self.config_entry.options, **(user_input or {})}
         persons = list(household_of(self.hass).persons)
+
+        def suggested(key: str) -> dict[str, Any]:
+            return {"suggested_value": opts.get(key) or None}
+
         schema = vol.Schema(
             {
+                vol.Optional(OPT_MAIN_EARNER, description=suggested(OPT_MAIN_EARNER)): SelectSelector(
+                    SelectSelectorConfig(options=persons)
+                ),
+                vol.Optional(OPT_FIXED_COSTS, description=suggested(OPT_FIXED_COSTS)): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
                 vol.Optional(
-                    OPT_MAIN_EARNER, description={"suggested_value": opts.get(OPT_MAIN_EARNER) or None}
-                ): SelectSelector(SelectSelectorConfig(options=persons)),
+                    OPT_SAVINGS_ANCHOR_AMOUNT, description=suggested(OPT_SAVINGS_ANCHOR_AMOUNT)
+                ): NumberSelector(MONEY),
                 vol.Optional(
-                    OPT_FIXED_COSTS, description={"suggested_value": opts.get(OPT_FIXED_COSTS) or None}
-                ): TextSelector(TextSelectorConfig(multiline=True)),
+                    OPT_SAVINGS_ANCHOR_DATE, description=suggested(OPT_SAVINGS_ANCHOR_DATE)
+                ): DateSelector(),
             }
         )
         return self.async_show_form(step_id="household", data_schema=schema, errors=errors)
@@ -793,9 +813,7 @@ class BankOptionsFlow(OptionsFlow):
             value = opts.get(key, default)
             return {"suggested_value": value} if value not in (None, "") else {}
 
-        money = NumberSelectorConfig(
-            min=0, max=10_000_000, step=1, unit_of_measurement="€", mode=NumberSelectorMode.BOX
-        )
+        money = MONEY
         schema = vol.Schema(
             {
                 vol.Optional(OPT_GOAL_AMOUNT, description=suggested(OPT_GOAL_AMOUNT)): (

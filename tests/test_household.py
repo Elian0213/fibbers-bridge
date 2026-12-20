@@ -15,6 +15,7 @@ import pytest
 
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -139,6 +140,8 @@ def entries(hass: HomeAssistant, pem: str) -> tuple[MockConfigEntry, MockConfigE
         december_weekday="friday",
         allowance_match="allowance",
         allowance_day=15,
+        goal_amount=8000,
+        goal_date="2027-06-25",
     )
     b = _entry(
         "b",
@@ -356,3 +359,72 @@ async def test_the_next_entry_hosts_when_the_host_is_removed(
     banks = hass.data[DOMAIN][BANKS]
     assert banks.host is not None and banks.host.config_entry.entry_id == "entry-b"
     assert _household(hass).main.person == "Person B"
+
+
+async def test_household_savings_sensor_and_service(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    state = hass.states.get("sensor.household_savings")
+    assert float(state.state) == 5000
+    attributes = state.attributes
+    assert (attributes["goal"], attributes["goal_date"], attributes["paydays_left"]) == (
+        8000,
+        "2027-06-25",
+        6,
+    )
+    assert attributes["needed_per_payday"] == 500
+    assert (attributes["projected_at_goal_date"], attributes["shortfall"]) == (5900, 2100)
+    assert attributes["last_withdrawal"] == "2026-12-19"
+    assert attributes["months"][-1] == {
+        "month": "2026-12",
+        "in": 300,
+        "out": 200,
+        "net": 100,
+        "balance": 5000,
+    }
+    assert "needed_this_period" not in attributes
+    # Only the host has the household's sensors, on one Household device.
+    entity = er.async_get(hass).async_get("sensor.household_savings")
+    assert entity.config_entry_id == "entry-a" and entity.unique_id == "household_savings"
+
+    result = await hass.services.async_call(
+        DOMAIN, "bank_savings", {"months": 2}, blocking=True, return_response=True
+    )
+    assert result["balance"] == 5000
+    assert [m["month"] for m in result["months"]] == ["2026-11", "2026-12"]
+    assert result["withdrawals"] == [
+        {
+            "date": "2026-12-19",
+            "amount": 200,
+            "probably_for": {"name": "Electronics Shop", "amount": 180, "date": "2026-12-20"},
+        }
+    ]
+    # "Probably for" stays out of entity state.
+    assert "Electronics" not in str(state.attributes)
+
+
+async def test_periods_split_fixed_costs_from_variable_spending(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    result = await hass.services.async_call(
+        DOMAIN, "bank_periods", {"count": 2}, blocking=True, return_response=True
+    )
+    previous, current = result["periods"]
+    assert (previous["start"], previous["end"]) == ("2026-11-25", "2026-12-17")
+    assert current == {
+        "start": "2026-12-18",
+        "end": "2026-12-20",
+        "days": 3,
+        "income": 3000,
+        "fixed": 25,  # the phone company
+        "variable": 275,  # the supermarket and the electronics shop
+        "per_day": 91.67,
+        "savings_net": 100,
+        "categories": {"overig": 300},
+    }
+    # Insurance, rent, streaming and energy fell in the previous period.
+    assert previous["fixed"] == 130 + 1200 + 15 + 110

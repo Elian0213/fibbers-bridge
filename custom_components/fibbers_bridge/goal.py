@@ -15,7 +15,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -228,13 +228,14 @@ def what_if(summary: dict[str, Any], per_days: Iterable[float]) -> list[dict[str
 
 
 def periods_table(
-    classified: list[Classified],
+    classified: Iterable[Classified],
     bounds: list[tuple[date, date]],
-    fixed: set[str],
-    flex: set[str],
+    is_fixed: Callable[[Classified], bool],
     savings_flows: list[tuple[date, float]],
 ) -> list[dict[str, Any]]:
-    """One row per salary-to-salary period, oldest first (`end` inclusive)."""
+    """One row per salary-to-salary period, oldest first (`end` inclusive). Spending
+    `is_fixed` doesn't pick is variable."""
+    classified = list(classified)
     rows = []
     for start, end in bounds:
         income = fixed_total = variable = 0.0
@@ -246,9 +247,9 @@ def periods_table(
                 income += item.tx["a"]
             elif item.kind in SPEND_KINDS and item.category != SAVINGS_CATEGORY:
                 cats[item.category or ""] += _spent(item)
-                if item.category in fixed:
+                if is_fixed(item):
                     fixed_total += _spent(item)
-                elif item.category in flex:
+                else:
                     variable += _spent(item)
         days = (end - start).days + 1
         rows.append(

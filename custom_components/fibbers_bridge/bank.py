@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import asyncio
-import copy
 import logging
 import re
 from typing import Any
@@ -418,6 +417,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             new and new.attributes.get("day"),
         ):
             self._rederive()
+
+    def stored(self, account: str) -> Rows:
+        """One account's transactions as stored."""
+        return self._transactions.get(account) or {}
 
     @property
     def view(self) -> _View | None:
@@ -827,7 +830,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             pairs=pairs,
             period=period,
             bounds=bounds,
-            rows=goal.periods_table(classified, bounds, fixed, flex, flows),
+            rows=goal.periods_table(classified, bounds, lambda i: i.category in fixed, flows),
             flows=flows,
             by_day=goal.flex_by_day(classified, flex),
             fixed=fixed,
@@ -962,10 +965,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             "goal": result.goal,
             "what_if": goal.what_if(result.goal, per_day or []) if result.goal else [],
         }
-
-    def periods_view(self, count: int) -> list[dict[str, Any]]:
-        """The last `count` periods, oldest first; the running one ends today."""
-        return copy.deepcopy(self._current_view().rows[-count:])
 
     def transactions(
         self,

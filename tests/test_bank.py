@@ -1520,9 +1520,10 @@ async def test_periods_websocket_and_service(
         "end": "2026-12-20",
         "days": 3,
         "income": 3_000,
-        "fixed": 600,
-        "variable": 180,
-        "per_day": 60,
+        # One rent payment isn't a fixed cost yet: that takes three months.
+        "fixed": 0,
+        "variable": 780,
+        "per_day": 260,
         "savings_net": 300,
         "categories": {"boodschappen": 180, "wonen": 600},
     }
@@ -1629,6 +1630,7 @@ ADMIN_SERVICES = {
     "bank_query": ({}, True),
     "bank_budget": ({}, True),
     "bank_periods": ({}, True),
+    "bank_savings": ({}, True),
 }
 
 
@@ -1650,7 +1652,8 @@ async def test_new_bank_services_need_admin(
 
 
 @pytest.mark.parametrize(
-    "command", ["bank_transactions", "bank_query", "bank_budget", "bank_periods", "bank_accounts"]
+    "command",
+    ["bank_transactions", "bank_query", "bank_budget", "bank_periods", "bank_accounts", "bank_savings"],
 )
 async def test_bank_websocket_commands_need_admin(
     hass: HomeAssistant,

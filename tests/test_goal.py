@@ -97,7 +97,7 @@ def test_periods_table_shares_and_averages() -> None:
         (date(2026, 12, 18), date(2026, 12, 20)),
     ]
     flows = [(date(2026, 11, 28), 500.0)]
-    rows = g.periods_table(classified, bounds, FIXED, FLEX, flows)
+    rows = g.periods_table(classified, bounds, lambda i: i.category in FIXED, flows)
     first = rows[0]
     assert first["days"] == 33 and first["income"] == 3_000 and first["fixed"] == 900
     assert first["variable"] == 310 + 90 - 20

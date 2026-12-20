@@ -20,6 +20,7 @@ clear error instead of raising.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import date
 import logging
 from typing import Any
 
@@ -236,6 +237,9 @@ _BANK_PERIODS_FIELDS = {
     ),
 }
 _BANK_ACCOUNTS_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_SAVINGS_FIELDS = {
+    vol.Optional("months", default=12): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
+}
 _BANK_SET_SAVINGS_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Required("account"): cv.string,
@@ -352,6 +356,9 @@ async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.async_add_listener(lambda: async_household_changed(hass)))
     if host_entry_id(hass) == entry.entry_id:
+        if (previous := banks.host) is not None:
+            # An older entry came back: the one that stood in drops the household.
+            hass.config_entries.async_schedule_reload(previous.config_entry.entry_id)
         banks.host = HouseholdCoordinator(hass, entry, banks)
         await banks.host.async_config_entry_first_refresh()
     else:
@@ -736,8 +743,37 @@ async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Conte
 
 
 async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    coordinator = _bank_coordinators(hass, data.get("entry_id"))[0]
-    return {"periods": coordinator.periods_view(data["count"])}
+    """Per household period: income, fixed costs, variable spending and savings;
+    with entry_id only that bank's accounts."""
+    from .goal import periods_table  # noqa: PLC0415
+
+    accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
+    home = _household_data(hass)
+    fixed = {key for cost in home.fixed_costs for key in cost.keys}
+    rows = periods_table(
+        (item for account, item in home.pairs if account in accounts),
+        home.bounds[-data["count"] :],
+        lambda item: item.key in fixed,
+        home.flows,
+    )
+    return {"periods": rows}
+
+
+async def _bank_savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The household's savings per month, and its withdrawals with what each was
+    probably for."""
+    from . import savings  # noqa: PLC0415
+    from .bank_household import BANKS  # noqa: PLC0415
+
+    home = _household_data(hass)
+    months = savings.months(home.flows, home.savings["balance"] or 0.0, home.today, data["months"])
+    since = date.fromisoformat(f"{months[0]['month']}-01")
+    host = hass.data[DOMAIN][BANKS].host
+    return {
+        "balance": home.savings["balance"],
+        "months": months,
+        "withdrawals": savings.withdrawals(home.flows, host.spending(), since),
+    }
 
 
 async def _bank_accounts(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -814,6 +850,7 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
     ("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, _ONLY, True),
     ("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, _ONLY, True),
     ("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, _ONLY, True),
+    ("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, _ONLY, True),
     ("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, _NONE, True),
     ("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, _NONE, True),
 )
@@ -955,4 +992,5 @@ _WS_COMMANDS = (
     _ws("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
     _ws("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
     _ws("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
+    _ws("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
 )

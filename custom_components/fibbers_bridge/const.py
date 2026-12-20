@@ -158,6 +158,8 @@ OPT_ALLOWANCE_PERSON = "allowance_person"
 # The household, on its oldest bank entry (options step "household")
 OPT_MAIN_EARNER = "main_earner"
 OPT_FIXED_COSTS = "fixed_costs"
+OPT_SAVINGS_ANCHOR_AMOUNT = "savings_anchor_amount"
+OPT_SAVINGS_ANCHOR_DATE = "savings_anchor_date"
 # The savings goal (options step "goal")
 OPT_GOAL_AMOUNT = "goal_amount"
 OPT_GOAL_DATE = "goal_date"
