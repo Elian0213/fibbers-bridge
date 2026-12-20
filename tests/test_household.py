@@ -8,6 +8,7 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 from __future__ import annotations
 
 from datetime import date
+import sqlite3
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -15,9 +16,10 @@ import pytest
 
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.fibbers_bridge import household as hh
 from custom_components.fibbers_bridge.bank import HOUSEHOLD
@@ -428,3 +430,64 @@ async def test_periods_split_fixed_costs_from_variable_spending(
     }
     # Insurance, rent, streaming and energy fell in the previous period.
     assert previous["fixed"] == 130 + 1200 + 15 + 110
+
+
+async def test_day_budget_sensor_service_and_history(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    today = round(4350 / 11, 2)  # 4,480 at the start of today − the insurance, over 11 days
+    state = hass.states.get("sensor.household_day_budget")
+    assert float(state.state) == round(today - 180, 2)
+    attributes = state.attributes
+    assert attributes["today"] == {"date": "2026-12-20", "budget": today, "spent": 180, "left": round(today - 180, 2)}
+    assert attributes["tomorrow"]["budget"] == 417
+    christmas = attributes["week_from_tomorrow"]["days"][4]
+    assert christmas["date"] == "2026-12-25" and christmas["note_key"] == "holiday"
+    assert christmas["note_params"]["name"]
+    assert attributes["next_income"] == {"date": "2026-12-31", "person": "Person B", "amount": 2000}
+    assert attributes["explanation_key"] == "until_income"
+    assert attributes["period"]["days_total"] == 38
+    assert attributes["currency"] == "EUR"
+    assert {c["name"]: c["status"] for c in attributes["fixed_costs"]}["Phone Company"] == "paid"
+    assert [i["person"] for i in attributes["incomes"]] == ["Person A", "Person A", "Person B"]
+
+    ahead = await hass.services.async_call(
+        DOMAIN, "bank_day_budget", {"date": "2026-12-31"}, blocking=True, return_response=True
+    )
+    assert ahead["today"]["budget"] == round((2000 - 1215 - 342.86) / 15, 2)
+    with pytest.raises(ServiceValidationError, match="62"):
+        await hass.services.async_call(
+            DOMAIN, "bank_day_budget", {"date": "2027-06-01"}, blocking=True, return_response=True
+        )
+
+    # Today's budget is kept, for next week's look back.
+    await hass.async_block_till_done(wait_background_tasks=True)
+    with sqlite3.connect(hass.config.path("fibbers_bridge.db")) as conn:
+        kept = conn.execute("SELECT date, budget FROM budget_history").fetchall()
+    assert kept == [("2026-12-20", today)]
+
+
+async def test_last_week_reads_the_kept_budgets_after_a_restart(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    kept = hass.states.get("sensor.household_day_budget").attributes["today"]["budget"]
+    await hass.config_entries.async_reload("entry-a")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    freezer.move_to("2026-12-28T12:00:00+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    last_week = hass.states.get("sensor.household_day_budget").attributes["last_week"]
+    assert (last_week["start"], last_week["end"]) == ("2026-12-21", "2026-12-27")
+    freezer.move_to("2027-01-04T12:00:00+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    days = hass.states.get("sensor.household_day_budget").attributes["last_week"]["days"]
+    assert days[0]["date"] == "2026-12-28" and days[0]["budget"] is not None
+    result = await hass.services.async_call(
+        DOMAIN, "bank_day_budget", {"date": "2026-12-20"}, blocking=True, return_response=True
+    )
+    assert result["today"]["budget"] == kept

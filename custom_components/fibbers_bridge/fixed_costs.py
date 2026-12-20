@@ -58,19 +58,19 @@ class FixedCost:
     def status(self, period_start: date) -> str:
         return "paid" if self.last_paid and self.last_paid >= period_start else "open"
 
-    def due(self, start: date, end: date) -> list[date]:
-        """When it falls due in [start, end] and isn't paid yet. One that's overdue
-        counts on `start`."""
+    def due(self, start: date, end: date, today: date) -> list[date]:
+        """When it falls due in [start, end], from the first time after it was last
+        paid. One that's overdue counts today."""
         if self.last_paid is None:
-            first = clamped(start.year, start.month, self.day)
-            if first < start:
-                first = clamped(start.year, start.month + 1, self.day)
+            day = clamped(today.year, today.month, self.day)
+            if day < today:
+                day = clamped(today.year, today.month + 1, self.day)
         else:
-            first = clamped(self.last_paid.year, self.last_paid.month + 1, self.day)
+            day = clamped(self.last_paid.year, self.last_paid.month + 1, self.day)
         out = []
-        day = first
         while day <= end:
-            out.append(max(day, start))
+            if (when := max(day, today)) >= start:
+                out.append(when)
             day = clamped(day.year, day.month + 1, self.day)
         return out
 
@@ -191,9 +191,9 @@ def apply(costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit]) -> 
     return sorted(out, key=lambda c: c.name.lower())
 
 
-def open_total(costs: Iterable[FixedCost], start: date, end: date) -> float:
+def open_total(costs: Iterable[FixedCost], start: date, end: date, today: date) -> float:
     """What the costs still ask in [start, end]."""
-    return round(sum(c.amount * len(c.due(start, end)) for c in costs), 2)
+    return round(sum(c.amount * len(c.due(start, end, today)) for c in costs), 2)
 
 
 def per_month(costs: Iterable[FixedCost]) -> float:

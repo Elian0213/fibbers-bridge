@@ -52,13 +52,15 @@ def test_monthly_debits_are_found_and_weekly_shopping_is_not() -> None:
 def test_what_falls_due_before_the_period_ends() -> None:
     costs = {c.name: c for c in fc.detect(debits(), data.TODAY)}
     start, end = data.TODAY, PERIOD[1]
-    assert costs["Insurer"].due(start, end) == [date(2026, 12, 26)]
+    assert costs["Insurer"].due(start, end, start) == [date(2026, 12, 26)]
     # Paid on the 19th, so the next one is January's.
-    assert costs["Phone Company"].due(start, end) == [date(2027, 1, 19)]
-    assert costs["Landlord"].due(start, date(2026, 12, 31)) == []
-    # Overdue counts today.
-    assert costs["Insurer"].due(date(2026, 12, 30), end) == [date(2026, 12, 30)]
-    assert fc.open_total(costs.values(), start, end) == 1480
+    assert costs["Phone Company"].due(start, end, start) == [date(2027, 1, 19)]
+    assert costs["Landlord"].due(start, date(2026, 12, 31), start) == []
+    # Overdue counts today, and not again later.
+    late = date(2026, 12, 30)
+    assert costs["Insurer"].due(late, end, late) == [late]
+    assert costs["Insurer"].due(date(2027, 1, 2), end, late) == []
+    assert fc.open_total(costs.values(), start, end, start) == 1480
     assert fc.per_month(costs.values()) == 1480
 
 
@@ -81,9 +83,9 @@ def test_edits_leave_out_rename_and_add() -> None:
     assert names == ["Club", "Energy Company", "Gym", "Insurer", "Phone Company", "Rent"]
     gym = next(c for c in costs if c.name == "Gym")
     assert (gym.owner, gym.day, gym.amount, gym.last_paid) == ("Person A", 5, 30, None)
-    assert gym.due(data.TODAY, PERIOD[1]) == [date(2027, 1, 5)]
+    assert gym.due(data.TODAY, PERIOD[1], data.TODAY) == [date(2027, 1, 5)]
     club = next(c for c in costs if c.name == "Club")
-    assert club.owner is None and club.due(data.TODAY, PERIOD[1]) == [date(2026, 12, 31)]
+    assert club.owner is None and club.due(data.TODAY, PERIOD[1], data.TODAY) == [date(2026, 12, 31)]
 
 
 def test_an_added_cost_is_paid_by_debits_that_name_it() -> None:

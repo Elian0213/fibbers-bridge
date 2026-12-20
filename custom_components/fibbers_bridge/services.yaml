@@ -830,6 +830,19 @@ bank_accounts:
         config_entry:
           integration: fibbers_bridge
 
+bank_day_budget:
+  name: Bank day budget
+  description: >-
+    The household's day budget as a date sees it: that day, the next, the week
+    after it and the week before, with how it's worked out. Admin only.
+  fields:
+    date:
+      name: Date
+      description: Default today. Earlier days show the budget as it was then.
+      required: false
+      selector:
+        date:
+
 bank_savings:
   name: Bank savings
   description: >-

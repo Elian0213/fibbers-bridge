@@ -622,6 +622,16 @@
         }
       }
     },
+    "bank_day_budget": {
+      "name": "Bank day budget",
+      "description": "The household's day budget as a date sees it: that day, the next, the week after it and the week before, with how it's worked out.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "Default today. Earlier days show the budget as it was then."
+        }
+      }
+    },
     "bank_savings": {
       "name": "Bank savings",
       "description": "The household's savings: the balance, in and out per month, and each withdrawal with what it was probably for (the largest spending in the three days after it).",
@@ -738,13 +748,15 @@
           "main_earner": "Main earner",
           "fixed_costs": "Fixed costs",
           "savings_anchor_amount": "Savings on a date",
-          "savings_anchor_date": "That date"
+          "savings_anchor_date": "That date",
+          "tight_threshold": "Tight below"
         },
         "data_description": {
           "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
           "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional).",
           "savings_anchor_amount": "Only without a linked savings account: its balance on the date below. Transfers to and from savings after that date are added.",
-          "savings_anchor_date": "The day of that balance, after that day's transfers."
+          "savings_anchor_date": "The day of that balance, after that day's transfers.",
+          "tight_threshold": "A day budget under this is marked tight."
         }
       },
       "goal": {
@@ -845,6 +857,9 @@
       },
       "household_savings": {
         "name": "Savings"
+      },
+      "day_budget": {
+        "name": "Day budget"
       }
     }
   },

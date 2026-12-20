@@ -16,7 +16,7 @@ and history are websocket queries (bank_query, bank_periods), not sensors.
 Transaction lists are kept out of the recorder.
 
 The entry that hosts the household adds the household's sensors, on a device
-named Household: `sensor.household_savings`.
+named Household: `sensor.household_day_budget` and `sensor.household_savings`.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ async def async_setup_entry(
     entities.append(AccessEndsSensor(coordinator))
     host = hass.data[DOMAIN][BANKS].host
     if host is not None and host.config_entry.entry_id == entry.entry_id:
-        entities.extend(cls(host) for cls in (HouseholdSavingsSensor,))
+        entities.extend(cls(host) for cls in (DayBudgetSensor, HouseholdSavingsSensor))
     _remove_stale(hass, entry, {e.unique_id for e in entities})
     async_add_entities(entities)
 
@@ -395,3 +395,38 @@ class HouseholdSavingsSensor(_HouseholdMoney):
         attributes.pop("balance")
         attributes.pop("needed_this_period")
         return attributes
+
+
+class DayBudgetSensor(_HouseholdMoney):
+    """What's left to spend today, with tomorrow, the week ahead and the week before."""
+
+    _key = "day_budget"
+    _attr_translation_key = "day_budget"
+    _attr_icon = "mdi:wallet-outline"
+    _unrecorded_attributes = frozenset(
+        {
+            "today",
+            "tomorrow",
+            "week_from_tomorrow",
+            "last_week",
+            "period",
+            "next_income",
+            "explanation_params",
+            "incomes",
+            "fixed_costs",
+        }
+    )
+
+    @property
+    def native_value(self) -> float | None:
+        return self._data.day_budget["today"]["left"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self._data
+        return {
+            **data.day_budget,
+            "currency": data.currency,
+            "incomes": [i.as_dict() for i in data.incomes],
+            "fixed_costs": [c.as_dict(data.period.start) for c in data.fixed_costs],
+        }

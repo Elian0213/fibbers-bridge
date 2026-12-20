@@ -4,16 +4,17 @@
 the loaded entries. The household is rebuilt whenever an entry comes or goes.
 
 The oldest enabled bank entry hosts the household. Its `HouseholdCoordinator`
-works out incomes, fixed costs and the household's pay period whenever a bank
-entry updates, from what the entries hold; it never reads a bank. When the host
-goes, the next entry takes over.
+works out incomes, fixed costs, the household's pay period, savings and the day
+budget whenever a bank entry updates, from what the entries hold; it never reads
+a bank. Each day's budget is kept in the database, for last week's view. When
+the host goes, the next entry takes over.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 import logging
 from typing import Any
 
@@ -23,11 +24,12 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import fixed_costs, income, merchants, payday, savings
+from . import day_budget, fixed_costs, income, merchants, payday, savings
 from .bank import HOUSEHOLD, BankCoordinator, household
 from .banklogic import Classified
 from .const import (
     BANK_MAX_PERIODS,
+    DEFAULT_TIGHT_THRESHOLD,
     CONF_ACCOUNTS,
     CONF_KIND,
     DOMAIN,
@@ -38,6 +40,7 @@ from .const import (
     OPT_MAIN_EARNER,
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
+    OPT_TIGHT_THRESHOLD,
 )
 from .household import account_key, build
 from .store import FILENAME, TransactionStore
@@ -170,6 +173,12 @@ class HouseholdData:
     currency: str
     flows: list[savings.Flow]  # into savings (+) and out (−)
     savings: dict[str, Any]  # balance, pace, last withdrawal and months
+    plan: day_budget.Plan
+    spent: dict[date, float]  # variable spending per day
+    day_budget: dict[str, Any]  # day_budget.view for today
+
+    def day_budget_on(self, day: date) -> dict[str, Any]:
+        return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
 
 
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
@@ -182,6 +191,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} household", update_interval=None
         )
         self._banks = banks
+        self._history: dict[date, float] = {}  # the day budget as it was
+
+    async def _async_setup(self) -> None:
+        stored = await self._banks.db.async_budgets()
+        self._history = {date.fromisoformat(day): budget for day, budget in stored.items()}
 
     async def _async_update_data(self) -> HouseholdData:
         return self._compute()
@@ -189,6 +203,18 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     @callback
     def async_recompute(self) -> None:
         self.async_set_updated_data(self._compute())
+
+    @callback
+    def _remember(self, day: date, budget: float | None) -> None:
+        """Keep today's budget, for the days to come to look back on."""
+        if budget is None or self._history.get(day) == budget:
+            return
+        self._history[day] = budget
+        self.config_entry.async_create_background_task(
+            self.hass,
+            self._banks.db.async_set_budget(day.isoformat(), budget),
+            f"{DOMAIN} day budget history",
+        )
 
     @property
     def _host(self) -> BankCoordinator:
@@ -239,6 +265,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
         flows = self._flows(members, pairs.values())
+        saved = self._savings(flows, balances, period, main, today)
+        fixed_keys = {key for cost in costs for key in cost.keys}
+        spent: dict[date, float] = {}
+        for _, item in pairs.values():
+            if item.kind in ("spend", "refund") and item.key not in fixed_keys:
+                day = date.fromisoformat(item.tx["d"])
+                spent[day] = spent.get(day, 0.0) - item.tx["a"]
+        plan = self._plan(today, period, main, incomes, costs, balances, saved, spent)
+        self._remember(today, plan.budget(today))
         return HouseholdData(
             today=today,
             period=period,
@@ -250,8 +285,58 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             balances=balances,
             currency=currency,
             flows=flows,
-            savings=self._savings(flows, balances, period, main, today),
+            savings=saved,
+            plan=plan,
+            spent=spent,
+            day_budget=day_budget.view(plan, today, spent),
         )
+
+    def _plan(
+        self,
+        today: date,
+        period: payday.Period,
+        main: income.Income | None,
+        incomes: list[income.Income],
+        costs: list[fixed_costs.FixedCost],
+        balances: dict[str, float],
+        saved: dict[str, Any],
+        spent: dict[date, float],
+    ) -> day_budget.Plan:
+        host = self._host
+        home = household(self.hass)
+        # A late salary still ends the period: tomorrow, at the earliest.
+        end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
+        rule = main.payday if main else payday.PaydayRule(day=host.payday_rule.day)
+        after_end = payday.next_payday_after(end + timedelta(days=1), rule, host.is_holiday)
+        per_period = sum(i.amount or 0.0 for i in incomes)
+        next_period = day_budget.NextPeriod(
+            end + timedelta(days=1),
+            after_end - timedelta(days=1),
+            per_period - fixed_costs.per_month(costs) - (saved["needed_per_payday"] or 0.0),
+        )
+        current = sum(balances[k] for k in home.keys("person", "joint") if k in balances)
+        expected = [
+            day_budget.Expected(income.arrives(i, today), i.person, i.amount)
+            for i in income.upcoming(incomes, today, next_period.end)
+            if i.amount
+        ]
+        inputs = day_budget.Inputs(
+            today=today,
+            available=current + spent.get(today, 0.0),
+            spent_today=spent.get(today, 0.0),
+            period_start=period.start,
+            period_end=end,
+            incomes=tuple(expected),
+            fixed_costs=tuple(costs),
+            savings_needed=saved["needed_this_period"] or 0.0,
+            next_period=next_period,
+            tight_below=float(
+                self.config_entry.options.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)
+            ),
+            holiday=host.holiday_name,
+            income_known=any(i.starts for i in incomes),
+        )
+        return day_budget.plan(inputs, self._history)
 
     def _flows(
         self, members: list[BankCoordinator], pairs: Iterable[tuple[str, Classified]]

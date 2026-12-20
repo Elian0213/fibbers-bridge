@@ -1631,6 +1631,7 @@ ADMIN_SERVICES = {
     "bank_budget": ({}, True),
     "bank_periods": ({}, True),
     "bank_savings": ({}, True),
+    "bank_day_budget": ({}, True),
 }
 
 
@@ -1653,7 +1654,15 @@ async def test_new_bank_services_need_admin(
 
 @pytest.mark.parametrize(
     "command",
-    ["bank_transactions", "bank_query", "bank_budget", "bank_periods", "bank_accounts", "bank_savings"],
+    [
+        "bank_transactions",
+        "bank_query",
+        "bank_budget",
+        "bank_periods",
+        "bank_accounts",
+        "bank_savings",
+        "bank_day_budget",
+    ],
 )
 async def test_bank_websocket_commands_need_admin(
     hass: HomeAssistant,

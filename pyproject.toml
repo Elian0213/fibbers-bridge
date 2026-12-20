@@ -26,6 +26,7 @@ files = [
     "custom_components/fibbers_bridge/bank_sensor.py",
     "custom_components/fibbers_bridge/banklogic.py",
     "custom_components/fibbers_bridge/bankquery.py",
+    "custom_components/fibbers_bridge/day_budget.py",
     "custom_components/fibbers_bridge/diagnostics.py",
     "custom_components/fibbers_bridge/bank_household.py",
     "custom_components/fibbers_bridge/enablebanking.py",

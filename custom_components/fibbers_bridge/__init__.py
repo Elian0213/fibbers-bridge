@@ -20,7 +20,7 @@ clear error instead of raising.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, timedelta
 import logging
 from typing import Any
 
@@ -237,6 +237,8 @@ _BANK_PERIODS_FIELDS = {
     ),
 }
 _BANK_ACCOUNTS_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
+DAY_BUDGET_AHEAD_DAYS = 62
 _BANK_SAVINGS_FIELDS = {
     vol.Optional("months", default=12): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
 }
@@ -759,6 +761,18 @@ async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Cont
     return {"periods": rows}
 
 
+async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The day budget's attributes as that date sees them (default today)."""
+    home = _household_data(hass)
+    day = data.get("date") or home.today
+    back, ahead = timedelta(days=BANK_HISTORY_DAYS), timedelta(days=DAY_BUDGET_AHEAD_DAYS)
+    if not home.today - back <= day <= home.today + ahead:
+        raise ServiceValidationError(
+            f"date must be at most {BANK_HISTORY_DAYS} days back and {DAY_BUDGET_AHEAD_DAYS} ahead"
+        )
+    return home.day_budget_on(day)
+
+
 async def _bank_savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The household's savings per month, and its withdrawals with what each was
     probably for."""
@@ -850,6 +864,7 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
     ("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, _ONLY, True),
     ("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, _ONLY, True),
     ("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, _ONLY, True),
+    ("bank_day_budget", _bank_day_budget, _BANK_DAY_BUDGET_FIELDS, _ONLY, True),
     ("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, _ONLY, True),
     ("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, _NONE, True),
     ("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, _NONE, True),
@@ -992,5 +1007,6 @@ _WS_COMMANDS = (
     _ws("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
     _ws("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
     _ws("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
+    _ws("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
     _ws("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
 )

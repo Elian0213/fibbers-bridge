@@ -11,7 +11,7 @@ Errors keep the last good data on screen, with `last_error` set.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import asyncio
@@ -229,9 +229,9 @@ def income_rules(
     return tuple(rules)
 
 
-def holiday_check(country: str, year: int) -> payday.HolidayCheck:
-    """The public holidays of `country` around `year`. Loads the country's
-    calendar and its translations from disk: run it in the executor."""
+def holiday_names(country: str, year: int) -> Callable[[date], str | None]:
+    """The name of a public holiday of `country` around `year`, or None. Loads the
+    country's calendar and its translations from disk: run it in the executor."""
     import holidays  # noqa: PLC0415
 
     first, last = HOLIDAY_YEARS
@@ -241,8 +241,8 @@ def holiday_check(country: str, year: int) -> payday.HolidayCheck:
         )
     except NotImplementedError:
         _LOGGER.warning("No public holidays known for %s; only weekends move a payday", country)
-        return payday.no_holidays
-    return calendar.__contains__
+        return lambda _: None
+    return calendar.get
 
 
 class BankCoordinator(DataUpdateCoordinator[BankData]):
@@ -310,7 +310,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.holiday_country = str(
             options.get(OPT_HOLIDAY_COUNTRY) or hass.config.country or DEFAULT_HOLIDAY_COUNTRY
         )
-        self.is_holiday: payday.HolidayCheck = payday.no_holidays
+        self.holiday_name: Callable[[date], str | None] = lambda _: None
         # The options flow checks both; a broken value from elsewhere falls back.
         try:
             self.brands = merchants.parse_brands(
@@ -354,8 +354,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
-        self.is_holiday = await self.hass.async_add_executor_job(
-            holiday_check, self.holiday_country, dt_util.now().year
+        self.holiday_name = await self.hass.async_add_executor_job(
+            holiday_names, self.holiday_country, dt_util.now().year
         )
         self._unsubs.append(
             async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)
@@ -421,6 +421,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def stored(self, account: str) -> Rows:
         """One account's transactions as stored."""
         return self._transactions.get(account) or {}
+
+    def is_holiday(self, day: date) -> bool:
+        return self.holiday_name(day) is not None
 
     @property
     def view(self) -> _View | None:

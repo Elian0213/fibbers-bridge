@@ -86,6 +86,7 @@ from .const import (
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
     DEFAULT_PLAN_ENTITY,
+    DEFAULT_TIGHT_THRESHOLD,
     DEFAULT_UPDATE_HOURS,
     KIND_BANK,
     MAX_KEY_FILE_BYTES,
@@ -102,6 +103,7 @@ from .const import (
     OPT_PERSON_NAME,
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
+    OPT_TIGHT_THRESHOLD,
     OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
@@ -591,6 +593,9 @@ class BankOptionsFlow(OptionsFlow):
                             user_input.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0
                         ),
                         OPT_SAVINGS_ANCHOR_DATE: user_input.get(OPT_SAVINGS_ANCHOR_DATE) or "",
+                        OPT_TIGHT_THRESHOLD: float(
+                            user_input.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)
+                        ),
                     }
                 )
 
@@ -614,6 +619,10 @@ class BankOptionsFlow(OptionsFlow):
                 vol.Optional(
                     OPT_SAVINGS_ANCHOR_DATE, description=suggested(OPT_SAVINGS_ANCHOR_DATE)
                 ): DateSelector(),
+                vol.Required(
+                    OPT_TIGHT_THRESHOLD,
+                    default=opts.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD),
+                ): NumberSelector(MONEY),
             }
         )
         return self.async_show_form(step_id="household", data_schema=schema, errors=errors)
