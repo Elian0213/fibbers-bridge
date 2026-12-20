@@ -21,10 +21,13 @@ that any card or automation can call.
 - **Bank modules** — `enablebanking.py` (signed API client); the pure ones,
   unit-tested without HA: `banklogic.py` (categorising, totals), `payday.py` (pay
   periods and the payday rule), `merchants.py` (shop names, store brands, savings
-  accounts), `goal.py` (wallets, the goal, per-period history) and `bankquery.py`
-  (`bank_query`); `bank.py` (coordinator: sync, `.storage` cache, re-auth, the views
-  the services read), `bank_sensor.py` (the sensors) and `bank_flow.py` (key upload →
-  bank → external OAuth step, re-auth, options).
+  accounts), `household.py` (own accounts, roles, persons), `income.py`,
+  `fixed_costs.py`, `savings.py`, `day_budget.py`, `health.py`, `periods.py`
+  (per-period history), `bankquery.py` (`bank_query`) and `store.py` (the SQLite
+  transaction database); `bank.py` (one coordinator per bank: sync, re-auth),
+  `bank_household.py` (the shared database, the household and its coordinator),
+  `bank_sensor.py` (the sensors) and `bank_flow.py` (key upload → bank → external
+  OAuth step, re-auth, options). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-bank).
 - **`config_flow.py`** — an input-less Apple TV entry, a Philips TV paired by PIN, or a
   bank (steps in `bank_flow.py`).
 - **`services.yaml` / `strings.json` / `translations/en.json`** — the service
@@ -42,7 +45,19 @@ python -m py_compile custom_components/fibbers_bridge/*.py   # syntax
 
 pip install -r requirements-test.txt                        # test deps
 pytest -q                                                    # unit tests
+pip install ruff mypy
+ruff check                                                   # lint, whole repo
+mypy                                                         # types, the bank modules
 ```
+
+Mypy checks the bank modules listed in `pyproject.toml`. The TV modules, the flows
+and the service table type against Home Assistant's own schema library, which
+voluptuous doesn't satisfy statically, so they're left out.
+
+Bank tests use made-up data only: `tests/household_data.py` is a household of two
+partners (Person A, Person B), Employer A and B, a supermarket, a landlord and
+`NL00TEST…` IBANs. Keep real names, IBANs, amounts and shops out of fixtures,
+commits and logs.
 
 The tests use `pytest-homeassistant-custom-component`, which pulls a matching Home
 Assistant. HA is Linux-first (its runner imports `fcntl`) and 2026.3+ needs Python

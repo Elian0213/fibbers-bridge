@@ -6,8 +6,8 @@
 
 A Home Assistant **integration** that publishes generic **services** and **websocket
 commands** for Lovelace cards and automations: Apple TV native touch, Philips TV
-Ambilight and settings, and a read-only bank import with pay periods, a savings goal
-and a query API.
+Ambilight and settings, and a read-only bank import with a household day budget,
+money health, savings and a query API.
 
 [![Validate](https://github.com/Elian0213/fibbers-bridge/actions/workflows/validate.yml/badge.svg)](https://github.com/Elian0213/fibbers-bridge/actions/workflows/validate.yml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
@@ -49,8 +49,9 @@ own card.
 Reads balances and transactions through [Enable Banking](https://enablebanking.com),
 a PSD2 aggregator for most European banks. Read-only, and free for your own accounts
 in its restricted mode. The sensors match the
-[Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md),
-so with Fibbers' `packages/finance.yaml` the finance page fills itself.
+[Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md):
+the day budget, money health and savings cards read the household sensors as they
+are, without templates.
 
 ### Setup
 
@@ -67,26 +68,20 @@ so with Fibbers' `packages/finance.yaml` the finance page fills itself.
 
 ### Options
 
-**Settings → Devices & services → Fibbers Bridge → your bank → Configure** has two
-pages. Every option has a default; changes apply without reading the bank again.
+**Settings → Devices & services → Fibbers Bridge → your bank → Configure** has
+three pages. Every option has a default; changes apply without reading the bank
+again.
 
-*Bank, payday and rules*
+| Page | |
+| --- | --- |
+| *Bank, rules and sync* | Category rules, read interval, holidays, other own IBANs, store brands, an unlinked savings account |
+| *Person, accounts and income* | Whose login this is, each account's role (personal, joint or savings), the salary and its payday, an allowance |
+| *Household* (on the bank added first) | The savings goal, the main earner, fixed-cost corrections, savings on a date, when a day is tight |
 
-| Option | Default | |
-| --- | --- | --- |
-| Savings account | first savings (SVGS) account | The account of the goal. Own savings accounts that transfers name are listed too, linked or not. |
-| Payday helper | `input_datetime.salarisdag` | A date here overrides the predicted next payday. |
-| Payday | 25 | Day of the month the salary is due. |
-| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
-| Public holidays of | Home Assistant's country, else NL | Which holidays move a payday. |
-| Payday in December / December weekday | 0 (same day) / any day | *Friday*: the last Friday on or before the December day. |
-| Read the bank every | 8 h | 6–24 h; banks may refuse more than 4 reads a day. |
-| Category rules | Dutch merchants | `category: keyword, keyword` per line. |
-| Salary keywords, other own IBANs, store brands, savings account pattern | see [BANKING.md](docs/BANKING.md#4-tune-it-optional) | |
-
-A pay period runs from the day the salary is booked to the next predicted payday.
-An employer that pays on the 25th, the working day before a weekend or holiday, and
-in December on the Friday on or before the 19th:
+Two partners at two banks are one household: transfers between all their accounts
+are internal, and there's one day budget for both. An employer that pays on the
+25th, the working day before a weekend or holiday, and in December on the Friday on
+or before the 19th:
 
 ```yaml
 payday_day: 25
@@ -95,32 +90,24 @@ december_day: 19
 december_weekday: friday
 ```
 
-*Savings goal*
-
-| Option | |
-| --- | --- |
-| Goal / Goal date | Savings you want on that date. 0 turns the goal off. |
-| Savings balance helper | Only for a savings account that isn't linked. |
-| Household income per period | Empty: the average of the last 6 periods. |
-| Fixed categories | Paid every period; everything else is variable spending. |
-| Budget plan / Budget helpers | An `input_select` with the plan, and `input_number.budget_{category}_{plan}` per category. Used without a goal. |
-
-With a goal, the wallets spread what may still be spent before the goal date over
-the days left; without one they use the plan's budgets until the next payday. The
-formulas are in [BANKING.md](docs/BANKING.md#goal-and-wallets).
+Every option and formula: **[docs/BANKING.md](docs/BANKING.md#4-tune-it-optional)**.
+Coming from the Fibbers finance packages: **[docs/MIGRATION.md](docs/MIGRATION.md)**.
 
 ### Sensors
 
 | Entity | |
 | --- | --- |
 | `sensor.bank_<category>_periode` | Spent this pay period, refunds subtracted |
-| `sensor.spaarrekening` | Balance of a linked savings account |
 | `sensor.bank_extra_inkomen` | Income that isn't salary, since setup |
 | `sensor.<bank>_<account>_balance` | Balance per account |
-| `sensor.bank_next_payday` | Next payday; the period's start, day and days left |
-| `sensor.bank_wallet_today` / `sensor.bank_wallet_week` | Left to spend today / this week |
-| `sensor.bank_savings_goal` | Savings against the goal (only with a goal) |
+| `sensor.bank_next_payday` | This bank's next payday; the period's start, day and days left |
+| `sensor.household_day_budget` | Left to spend today; tomorrow, the week ahead, last week, incomes, fixed costs |
+| `sensor.household_money_health` | Good, almost or attention, with signals and advice |
+| `sensor.household_savings` | Savings, 12 months of history and the pace to the goal |
 | *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why a read failed |
+
+Transactions are kept in `fibbers_bridge.db` in your configuration directory, so
+history, weeks and months are local queries, never extra bank reads.
 
 ### Services and websocket commands
 
@@ -132,10 +119,12 @@ All admin only. They read the stored transactions, never the bank, except
 | `bank_refresh` | Read the bank now, at most once an hour |
 | `bank_transactions` | Stored transactions with time, category and account |
 | `bank_query` | Sum transactions over a range, grouped by day, week, month, period, category, shop, store, account or kind |
-| `bank_budget` | Period, wallets and goal, optionally for another goal or plan, with what-ifs |
-| `bank_periods` | Income, fixed and variable spending per salary period |
-| `bank_accounts` | Accounts with balances, and which one holds the goal |
-| `bank_set_savings_account` / `bank_add_rule` | Change the goal's account / add a keyword to a category |
+| `bank_day_budget` | The day budget as another date sees it |
+| `bank_savings` | Savings per month, and withdrawals with what they were probably for |
+| `bank_budget` | The household's period and goal, for another goal too, with what-ifs |
+| `bank_periods` | Income, fixed costs and variable spending per household period |
+| `bank_accounts` | Accounts with balances, roles and persons |
+| `bank_set_savings_account` / `bank_add_rule` | Set the unlinked savings account / add a keyword to a category |
 
 Each data service is also a websocket command `fibbers_bridge/<name>`:
 
@@ -191,8 +180,9 @@ plans: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ## Development
 
-Python, no build step. Tests run with `pytest` (`requirements-test.txt`); the
-`Validate` workflow runs HACS and `hassfest` on every push. See
+Python, no build step. Tests run with `pytest` (`requirements-test.txt`), lint with
+`ruff check` and types with `mypy` (config in `pyproject.toml`); the `Validate`
+workflow runs HACS and `hassfest` on every push. See
 **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
 ## License

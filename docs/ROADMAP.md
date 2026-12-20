@@ -10,7 +10,9 @@ Rough and subject to change — the point is the direction, not the dates.
   journal. Brand assets in-repo.
 - Bank import through Enable Banking (PSD2): the sensors behind the Fibbers finance
   cards, with categorisation rules, savings tracking and consent renewal; pay periods
-  from the salary, a savings goal with daily and weekly wallets, and a query API.
+  from the salary and a query API. Two partners' banks as one household, with a
+  day budget, money health, fixed costs, savings history and a local transaction
+  database.
 
 ## Next
 - **Zero-touch setup (YAML import).** Add a `fibbers_bridge:` config-schema + import

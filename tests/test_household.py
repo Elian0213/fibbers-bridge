@@ -542,3 +542,19 @@ async def test_diagnostics_keep_the_household_out(
         assert secret not in text, secret
     # Only the host has the household.
     assert (await async_get_config_entry_diagnostics(hass, entries[1]))["household"] is None
+
+
+async def test_budget_projects_the_household_to_the_goal_date(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    result = await hass.services.async_call(
+        DOMAIN, "bank_budget", {"per_day": [30]}, blocking=True, return_response=True
+    )
+    goal = result["goal"]
+    assert (goal["days_left"], goal["paydays_left"], goal["shortfall"]) == (187, 6, 2100)
+    # 5,000 saved + 4,480 on the current accounts + 6 × 5,300 income − 6 months of
+    # fixed costs (8,880).
+    assert goal["base_at_goal"] == 32_400
+    assert result["what_if"] == [{"per_day": 30, "projected": 26_790, "difference": 18_790}]

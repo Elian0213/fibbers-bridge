@@ -12,18 +12,22 @@ Transactions are stored and categorised in your Home Assistant.
 | Entity | What it is |
 | --- | --- |
 | `sensor.bank_<category>_periode` | Spent in that category this pay period, refunds subtracted. Attribute `transactions: [{date, amount, shop}]`, plus `period_start` / `period_end`. One per category in your rules (default: `wonen`, `vaste_lasten`, `boodschappen`, `eten_buiten`, `kleding`, `winkelen`, `uitjes`, `vervoer`, `eenmalig`, `overig`). |
-| `sensor.spaarrekening` | Savings account balance, with `last_withdrawal`, `months: [{month, in, out}]` (last 12), `today_in`, `today_out`. |
-| `sensor.bank_extra_inkomen` | Running total of income that isn't salary, a refund or a transfer between your own accounts, counted from the day you connected the bank. |
+| `sensor.bank_extra_inkomen` | Running total of income that isn't a salary, an allowance, a refund or a transfer between your own accounts, counted from the day you connected the bank. |
 | `sensor.<bank>_<account>_balance` | Booked balance per account (the available one if the bank gives no booked balance). |
+| `sensor.bank_next_payday` | This bank's salary-based pay period. See [the pay period](#the-pay-period). |
 | *Last sync* / *Bank access ends* | Diagnostic timestamps; *Last sync* has a `last_error` attribute. |
-| `sensor.bank_next_payday`, `sensor.bank_wallet_today`, `sensor.bank_wallet_week`, `sensor.bank_savings_goal` | The salary-based pay period, what's left to spend today and this week, and the savings goal. See [below](#pay-period-savings-goal-and-wallets). |
+| `sensor.household_day_budget` | What the household can spend today, with tomorrow, the week ahead and last week. See [the day budget](#the-day-budget). |
+| `sensor.household_money_health` | `good`, `almost` or `attention`, with the signals behind it and advice. See [money health](#money-health). |
+| `sensor.household_savings` | The household's savings, twelve months of history and the pace to the goal. See [savings](#savings-and-the-goal). |
 
+The three `household` sensors are on a device called *Household*, added by the
+bank you set up first; with two banks (two partners) there's one set for both.
 Breakdowns and history (per store, per day, per period) are [queries](#queries),
 not sensors.
 
-Those first three are exactly the [Fibbers sensor contract](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md#sensor-contract),
-so with the Fibbers `packages/finance.yaml` installed the finance page fills in
-by itself.
+The category sensors and `sensor.bank_extra_inkomen` are exactly the
+[Fibbers sensor contract](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md#sensor-contract);
+the Fibbers day budget, money health and savings cards read the household sensors.
 
 ## Setup
 
@@ -69,29 +73,47 @@ It's stored in your browser only.
 
 ### 4. Tune it (optional)
 
-**Settings → Devices & services → Fibbers Bridge → your bank → Configure:**
+**Settings → Devices & services → Fibbers Bridge → your bank → Configure** has
+three pages. Changing options re-sorts the stored transactions right away,
+without reading the bank again.
+
+*Bank, rules and sync*
 
 | Option | Default | |
 | --- | --- | --- |
-| Savings account | the first savings (SVGS) account | The account of the savings goal; a linked one also feeds `sensor.spaarrekening`. Transfers to and from it are saving, not spending. |
-| Payday helper | `input_datetime.salarisdag` | A date here overrides the predicted next payday. Before a salary is seen, its day of the month starts the period. An `input_number` (1–31) or date sensor works too. |
-| Payday | 25 | Day of the month the salary is due. |
-| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
+| Savings account | the first savings (SVGS) account | An own savings account that only shows up in transfers (or a linked one). Transfers to and from it are saving, not spending. See [the savings account pattern](#savings-accounts-that-arent-linked). |
+| Payday helper | `input_datetime.salarisdag` | A date here overrides this bank's predicted next payday. Before a salary is seen, its day of the month starts the period. An `input_number` (1–31) or date sensor works too. |
 | Public holidays of | Home Assistant's country, else NL | Which holidays move a payday. |
-| Payday in December | 0 (the same day) | For example 19. |
-| December weekday | any day | *Friday*: the Friday on or before the December day. |
 | Read the bank every | 8 h | 6–24 h. See [rate limits](#rate-limits). |
 | Category rules | Dutch merchants | See below. |
-| Salary keywords | `salaris, loon, salary, wage, payroll` | Incoming payments with these words are salary, not extra income. |
-| Other own IBANs | — | Your accounts at *other* banks, so transfers to them aren't spending. |
+| Other own IBANs | — | Your accounts at banks that aren't linked, so transfers to them aren't spending. They count for the whole household. |
 | Store brands | Dutch supermarkets | `needle: Brand` lines, for [queries](#queries) grouped by store. |
-| Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. See [the savings account](#the-savings-account-of-the-goal). |
+| Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. |
 
-The *Savings goal* page holds the goal and the plan helpers; see
-[goal and wallets](#goal-and-wallets).
+*Person, accounts and income*
 
-Changing options re-sorts the stored transactions right away, without reading the
-bank again.
+| Option | Default | |
+| --- | --- | --- |
+| Name | the bank's name | Who this login belongs to, as cards show it. |
+| A role per account | savings for SVGS accounts, else personal | *Personal current account*, *Joint account* or *Savings account*. See [the household](#the-household). |
+| Salary keywords | `salaris, loon, salary, wage, payroll` | Incoming payments with these words are this person's salary. Use the employer's name when salaries land in a joint account. |
+| Payday | 25 | Day of the month the salary is due. |
+| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
+| Payday in December | 0 (the same day) | For example 19. |
+| December weekday | any day | *Friday*: the Friday on or before the December day. |
+| Days between two salaries | 12 | A payment this soon after the salary (holiday pay, a correction) belongs to it. |
+| Expected salary | the last one | Or the median of the last six. |
+| Allowance keywords / day / for | — / 20 / this person | A regular allowance (a benefit, a pension): its own day, never moved off a weekend. |
+
+*Household* (only on the bank you added first)
+
+| Option | Default | |
+| --- | --- | --- |
+| Savings goal / Goal date | — | The savings you want on that date. 0 turns the goal off. |
+| Main earner | the largest salary | Whose salary starts the household's pay period. |
+| Fixed costs | — | Corrections to the fixed costs found. See [fixed costs](#fixed-costs). |
+| Savings on a date / That date | — | Only without a linked savings account: its balance on a date. |
+| Tight below | 10 | A day budget under this is marked *tight*. |
 
 ## Category rules
 
@@ -115,23 +137,38 @@ overig:
   its helpers in the Fibbers package: copy an existing one.
 - Money coming back from a shop that matches a category is a **refund** and is
   subtracted from that category.
-- Other incoming money is extra income unless it matches a salary keyword or
-  comes from one of your own IBANs. A salary without *salaris*/*loon* in the
-  description, or Tikkie repayments, count as extra income until you add a
-  keyword for them (salary keywords, or a category line for refunds).
+- Other incoming money is extra income unless it matches anyone's salary or
+  allowance keywords or comes from one of the household's own IBANs. A salary
+  without *salaris*/*loon* in the description, or Tikkie repayments, count as
+  extra income until you add a keyword for them (salary keywords on the *Person*
+  page, or a category line for refunds).
 
 To see how transactions were sorted, call `fibbers_bridge.bank_transactions` in
 **Developer tools → Actions** (it returns each transaction's `category` and
 `kind`).
 
-## Pay period, savings goal and wallets
+## The household
+
+Each bank entry is one login, usually one partner. Together they're the
+household:
+
+- **Own accounts.** Every account linked in any bank entry, plus each entry's
+  *Other own IBANs*, is the household's own. A transfer from one partner to the
+  other, to the joint account the other one linked, or to savings is internal on
+  both sides: never spending, never income. A joint account both partners link is
+  stored once.
+- **Roles.** Each account is a *personal current account* (whose: that entry's
+  *Name*), the *joint account* or a *savings account*. Savings accounts default to
+  savings, everything else to personal; set it per account on the *Person* page.
+- **Host.** The bank entry added first holds the household's options and its three
+  sensors. Remove or disable it and the next one takes over.
 
 ### The pay period
 
-A period starts on the day the salary is booked (an incoming payment that matches
-a salary keyword). A second salary within 12 days of the last one, holiday pay or a
-correction, doesn't start a new period. Before any salary is seen, the period runs
-from the payday number to the day before the next one, like the cards do.
+A period starts on the day the salary is booked. A second salary within the
+*days between two salaries* of the last one (holiday pay, a correction) doesn't
+start a new period. Before any salary is seen, the period runs from the payday
+number to the day before the next one.
 
 The next payday is predicted from the payday options:
 
@@ -149,71 +186,125 @@ weekend or holiday, and in December on the Friday on or before the 19th:
 `payday_day: 25`, `payday_shift: previous`, `december_day: 19`,
 `december_weekday: friday`.
 
-A date in the payday helper (`input_datetime.salarisdag` by default) overrides the
-prediction when it is at least 12 days after the last salary and not in the past.
-A salary that's later than predicted keeps the period open, with `late: true`.
+`sensor.bank_next_payday` is per bank, from that bank's own salary. A date in the
+payday helper overrides it when it is at least 12 days after the last salary and
+not in the past. A salary that's later than predicted keeps the period open, with
+`late: true`.
 
-### The savings account of the goal
+**The household's period** starts on the main earner's salary and ends the day
+before their next one. The day budget, `bank_query`'s periods and `bank_periods`
+use it.
 
-The *Savings account* option picks which account the goal is about. It can be a
-linked account, or an own savings account that transfers name but that isn't
-linked (ING's *Oranje Spaarrekening A1234567* in a description). The *Savings
-account pattern* finds those: a regular expression, matched in any case against
-the counterparty and the description, whose capture groups are the account number.
-The default is `oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b`.
+### Income per person
 
-Transfers to and from that account have kind `savings`; transfers to other own
-accounts have kind `own`. Neither counts as spending or income. For an account
-that isn't linked the balance comes from the *Savings balance helper* option.
+Every bank entry has a salary rule (its keywords and payday options) and,
+optionally, an allowance. For each, the bridge finds the payments, the last date
+and amount, and the next expected date and amount (the last one or the median of
+the last six). An income whose expected day passed without it is *late*. Salaries
+and allowances are kind `salary` in the transactions, for any bank of the
+household.
 
-### Goal and wallets
+### Fixed costs
 
-The *Savings goal* page of the options sets a goal amount and date, the household
-income per period (empty: the average of the last 6 complete periods), the fixed
-categories, and the plan helpers. Every other category is variable spending.
+A counterparty (its IBAN, else its cleaned name) is a fixed cost when its last
+three debits are 26–35 days apart, within 10 % (at least 2) of each other, and the
+last is at most 45 days old. It falls due on the day of the month it was last paid,
+for the median amount, and is `paid` when that happened this period, else `open`.
+The weekly supermarket isn't one; rent, insurance and subscriptions are.
 
-With a goal and a savings balance (goal mode), the room for variable spending from
-the period start to the goal date is
-
-```text
-room = savings at the period start
-     + income × (1 + paydays up to and including the goal date)
-     − fixed costs × (1 + paydays before the goal date)
-     − goal
-```
-
-Fixed costs per period are the plan's fixed budgets, or the average of the
-complete periods. Without a goal but with plan budgets (plan mode), the room is
-the plan's variable budget and the horizon is the next payday.
-
-In both modes:
+The *Fixed costs* option corrects what's found, one line each:
 
 ```text
-daily budget = (room − variable spending before today) / days left
-wallet today = daily budget − spent today
+- Streaming service          # leave it out
+Landlord = Rent              # show it under another name
++ Gym, 5, 30, Person A       # add one: name, day, amount, optionally whose
 ```
 
-Days left counts today and stops at the horizon (the goal date or the next
-payday), which is not a spending day itself: on and after it the daily budget is
-0. Overspending spreads over the days that remain. The week (Monday to Sunday,
-clipped to the period start and the horizon) gets its share of what was left at
-the start of the week, so a bad Monday tightens the rest of that week, not the
-next one.
+An added cost counts as paid by debits whose counterparty contains its name.
+Spending on a fixed cost is *fixed* in `bank_periods`; everything else is variable.
 
-`base_at_goal` is the savings on the goal date if nothing more were spent from
-today. A what-if of `per_day` ends at `base_at_goal − per_day × days_left`.
+### The day budget
 
-### Sensors
+`sensor.household_day_budget` is what's left to spend today. It's worked out from
+the balances of the personal and joint current accounts, never the savings:
 
-| Entity | State | Attributes |
+```text
+money now     = current accounts + variable spending today
+until income  = (money now − fixed costs due before the next income) / days until it
+after income  = (income − fixed costs due before the following one
+                 − savings still needed this period) / days until the following one
+next period   = (expected income − a month of fixed costs − savings per payday) / its days
+```
+
+The next income is whichever comes first: either partner's salary or an
+allowance. Savings still needed this period comes off the first income in the
+period (or the money now, when no other income comes before the period ends).
+From tomorrow on, today's leftover is spread over the days left, so money not
+spent today moves forward and an overspend comes off the following days.
+
+Each forecast day gets a note for the cards: `income_expected` (with `person`) when
+an income is due, `tight` below the *Tight below* option, `holiday` (with `name`)
+on a public holiday, else `normal`. The explanation is `until_income` (with
+`per_day`, `days`, `date` and `person`), `until_period_end` (with `per_day`,
+`days` and `date`) or `no_income_known`.
+
+| Attribute | |
+| --- | --- |
+| `today` | `{date, budget, spent, left}`; `left` is the state |
+| `tomorrow` | `{date, budget, note_key, note_params}` |
+| `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params}]}`, seven days |
+| `last_week` | `{start, end, spent, budget, avg_per_day, days_over, days: [{date, spent, budget}]}`, Monday to Sunday of the week before, against the budget each day had |
+| `period` | `{start, end, day_index, days_total}` |
+| `next_income` | `{date, person, amount}` or null |
+| `explanation_key`, `explanation_params` | how today's budget is worked out |
+| `currency` | the accounts' currency |
+| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late}]` |
+| `fixed_costs` | `[{name, owner, day, amount, status}]`; `owner` is null for the joint account |
+
+Each day's budget is kept in the database, so last week compares spending with
+the budget that applied then. Until a week has passed, `last_week.budget` is null.
+
+### Money health
+
+`sensor.household_money_health` is `attention` with any bad signal, `almost` with
+any warning, else `good`. `signals` are `{level, key, params}` with level `ok`,
+`warn` or `bad`:
+
+| Key | Params | Level |
 | --- | --- | --- |
-| `sensor.bank_next_payday` | the next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.bank_wallet_today` | what's left to spend today | `mode` (`goal`, `plan` or none), `daily_budget`, `spent_today`, `daily_budget_tomorrow`, `days_left` |
-| `sensor.bank_wallet_week` | what's left to spend this week | `mode`, `week_budget`, `spent_week`, `week_start`, `week_end`, `next_week_budget` |
-| `sensor.bank_savings_goal` | the savings balance (only with a goal) | `goal`, `goal_date`, `progress_pct`, `needed_per_payday`, `paydays_left`, `projected_at_current_pace`, `difference`, `variable_room`, `base_at_goal`, `days_left`, `pace_per_day`, `avg_per_day_6p`, `daily_budget_at_start`, `income_per_period`, `fixed_per_period` |
+| `last_week_under` / `last_week_over` | `amount` / `amount`, `days` | ok / warn, bad when over by more than a quarter of the budget |
+| `today_over` | `amount` | warn |
+| `savings_on_track` / `savings_behind` | — / `shortfall` | ok / warn, bad when short by more than a quarter of the goal |
+| `fixed_costs_covered` / `fixed_costs_open` | `amount` / `amount`, `count` | ok / bad when the current accounts can't pay the fixed costs still due |
+| `income_late` | `person`, `days` | warn, bad after a week |
 
-The wallets are recalculated every 5 minutes, at midnight and when the payday or
-plan helper changes, without reading the bank.
+`advice` is two or three `{key, params}`, the largest amount at stake first:
+`cover_fixed_costs` (`amount`), `max_per_day` (`amount`, `date`),
+`save_on_payday` (`amount`, `date`) and `stop_savings_withdrawals` (`amount`).
+Keys and params only: the cards word them in your language.
+
+### Savings and the goal
+
+`sensor.household_savings` is the balance of the linked savings accounts. Without
+one, it's the *Savings on a date* option plus the transfers to and from savings
+after that date.
+
+| Attribute | |
+| --- | --- |
+| `goal`, `goal_date`, `progress_pct` | the goal from the *Household* page |
+| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays until the goal date must add |
+| `projected_at_goal_date`, `shortfall` | where the average month of the last six ends on the goal date, and how far that is from the goal |
+| `last_withdrawal` | the last day money left savings |
+| `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
+
+### Savings accounts that aren't linked
+
+The *Savings account* option can name an own savings account that isn't linked
+(ING's *Oranje Spaarrekening A1234567* in a description). The *Savings account
+pattern* finds those: a regular expression, matched in any case against the
+counterparty and the description, whose capture groups are the account number.
+The default is `oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b`. Transfers to it
+are kind `savings`; transfers to other own accounts are kind `own`.
 
 ## Queries
 
@@ -255,8 +346,28 @@ More examples:
 | Not yet categorised, last 7 days | `range: {days: 7}`, `categories: [overig]`, `group_by: [shop]` |
 | Income per period | `range: {months: 6}`, `kinds: [salary, extra_income]`, `group_by: [period]` |
 
-`bank_budget` returns the period, both wallets and the goal, optionally for
-another goal amount, date or plan, with what-ifs:
+`bank_day_budget` returns the day budget's attributes as another date sees it:
+earlier days with the budget they had, later ones as forecast.
+
+```yaml
+action: fibbers_bridge.bank_day_budget
+data:
+  date: "2026-12-24"
+```
+
+`bank_savings` returns the savings per month and every withdrawal with what it was
+probably for: the largest spending in the three days after it. That guess stays
+out of entity state.
+
+```yaml
+action: fibbers_bridge.bank_savings
+data:
+  months: 6
+```
+
+`bank_budget` returns the household's period and the goal, optionally for another
+goal amount or date, with what-ifs: where the savings end on the goal date when the
+household spends that much a day from today.
 
 ```yaml
 action: fibbers_bridge.bank_budget
@@ -264,8 +375,8 @@ data:
   per_day: [30, 45, 60]
 ```
 
-`bank_periods` returns income, fixed and variable spending, savings and categories
-per salary period (default the last 6, up to 13).
+`bank_periods` returns income, fixed costs, variable spending, savings and
+categories per household period (default the last 6, up to 13).
 
 Store brands for `group_by: store` are the *Store brands* option, one
 `needle: Brand` per line. A needle matches whole words of the counterparty name;
@@ -283,15 +394,34 @@ shop name (`BCK*Bakkerij Jansen fil 3615` becomes `Bakkerij Jansen`).
   (`transaction_id` doesn't), or on their content when the bank gives none.
 - **Balances** are the booked balance, not the "available" one that includes an
   overdraft limit.
-- **Restarts don't cost bank reads.** Transactions are kept in a private
+- **Restarts don't cost bank reads.** Transactions are kept in
+  [the database](#the-database), the read stamps and balances in a private
   `.storage/fibbers_bridge.bank.<entry>` file. After a restart the sensors come
-  back from it, and the next read is due an interval after the *last* one, not
+  back from them, and the next read is due an interval after the *last* one, not
   after the restart.
 - **When the bank is down** the sensors keep their last values, and *Last sync*
   shows the error in its `last_error` attribute. Your finance page doesn't go
   blank. A failed read counts as a read: the next try waits for the interval too.
-- **New pay period.** At midnight and whenever the payday helper changes, the
-  sensors are recalculated from the stored data. No bank read is needed.
+- **New day, new pay period.** At midnight and whenever the payday helper
+  changes, the sensors are recalculated from the stored data. No bank read is
+  needed.
+
+### The database
+
+Every bank entry shares one SQLite file, `fibbers_bridge.db` in your Home
+Assistant configuration directory (next to `configuration.yaml`). It holds:
+
+- the booked transactions of every linked account, as the bank gave them
+  (date, amount, counterparty name and IBAN, description, card category, time),
+  keyed by account and transaction so re-reads add nothing twice;
+- the day budget of every day, for last week's comparison.
+
+It exists so history grows without rewriting a file on every read, and so the
+history, week and month views are quick queries on your own machine instead of bank
+reads. Nothing is pruned. Home Assistant backups include it. Removing a bank
+deletes the transactions of its accounts (those another bank entry also links
+stay). Updating from 0.10 moves the transactions out of the old `.storage` file
+once, on the first start, without reading the bank.
 
 ### Renewing access
 
@@ -337,10 +467,15 @@ interval.
 - **Stored data** stays in Home Assistant. Account holder names and addresses that
   banks return aren't kept; the stored transactions do hold counterparty names and
   IBANs, because categorising needs them. Entity ids use a hash, never an IBAN.
-- **Diagnostics** contain counts, dates, flags (how the pay period and the wallets
-  were worked out) and the last error message only: no key, session, application
-  id, IBANs, amounts, goal or income, or shop names. The error message is the
-  bank's or Enable Banking's own text; glance at it before attaching to an issue.
+  The household sensors' attributes hold names you chose (persons), fixed-cost
+  names and amounts; like the category sensors, every user of your Home Assistant
+  can read them, and they're kept out of the recorder.
+- **Diagnostics** contain counts, dates, flags (how the pay period and the
+  household were worked out) and the last error message only: no key, session,
+  application id, IBANs, names, amounts, goal, fixed costs or shop names, and
+  nothing from the database. The error message is the bank's or Enable Banking's
+  own text; glance at it before attaching to an issue.
+- **Logs** never contain IBANs, balances or descriptions.
 - **Removing the bank** deletes the stored transactions and closes the Enable
   Banking session, which revokes the consent at your bank where the bank allows it.
   You can also revoke access at any time in your bank's app.
@@ -359,5 +494,7 @@ interval.
 | *The application isn't active yet* | Use **Activate by linking accounts** in the Control Panel. |
 | *The bank returned no accounts* | Restricted mode only returns accounts you linked in the Control Panel. Link them there, then add the bank again. |
 | Browser lands on a My Home Assistant page | Set your instance address at my.home-assistant.io (step 2). |
-| Two banks | Each bank is its own entry with its own balance sensors. The Fibbers category sensors use fixed names, so only the first bank feeds the finance page as-is; the second bank's get a `_2` suffix. Add those to the package's `sensor.uitgaven_*` templates if you want both counted. |
+| Two banks | Each bank is its own entry with its own balance sensors, and together they're one household with one day budget, money health and savings. The category sensors use fixed names, so the second bank's get a `_2` suffix. |
+| *Fibbers Bridge sensors were replaced* (Repairs) | The wallet and savings sensors of 0.10 are gone. Change what uses them (see [MIGRATION.md](MIGRATION.md)), then remove them under *Entities*. |
+| The day budget is very high before the next income | It spreads what's on the current accounts until the next income. Move money you don't mean to spend to savings, or set the account to *Savings account*. |
 | An existing `sensor.bank_*_periode` | If you had your own import under these names, remove it first. Otherwise the bridge's sensors get a `_2` suffix. |

@@ -303,18 +303,20 @@ The contract the Fibbers finance cards read. Entity ids are fixed:
 | Entity | State | Attributes |
 | --- | --- | --- |
 | `sensor.bank_<category>_periode` | spent this pay period (refunds subtracted) | `transactions: [{date, amount, shop}]`, `period_start`, `period_end` |
-| `sensor.spaarrekening` | savings balance | `last_withdrawal`, `months: [{month, in, out}]`, `today_in`, `today_out` |
 | `sensor.bank_extra_inkomen` | running total of extra income since setup (only goes up) | — |
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type` |
 | `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error` |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
-| `sensor.bank_next_payday` | next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.bank_wallet_today` | left to spend today | `mode`, `daily_budget`, `spent_today`, `daily_budget_tomorrow`, `days_left` |
-| `sensor.bank_wallet_week` | left to spend this week | `mode`, `week_budget`, `spent_week`, `week_start`, `week_end`, `next_week_budget` |
-| `sensor.bank_savings_goal` | savings balance (only with a goal) | the `goal` object of `bank_budget` without `balance` |
+| `sensor.bank_next_payday` | this bank's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
+| `sensor.household_day_budget` | left to spend today | `today`, `tomorrow`, `week_from_tomorrow`, `last_week`, `period`, `next_income`, `explanation_key`, `explanation_params`, `currency`, `incomes`, `fixed_costs` |
+| `sensor.household_money_health` | `good` \| `almost` \| `attention` | `signals: [{level, key, params}]`, `advice: [{key, params}]` |
+| `sensor.household_savings` | savings balance | `goal`, `goal_date`, `progress_pct`, `needed_per_payday`, `paydays_left`, `projected_at_goal_date`, `shortfall`, `last_withdrawal`, `months: [{month, in, out, net, balance}]` |
 
-Cards refresh their queries when `sensor.<bank>_last_sync` or
-`sensor.bank_wallet_today` changes.
+The household sensors exist once, on the bank entry added first; the shapes, keys
+and params are in [BANKING.md](BANKING.md#the-day-budget). Dates are ISO strings,
+amounts numbers rounded to cents. List and dict attributes are kept out of the
+recorder. Cards refresh their queries when `sensor.<bank>_last_sync` or
+`sensor.household_day_budget` changes.
 
 ### Services and websocket commands
 
@@ -329,15 +331,18 @@ except `bank_refresh`. Every service that returns data is also a websocket comma
 | `bank_refresh` | yes | — | nothing |
 | `bank_transactions` | response only | yes | `{transactions}` |
 | `bank_query` | response only | yes | the query result |
-| `bank_budget` | response only | yes | period, wallets, goal, what-ifs |
+| `bank_day_budget` | response only | yes | the day budget's attributes for a date |
+| `bank_savings` | response only | yes | `{balance, months, withdrawals}` |
+| `bank_budget` | response only | yes | period, goal, what-ifs |
 | `bank_periods` | response only | yes | `{periods}` |
 | `bank_accounts` | response only | yes | `{banks}` |
 | `bank_set_savings_account` | yes | — | nothing (the entry reloads) |
 | `bank_add_rule` | yes | — | nothing (the entry reloads) |
 
-`entry_id` (a bank's config entry) is optional everywhere. Without it
-`bank_transactions`, `bank_accounts` and `bank_query` cover all banks (a query
-takes its periods from the first); `bank_budget` and `bank_periods` use the first.
+`entry_id` (a bank's config entry) is optional. Without it `bank_transactions`,
+`bank_accounts` and `bank_query` cover all banks; with it, only that bank's
+accounts. `bank_query` and `bank_periods` always use the household's periods;
+`bank_budget`, `bank_day_budget` and `bank_savings` are the household's.
 
 #### `bank_refresh`
 Read the bank now, outside the schedule. Counts against the bank's PSD2 limit of
@@ -356,9 +361,10 @@ within an hour of the last read.
 → `{ transactions: [{ date, time, amount, shop, name, description, kind, category, account, account_name }] }`.
 `amount` is negative for money out. `time` is `HH:MM` when the bank or the
 description gives one. `name` is the cleaned counterparty name. `kind` is `spend`,
-`refund`, `own` (between your own accounts), `savings` (to or from the goal's
-savings account), `salary` or `extra_income`; `category` is set for `spend` and
-`refund`. `account` is `···1234`, never the whole IBAN.
+`refund`, `own` (between the household's own accounts), `savings` (to or from a
+savings account), `salary` (anyone's salary or allowance) or `extra_income`;
+`category` is set for `spend` and `refund`. `account` is `···1234`, never the
+whole IBAN.
 
 #### `bank_query`
 
@@ -374,7 +380,7 @@ savings account), `salary` or `extra_income`; `category` is set for `spend` and
 | `order` | `total` (largest first) \| `key` | `total` |
 | `limit` | int 1–1000 | all rows |
 
-`period: 0` is the running salary period (up to today), `-1` the one before.
+`period: 0` is the household's running period (up to today), `-1` the one before.
 `months: 13` starts on the first of the month 12 months back. `end` defaults to
 today; both ends count.
 
@@ -401,13 +407,44 @@ today; both ends count.
           {"key": {"day": "2026-12-20"}, "total": 100.0, "count": 1}]}
 ```
 
+#### `bank_day_budget`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `date` | date, up to 400 days back and 62 ahead | today |
+
+→ the attributes of `sensor.household_day_budget` (without `incomes` and
+`fixed_costs`) as that date sees them: `today` is that date, `tomorrow` and
+`week_from_tomorrow` follow it, `last_week` is the Monday to Sunday before its
+week. Days before today have the budget they had then (null when none was kept);
+later days are forecast. `period`, `next_income` and the explanation are today's.
+
+#### `bank_savings`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `months` | int 1–13 | 12 |
+
+→
+```json
+{
+  "balance": 5000.0,
+  "months": [{"month": "2026-12", "in": 300.0, "out": 200.0, "net": 100.0, "balance": 5000.0}],
+  "withdrawals": [{"date": "2026-12-19", "amount": 200.0,
+                   "probably_for": {"name": "Electronics Shop", "amount": 180.0, "date": "2026-12-20"}}]
+}
+```
+
+`withdrawals` covers the same months, newest first. `probably_for` is the largest
+spending in the three days after the withdrawal, or null; it's a guess, and only
+this service gives it.
+
 #### `bank_budget`
 
 | Field | Type | Default |
 | --- | --- | --- |
 | `goal_amount` | number ≥ 0; 0 means no goal | the configured goal |
 | `goal_date` | date after today | the configured date |
-| `plan` | plan name, for its budget helpers | the plan helper's state |
 | `per_day` | up to 10 numbers | none |
 
 →
@@ -415,20 +452,19 @@ today; both ends count.
 {
   "period": {"start": "2026-12-18", "next_payday": "2027-01-25", "days": 38, "day": 3,
              "days_left": 36, "late": false, "override": false, "from_salary": true},
-  "mode": "goal",
-  "wallet_today": {"wallet": -44.74, "daily_budget": 55.26, "spent_today": 100.0,
-                   "daily_budget_tomorrow": 54.97, "days_left": 156},
-  "wallet_week": {"wallet": -14.81, "week_budget": 165.19, "spent_week": 180.0,
-                  "week_start": "2026-12-18", "week_end": "2026-12-20", "next_week_budget": 384.77},
-  "goal": {"balance": 10000.0, "goal": 20000.0, "goal_date": "2027-05-25", "...": "..."},
-  "what_if": [{"per_day": 30.0, "projected": 23940.0, "difference": 3940.0}]
+  "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
+           "needed_per_payday": 500.0, "paydays_left": 6, "projected_at_goal_date": 5900.0,
+           "shortfall": 2100.0, "days_left": 187, "base_at_goal": 32400.0},
+  "what_if": [{"per_day": 30.0, "projected": 26790.0, "difference": 18790.0}]
 }
 ```
 
-`mode` is `goal` (a goal and a savings balance), `plan` (the plan's budgets until
-the next payday) or `null`, and then the wallets and `goal` are `null`. `what_if`
-is empty without a goal. The overrides only change this answer, not the options.
-The formulas are in [BANKING.md](BANKING.md#goal-and-wallets).
+`base_at_goal` is the savings on the goal date if nothing more were spent from
+today: the savings, what the current accounts hold, each payday's income, less the
+fixed costs due until then. A what-if is `base_at_goal − per_day × days_left`.
+`goal` is null without a goal (or a savings balance), and `what_if` empty. The
+overrides only change this answer, not the options. `entry_id` is accepted and has
+no effect.
 
 #### `bank_periods`
 
@@ -437,17 +473,21 @@ The formulas are in [BANKING.md](BANKING.md#goal-and-wallets).
 | `count` | int 1–13 | 6 |
 
 → `{ periods: [{ start, end, days, income, fixed, variable, per_day, savings_net, categories: {<category>: amount} }] }`,
-oldest first. The running period ends today. Before a salary is seen the periods
-follow the payday number.
+oldest first, over the household's periods. The running period ends today. Before
+the main earner's salary is seen the periods follow the payday number. `fixed` is
+what the [fixed costs](BANKING.md#fixed-costs) took; the rest of the spending is
+`variable`.
 
 #### `bank_accounts`
-→ `{ banks: [{ entry_id, bank, last_sync, accounts: [{ key, name, number, type, balance, currency, linked, savings_goal }] }] }`.
+→ `{ banks: [{ entry_id, bank, last_sync, accounts: [{ key, name, number, type, balance, currency, linked, savings_goal, role, person }] }] }`.
 Includes own savings accounts that transfers name but that aren't linked
-(`linked: false`, no balance). `savings_goal` marks the goal's account.
+(`linked: false`, no balance). `savings_goal` marks the account of the *Savings
+account* option. `role` is `person`, `joint` or `savings`; `person` names whose a
+personal account is.
 
 #### `bank_set_savings_account`
-`account` (required): a `key` from `bank_accounts`, or `none`. Sets the goal's
-savings account; the entry reloads.
+`account` (required): a `key` from `bank_accounts`, or `none`. Sets the *Savings
+account* option; the entry reloads.
 
 #### `bank_add_rule`
 `category` and `keyword` (both required): adds the keyword to that category's rule

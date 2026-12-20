@@ -69,3 +69,58 @@ key sequences and the probe journal). The shape is meant to scale: each new
 capability is a small module of handlers `(hass, data, context)`; one table in
 `__init__.py` registers each as a service and, where a card needs it, a ws command. The bridge stays a thin host;
 `docs/API.md` stays the single source of truth for the contract.
+
+## The bank
+
+The bank import is the one part that holds data, so it's split into pure modules
+(no Home Assistant imports, unit-tested directly) and a thin layer that wires them
+into Home Assistant.
+
+```
+  Enable Banking ──► BankCoordinator (bank.py), one per bank entry
+                       │  reads at most every update_hours; a sync writes what it read
+                       ▼
+               fibbers_bridge.db (store.py) ◄──── budget_history
+                       │  loaded once per entry, kept in memory
+                       ▼
+               classify through the Household (household.py)
+                       │  category sensors, balances, next payday per entry
+                       ▼
+           HouseholdCoordinator (bank_household.py), on the oldest bank entry
+             income.py ─ fixed_costs.py ─ savings.py ─ day_budget.py ─ health.py
+                       ▼
+     sensor.household_day_budget / _money_health / _savings, bank_* services
+```
+
+- **Store.** `store.py` keeps every bank entry's transactions in one SQLite file in
+  the config directory, `fibbers_bridge.db`: stdlib `sqlite3` on its own
+  single-thread executor with one connection (so no two calls touch it at once),
+  WAL, and `PRAGMA user_version` migrations. Rows are keyed by (account,
+  transaction key), so re-reads and a joint account two entries link are stored
+  once. It opens with the first bank entry and closes with the last, or when Home
+  Assistant stops. Each entry's small `.storage` file keeps only read stamps,
+  balances and the extra-income tally.
+- **Household.** `household.py` builds one `Household` from every loaded bank
+  entry: the own IBANs (all linked accounts plus each entry's extra ones), each
+  account's role (`person`, `joint`, `savings`) and the persons. It lives in
+  `hass.data[DOMAIN]["household"]`, is rebuilt when an entry loads or unloads, and
+  every coordinator classifies through it, so a transfer between partners at two
+  banks is internal on both sides.
+- **Host.** The oldest enabled bank entry hosts the `HouseholdCoordinator`, the
+  household's options and its three sensors. That coordinator has no update
+  interval: it recomputes whenever a bank coordinator updates (a sync, midnight, a
+  payday helper change), and never reads a bank. When the host is removed or
+  disabled, the next entry reloads and takes over.
+- **Pure rules.** `income.py` finds each person's salary and allowance and the
+  next ones; `fixed_costs.py` finds recurring debits and applies the household's
+  edits; `savings.py` gives the balance, months and pace; `day_budget.py` spreads
+  the money over the days to each income; `health.py` turns all that into signals
+  and advice. They take plain data and return plain data, so every rule has its
+  own tests.
+- **Keys, not sentences.** Notes, explanations, signals and advice are keys with
+  params. Home Assistant only translates fixed state values, so the Fibbers cards
+  build the sentences in their own language.
+- **The service table.** `bank_query`, `bank_periods`, `bank_budget`,
+  `bank_day_budget` and `bank_savings` read the household coordinator's data;
+  like the other services they're admin only, return data only, and have a
+  websocket twin.

@@ -16,7 +16,7 @@ from custom_components.fibbers_bridge import merchants as m
         ("Zettle_Bloemenstal", "Bloemenstal"),
         ("Tankstation Weg fil 3615", "Tankstation Weg"),
         ("5061 Nettorama", "Nettorama"),
-        ("Revolut**4048*", "Revolut"),
+        ("Cardshop**0000*", "Cardshop"),
         ("J. de Vries via Tikkie", "J. De Vries (betaalverzoek)"),
         ("Sportclub via bunq", "Sportclub (betaalverzoek)"),
         ("Voorbeeld Diensten B.V.", "Voorbeeld Diensten"),
