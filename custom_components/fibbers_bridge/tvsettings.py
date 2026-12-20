@@ -9,7 +9,7 @@ ignores, so a write is confirmed by reading the value back (changed).
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from . import jointspace
@@ -27,7 +27,7 @@ KIND_BY_TYPE = {
     "MULTIPLE_SLIDER": "multi_slider",
 }
 
-_STRUCTURE = "menuitems/settings/structure"
+STRUCTURE = "menuitems/settings/structure"
 _CURRENT = "menuitems/settings/current"
 _UPDATE = "menuitems/settings/update"
 _STRINGS = "menuitems/settings/strings"
@@ -45,6 +45,27 @@ def _children(node: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     data = node.get("data")
     nodes = data.get("nodes") if isinstance(data, Mapping) else None
     return [n for n in nodes if isinstance(n, Mapping)] if isinstance(nodes, list) else []
+
+
+def walk(structure: Any) -> Iterator[tuple[Mapping[str, Any], str | None]]:
+    """Every node in tree order with its section's context; descends PARENT_NODEs.
+
+    The root is `{"node": {...}}` or `{"nodes": [...]}` depending on firmware.
+    """
+    root = (structure.get("node") or structure) if isinstance(structure, Mapping) else None
+    if not isinstance(root, Mapping):
+        return
+    tops = root["nodes"] if isinstance(root.get("nodes"), list) else [root]
+
+    def visit(node: Mapping[str, Any], context: str | None):
+        yield node, context
+        if node.get("type") == "PARENT_NODE":
+            for kid in _children(node):
+                yield from visit(kid, node.get("context") or context)
+
+    for top in tops:
+        if isinstance(top, Mapping):
+            yield from visit(top, None)
 
 
 def _cur_data(cur: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -164,30 +185,13 @@ def build_controls(
     """Flatten the tree into controls + the ordered list of section contexts."""
     controls: list[dict[str, Any]] = []
     groups: list[str] = []
-
-    def walk(node: Mapping[str, Any], parent_context: str | None) -> None:
+    for node, parent_context in walk(structure):
         if node.get("type") == "PARENT_NODE":
             context = node.get("context")
-            kids = _children(node)
-            if context and kids and context not in groups:
+            if context and _children(node) and context not in groups:
                 groups.append(context)
-            for kid in kids:
-                walk(kid, context or parent_context)
-            return
-        ctrl = _control(node, parent_context, current)
-        if ctrl is not None:
+        elif (ctrl := _control(node, parent_context, current)) is not None:
             controls.append(ctrl)
-
-    root = None
-    if isinstance(structure, Mapping):
-        root = structure.get("node") or structure
-    if isinstance(root, Mapping):
-        if isinstance(root.get("nodes"), list):
-            for n in root["nodes"]:
-                if isinstance(n, Mapping):
-                    walk(n, None)
-        else:
-            walk(root, None)
 
     # only keep sections that actually produced a control
     used = {c["parent_context"] for c in controls}
@@ -216,36 +220,34 @@ def _kind_from_current(cur_data: Mapping[str, Any]) -> str:
 # --- I/O -----------------------------------------------------------------------
 
 
+# JointSpace rejects large `current` batches; ha-philipsjs chunks at the same size.
+_CURRENT_CHUNK = 10
+
+
 async def read_current(
     source: AmbilightSource, node_ids: list[int]
 ) -> dict[int, dict[str, Any]]:
-    body = {"nodes": [{"nodeid": nid} for nid in node_ids]}
-    resp = await jointspace.request_json(source, "POST", _CURRENT, body)
-    return parse_current(resp)
-
-
-# JointSpace rejects large `current` batches; ha-philipsjs chunks at the same size.
-_SWEEP_CHUNK = 10
+    out: dict[int, dict[str, Any]] = {}
+    for i in range(0, len(node_ids), _CURRENT_CHUNK):
+        body = {"nodes": [{"nodeid": nid} for nid in node_ids[i : i + _CURRENT_CHUNK]]}
+        out.update(parse_current(await jointspace.request_json(source, "POST", _CURRENT, body)))
+    return out
 
 
 async def sweep_settings(
     source: AmbilightSource, start: int, end: int, step: int = 1
 ) -> dict[str, Any]:
     """Read every node id in [start, end] and report the ones that answered."""
-    ids = list(range(start, end + 1, step if step > 0 else 1))
-    found: list[dict[str, Any]] = []
-    for i in range(0, len(ids), _SWEEP_CHUNK):
-        for nid, entry in (await read_current(source, ids[i : i + _SWEEP_CHUNK])).items():
-            data = entry.get("data") or {}
-            found.append(
-                {
-                    "node_id": nid,
-                    "string_id": entry.get("string_id"),
-                    "controllable": entry.get("controllable"),
-                    "value": data.get("value", data.get("selected_item")),
-                }
-            )
-    found.sort(key=lambda f: f["node_id"])
+    ids = list(range(start, end + 1, step))
+    found = [
+        {
+            "node_id": nid,
+            "string_id": entry.get("string_id"),
+            "controllable": entry.get("controllable"),
+            "value": _cur_data(entry).get("value", _cur_data(entry).get("selected_item")),
+        }
+        for nid, entry in sorted((await read_current(source, ids)).items())
+    ]
     return {"scanned": len(ids), "found": found}
 
 
@@ -285,13 +287,15 @@ async def write_node(
 
 async def get_strings(source: AmbilightSource, ids: list[str]) -> dict[str, str]:
     """Best-effort label lookup; Titan OS 403s here, which we treat as 'no labels'."""
-    if not ids:
+    if not ids or source.static.get("no_strings"):
         return {}
     try:
         resp = await jointspace.request_json(
             source, "POST", _STRINGS, {"strings": [{"string_id": s} for s in ids]}
         )
-    except jointspace.JointSpaceError:
+    except jointspace.JointSpaceError as err:
+        if err.status in (403, 404):  # the firmware lacks it; don't ask again
+            source.static["no_strings"] = True
         return {}
     out: dict[str, str] = {}
     for row in (resp or {}).get("strings", []):
@@ -302,17 +306,20 @@ async def get_strings(source: AmbilightSource, ids: list[str]) -> dict[str, str]
 
 
 async def _ambilight_info(source: AmbilightSource) -> dict[str, Any]:
-    power = leds = None
+    power = None
     try:
         power = (await jointspace.request_json(source, "GET", "ambilight/power") or {}).get("power")
     except jointspace.JointSpaceError:
         pass
-    try:
-        topo = await jointspace.request_json(source, "GET", "ambilight/topology") or {}
-        leds = sum(int(topo.get(side, 0)) for side in ("left", "top", "right", "bottom"))
-    except (jointspace.JointSpaceError, TypeError, ValueError):
-        pass
-    return {"power": power, "leds": leds}
+    if source.static.get("leds") is None:  # the LED layout is fixed per TV
+        try:
+            topo = await jointspace.request_json(source, "GET", "ambilight/topology") or {}
+            source.static["leds"] = sum(
+                int(topo.get(side, 0)) for side in ("left", "top", "right", "bottom")
+            )
+        except (jointspace.JointSpaceError, TypeError, ValueError):
+            pass
+    return {"power": power, "leds": source.static.get("leds")}
 
 
 async def list_settings(
@@ -320,20 +327,11 @@ async def list_settings(
 ) -> dict[str, Any]:
     structure = await source.settings_structure(refresh=refresh)
 
-    node_ids: list[int] = []
-
-    def collect(node: Mapping[str, Any]) -> None:
-        if node.get("type") in KIND_BY_TYPE:
-            nid = _node_id(node)
-            if nid is not None:
-                node_ids.append(nid)
-        for kid in _children(node):
-            collect(kid)
-
-    if isinstance(structure, Mapping):
-        root = structure.get("node") or structure
-        collect(root) if isinstance(root, Mapping) else None
-
+    node_ids = [
+        nid
+        for node, _ in walk(structure)
+        if node.get("type") in KIND_BY_TYPE and (nid := _node_id(node)) is not None
+    ]
     current = await read_current(source, node_ids) if node_ids else {}
     controls, groups = build_controls(structure, current)
 
@@ -347,7 +345,7 @@ async def list_settings(
     return {
         "host": source.host,
         "name": source.name,
-        "version": (structure or {}).get("version") if isinstance(structure, Mapping) else None,
+        "version": structure.get("version") if isinstance(structure, Mapping) else None,
         "ambilight": await _ambilight_info(source),
         "controls": controls,
         "groups": groups,

@@ -47,3 +47,23 @@ async def test_different_tvs_run_in_parallel(hass: HomeAssistant) -> None:
         remote.send_keys(hass, _source(b, "192.0.2.22"), ["B1"], delay_ms=0),
     )
     assert a.sent.index("B1") < a.sent.index("A2")
+
+
+async def test_uses_the_core_philips_remote_for_the_same_host(hass: HomeAssistant) -> None:
+    from homeassistant.const import CONF_HOST
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+    other = MockConfigEntry(domain="philips_js", data={CONF_HOST: "192.0.2.99"})
+    mine = MockConfigEntry(domain="philips_js", data={CONF_HOST: "192.0.2.23"})
+    for entry in (other, mine):
+        entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create("remote", "philips_js", "a", config_entry=other)
+    registry.async_get_or_create("media_player", "philips_js", "b", config_entry=mine)
+    wanted = registry.async_get_or_create("remote", "philips_js", "c", config_entry=mine)
+    calls = async_mock_service(hass, "remote", "send_command")
+
+    result = await remote.send_keys(hass, _source(_Client(), "192.0.2.23"), ["Home"], delay_ms=0)
+    assert result["transport"] == "philips_js"
+    assert calls[0].data["entity_id"] == wanted.entity_id

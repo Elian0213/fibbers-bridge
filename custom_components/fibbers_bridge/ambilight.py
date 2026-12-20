@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.const import (
@@ -30,6 +30,9 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+from . import jointspace, tvsettings
+from .fanout import Fanout
 
 from .const import (
     CONF_API_VERSION,
@@ -63,29 +66,25 @@ def average_zones(layers: Mapping[str, Any] | None) -> RGB | None:
     off, or a non-Ambilight set), so callers can distinguish "black" from "no
     data".
     """
-    if not layers:
+    pixels = list(_pixels(layers))
+    if not pixels:
         return None
-    r = g = b = 0
-    n = 0
-    for layer in layers.values():
-        if not isinstance(layer, Mapping):
-            continue
-        for side in layer.values():
-            if not isinstance(side, Mapping):
-                continue
-            for pixel in side.values():
-                if not isinstance(pixel, Mapping):
-                    continue
+    r, g, b = (round(sum(channel) / len(pixels)) for channel in zip(*pixels))
+    return (r, g, b)
+
+
+def _mappings(value: Any) -> Iterable[Mapping[str, Any]]:
+    return (v for v in value.values() if isinstance(v, Mapping)) if isinstance(value, Mapping) else ()
+
+
+def _pixels(layers: Mapping[str, Any] | None) -> Iterable[RGB]:
+    for layer in _mappings(layers):
+        for side in _mappings(layer):
+            for pixel in _mappings(side):
                 try:
-                    r += int(pixel["r"])
-                    g += int(pixel["g"])
-                    b += int(pixel["b"])
+                    yield (int(pixel["r"]), int(pixel["g"]), int(pixel["b"]))
                 except (KeyError, TypeError, ValueError):
                     continue
-                n += 1
-    if n == 0:
-        return None
-    return (round(r / n), round(g / n), round(b / n))
 
 
 def colour_changed(old: RGB | None, new: RGB, deadband: int = DEFAULT_DEADBAND) -> bool:
@@ -142,8 +141,9 @@ class AmbilightSource:
         self.last_error: str | None = None
         self.available: bool = True
         self._structure: dict[str, Any] | None = None
+        self.static: dict[str, Any] = {}  # per-TV facts that never change (LED count, ...)
 
-    async def _ensure_transport(self) -> None:
+    async def ensure_transport(self) -> None:
         if self._transport_ready:
             return
         # Pin http/https + api version to whatever pairing negotiated; without
@@ -167,23 +167,23 @@ class AmbilightSource:
         except Exception:  # noqa: BLE001 - best effort on unload
             _LOGGER.debug("Fibbers Bridge: closing %s failed", self.host, exc_info=True)
 
-    async def ensure_transport(self) -> None:
-        """Pin the negotiated scheme/api-version, for callers outside this class."""
-        await self._ensure_transport()
+    def drop_transport(self) -> None:
+        """Re-pin the transport on the next request (after the TV went away)."""
+        self._transport_ready = False
 
     async def settings_structure(self, *, refresh: bool = False) -> dict[str, Any] | None:
-        """The settings tree, cached once fetched (static per firmware); retried while None."""
-        from . import jointspace  # noqa: PLC0415 - avoid import cycle at module load
+        """The settings tree, cached once fetched (static per firmware); retried while None.
 
+        A failed refresh keeps the cached tree.
+        """
         if self._structure is not None and not refresh:
             return self._structure
         try:
             self._structure = await jointspace.request_json(
-                self, "GET", "menuitems/settings/structure"
+                self, "GET", tvsettings.STRUCTURE
             )
         except jointspace.JointSpaceError as err:
             _LOGGER.debug("settings structure fetch failed for %s: %s", self.host, err)
-            self._structure = None
         return self._structure
 
     async def _read_layers(self, mode: str) -> Any:
@@ -197,10 +197,10 @@ class AmbilightSource:
     async def read_color(self, mode: str = DEFAULT_MODE) -> RGB | None:
         """Read the current averaged Ambilight colour, or None if unavailable."""
         try:
-            await self._ensure_transport()
+            await self.ensure_transport()
             layers = await self._read_layers(mode)
         except Exception as err:  # noqa: BLE001 - network/library errors vary
-            self._transport_ready = False
+            self.drop_transport()
             self.available = False
             self.last_error = str(err)
             _LOGGER.debug("Ambilight read failed for %s: %s", self.host, err)
@@ -224,7 +224,7 @@ class AmbilightSource:
         """
         result: dict[str, Any] = {"host": self.host, "name": self.name, "mode": mode}
         try:
-            await self._ensure_transport()
+            await self.ensure_transport()
             await self._client.getAmbilightTopology()
             result["topology"] = self._client.ambilight_topology
             layers = await self._read_layers(mode)
@@ -232,7 +232,7 @@ class AmbilightSource:
             result["raw"] = layers
             result["ok"] = result["color"] is not None
         except Exception as err:  # noqa: BLE001
-            self._transport_ready = False
+            self.drop_transport()
             result["ok"] = False
             result["error"] = str(err)
         return result
@@ -249,25 +249,6 @@ def _build_client(data: Mapping[str, Any]):
         username=data.get(CONF_USERNAME),
         password=data.get(CONF_PASSWORD),
     )
-
-
-# --- websocket broadcast -------------------------------------------------------
-#
-# Cards subscribe once and receive every sync's colour; each payload carries the
-# target so a card can filter to the light it renders.
-
-Subscriber = Callable[[dict[str, Any]], None]
-
-
-@callback
-def broadcast(hass: HomeAssistant, payload: dict[str, Any]) -> None:
-    """Fan a colour update out to all websocket subscribers."""
-    subs: set[Subscriber] = hass.data.get(DOMAIN, {}).get("subscribers", set())
-    for send in list(subs):
-        try:
-            send(payload)
-        except Exception:  # noqa: BLE001 - a dead connection must not kill others
-            subs.discard(send)
 
 
 # --- sync (source → target loop) -----------------------------------------------
@@ -352,23 +333,26 @@ class AmbilightSync:
             blocking=False,
         )
 
+    def payload(self, color: RGB | None, *, active: bool) -> dict[str, Any]:
+        """What a subscribed card receives for this light."""
+        return {
+            "target": self.target,
+            "source": self.source.entry_id,
+            "source_name": self.source.name,
+            "rgb": list(color) if color else None,
+            "active": active,
+            "available": self.source.available,
+            "health": {
+                "sent": self.sent_count,
+                "errors": self.error_count,
+                "last_error": self.source.last_error,
+            },
+        }
+
     @callback
     def _push(self, color: RGB | None, *, active: bool) -> None:
-        broadcast(
-            self.hass,
-            {
-                "target": self.target,
-                "source": self.source.entry_id,
-                "source_name": self.source.name,
-                "rgb": list(color) if color else None,
-                "active": active,
-                "available": self.source.available,
-                "health": {
-                    "sent": self.sent_count,
-                    "errors": self.error_count,
-                    "last_error": self.source.last_error,
-                },
-            },
+        ensure_store(self.hass)["subscribers"].send(
+            self.target, self.payload(color, active=active)
         )
 
 
@@ -380,11 +364,9 @@ def ensure_store(hass: HomeAssistant) -> dict[str, Any]:
     store = hass.data.setdefault(DOMAIN, {})
     store.setdefault("sources", {})
     store.setdefault("syncs", {})
-    store.setdefault("subscribers", set())
-    store.setdefault("probe_subscribers", set())
+    store.setdefault("subscribers", Fanout())
+    store.setdefault("probe_subscribers", Fanout())
     return store
-
-
 
 
 def get_source(hass: HomeAssistant, entry_id: str) -> AmbilightSource:
@@ -455,30 +437,10 @@ async def stop_all_syncs(hass: HomeAssistant, entry_id: str | None = None) -> No
         syncs.pop(target, None)
 
 
-@callback
-def add_subscriber(hass: HomeAssistant, send: Subscriber) -> Callable[[], None]:
-    """Register a websocket subscriber; returns an unsubscribe callback."""
-    subs: set[Subscriber] = ensure_store(hass)["subscribers"]
-    subs.add(send)
-
-    @callback
-    def _remove() -> None:
-        subs.discard(send)
-
-    return _remove
-
-
 def snapshot(hass: HomeAssistant, target: str | None = None) -> Iterable[dict[str, Any]]:
     """Current state of running syncs, for a card that just subscribed."""
     syncs: dict[str, AmbilightSync] = ensure_store(hass)["syncs"]
     for tgt, sync in syncs.items():
         if target is not None and tgt != target:
             continue
-        yield {
-            "target": tgt,
-            "source": sync.source.entry_id,
-            "source_name": sync.source.name,
-            "rgb": list(sync.source.last_color) if sync.source.last_color else None,
-            "active": sync.active,
-            "available": sync.source.available,
-        }
+        yield sync.payload(sync.source.last_color, active=sync.active)

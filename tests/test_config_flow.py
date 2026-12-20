@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PIN, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -86,11 +84,11 @@ async def test_pair_philips_tv(hass: HomeAssistant) -> None:
 
 async def test_pair_philips_wrong_pin_shows_error(hass: HomeAssistant) -> None:
     """A rejected PIN re-shows the form with an error rather than aborting."""
-    from custom_components.fibbers_bridge.config_flow import PairingInvalidPin
+    from haphilipsjs import PairingFailure
 
     hub = _fake_hub()
     hub.pairGrant = AsyncMock(
-        side_effect=PairingInvalidPin({"error_id": "INVALID_PIN"})
+        side_effect=PairingFailure({"error_id": "INVALID_PIN"})
     )
     with patch("haphilipsjs.PhilipsTV", return_value=hub):
         result = await hass.config_entries.flow.async_init(

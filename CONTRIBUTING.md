@@ -7,8 +7,8 @@ that any card or automation can call.
 
 ## Architecture at a glance
 
-- **`custom_components/fibbers_bridge/__init__.py`** — registers every service and
-  websocket command once, in `async_setup_entry` (see `docs/API.md` for the list).
+- **`custom_components/fibbers_bridge/__init__.py`** — one handler per service; a table
+  registers them as services and websocket commands in `async_setup` (see `docs/API.md`).
   Apple TV handlers resolve a `device_id` → the core `apple_tv` config entry →
   `entry.runtime_data.atv` (the live pyatv object), then call `atv.touch.*` through
   the device's `TouchLane` (`touch.py`: ordering, hold coalescing, timeouts, safety

@@ -18,6 +18,7 @@ from homeassistant.exceptions import ServiceValidationError
 
 from . import remote
 from .const import DOMAIN
+from .tvprobe import os_type as os_type_of
 
 if TYPE_CHECKING:
     from .ambilight import AmbilightSource
@@ -27,36 +28,42 @@ _LOGGER = logging.getLogger(__name__)
 _TEMPLATE = re.compile(r"^\{\{\s*(\w+)\s*\}\}$")
 
 
-def _os_type(source: AmbilightSource) -> str | None:
-    featuring = (source.system or {}).get("featuring") or {}
-    return (featuring.get("systemfeatures") or {}).get("os_type")
-
-
 def _matches(meta: dict[str, Any], source: AmbilightSource) -> bool:
     model = meta.get("model")
     os_type = meta.get("os_type")
     if model and not fnmatch.fnmatch(source.model or "", model):
         return False
-    if os_type and (_os_type(source) or "").lower() != str(os_type).lower():
+    if os_type and (os_type_of(source.system) or "").lower() != str(os_type).lower():
         return False
     return True
 
 
-def _load_dir(path: Path) -> list[dict[str, Any]]:
-    from homeassistant.util.yaml import load_yaml  # noqa: PLC0415
+# path -> (mtime, parsed); a file is parsed again only when it changes
+_PARSED: dict[Path, tuple[float, Any]] = {}
 
-    files: list[dict[str, Any]] = []
-    if not path.is_dir():
-        return files
-    for yaml_file in sorted(path.glob("*.yaml")):
+
+def _load(path: Path) -> Any:
+    from homeassistant.util import yaml as ha_yaml  # noqa: PLC0415
+
+    mtime = path.stat().st_mtime
+    hit = _PARSED.get(path)
+    if hit is None or hit[0] != mtime:
+        hit = _PARSED[path] = (mtime, ha_yaml.load_yaml(str(path)))
+    return hit[1]
+
+
+def _load_docs(root: Path) -> list[dict[str, Any]]:
+    """Every macro file in root and its direct subfolders (macros/<os_type>/)."""
+    docs: list[dict[str, Any]] = []
+    for path in sorted(root.glob("*/*.yaml")) + sorted(root.glob("*.yaml")):
         try:
-            data = load_yaml(str(yaml_file))
+            data = _load(path)
         except Exception as err:  # noqa: BLE001 - a broken user file must not kill the rest
-            _LOGGER.warning("Skipping macro file %s: %s", yaml_file, err)
+            _LOGGER.warning("Skipping macro file %s: %s", path, err)
             continue
         if isinstance(data, dict):
-            files.append(data)
-    return files
+            docs.append(data)
+    return docs
 
 
 def _collect(hass: HomeAssistant, source: AmbilightSource) -> dict[str, dict[str, Any]]:
@@ -65,22 +72,12 @@ def _collect(hass: HomeAssistant, source: AmbilightSource) -> dict[str, dict[str
     user = Path(hass.config.path(f"{DOMAIN}/macros"))
     macros: dict[str, dict[str, Any]] = {}
     for root in (shipped, user):
-        for doc in _load_dir_recursive(root):
+        for doc in _load_docs(root):
             if not _matches(doc.get("meta") or {}, source):
                 continue
             for name, macro in (doc.get("macros") or {}).items():
                 macros[name] = macro
     return macros
-
-
-def _load_dir_recursive(root: Path) -> list[dict[str, Any]]:
-    docs: list[dict[str, Any]] = []
-    if root.is_dir():
-        for child in sorted(root.iterdir()):
-            if child.is_dir():
-                docs.extend(_load_dir(child))
-        docs.extend(_load_dir(root))
-    return docs
 
 
 async def list_macros(hass: HomeAssistant, source: AmbilightSource) -> list[dict[str, Any]]:

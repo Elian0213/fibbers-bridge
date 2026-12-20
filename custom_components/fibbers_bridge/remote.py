@@ -29,12 +29,12 @@ _LOGGER = logging.getLogger(__name__)
 def _philips_js_remote(hass: HomeAssistant, host: str) -> str | None:
     """A philips_js `remote.*` entity for this host, if that integration owns one."""
     registry = er.async_get(hass)
-    for entity in registry.entities.values():
-        if entity.domain != "remote" or entity.platform != PHILIPS_JS_DOMAIN:
+    for entry in hass.config_entries.async_entries(PHILIPS_JS_DOMAIN):
+        if entry.data.get(CONF_HOST) != host:
             continue
-        entry = hass.config_entries.async_get_entry(entity.config_entry_id or "")
-        if entry and entry.data.get(CONF_HOST) == host:
-            return entity.entity_id
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.domain == "remote":
+                return entity.entity_id
     return None
 
 

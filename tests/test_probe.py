@@ -70,3 +70,46 @@ async def test_promote_schema_rejects_traversal(hass: HomeAssistant) -> None:
     for name in ("ok/../x", "../x", "ok\n"):
         with pytest.raises(vol.Invalid):
             schema({"notebook": "n", "name": name})
+
+
+async def test_concurrent_first_load_keeps_one_store(hass: HomeAssistant) -> None:
+    import asyncio
+
+    journal = ProbeJournal(hass)
+    journal._save = lambda: None
+    gates = [asyncio.Event(), asyncio.Event()]
+    waiting = list(gates)
+
+    async def slow_load():
+        await waiting.pop(0).wait()
+        return None
+
+    journal._store.async_load = slow_load
+    first = asyncio.create_task(journal.ensure_loaded())
+    second = asyncio.create_task(journal.ensure_loaded())
+    await asyncio.sleep(0)
+    gates[0].set()
+    await first
+    nb = journal.create("n", None, None)["id"]
+    gates[1].set()
+    await second
+    assert journal.entries(nb) == []
+
+
+async def test_fire_checks_the_notebook_before_sending(hass: HomeAssistant) -> None:
+    from homeassistant.core import ServiceCall
+
+    from custom_components.fibbers_bridge import probe
+
+    hass.data.setdefault("fibbers_bridge", {})
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    hass.services.async_register("test", "record", record)
+    with pytest.raises(ServiceValidationError, match="Unknown notebook"):
+        await probe.fire(
+            hass, "missing", kind="service", stimulus={"domain": "test", "service": "record"}
+        )
+    assert calls == []

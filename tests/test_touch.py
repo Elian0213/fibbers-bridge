@@ -180,3 +180,23 @@ async def test_touch_queued_behind_a_swipe_does_not_interleave() -> None:
     await swipe
     assert tv.calls[-1] == ("release", 900, 500)
     assert ("hold", 50, 50) not in tv.calls
+
+
+async def test_cancel_stops_a_pending_stale_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(touch, "STALE_S", 0.01)
+    lane, tv = TouchLane(), _FakeTouch()
+    await lane.touch(tv.send, "press", 120, 480)
+    lane.cancel()
+    await asyncio.sleep(0.05)
+    assert tv.calls == [("press", 120, 480)]
+
+
+async def test_cancel_stops_a_running_stale_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(touch, "STALE_S", 0.01)
+    lane, tv = TouchLane(), _FakeTouch()
+    await lane.touch(tv.send, "press", 120, 480)
+    tv.gate = asyncio.Event()  # the release hangs
+    await asyncio.sleep(0.03)
+    lane.cancel()
+    await asyncio.sleep(0)
+    assert lane._release_task is None or lane._release_task.cancelled() or lane._release_task.done()

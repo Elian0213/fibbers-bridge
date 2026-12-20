@@ -90,3 +90,38 @@ async def test_probe_websocket_needs_admin(
     reply = await client.receive_json()
     assert not reply["success"]
     assert reply["error"]["code"] == "unauthorized"
+
+
+async def test_subscribe_to_an_unknown_notebook(hass: HomeAssistant, hass_ws_client) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fibbers_bridge/probe_subscribe", "notebook": "nope"})
+    reply = await client.receive_json()
+    assert not reply["success"]
+    assert reply["error"]["code"] == "not_found"
+    assert not hass.data[DOMAIN].get("probe_subscribers")
+
+
+async def test_probe_fire_http_failure_is_a_ha_error(
+    hass: HomeAssistant, hass_admin_user, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.fibbers_bridge import jointspace, probe
+
+    notebook = await _setup(hass)
+
+    async def failing(*args, **kwargs):
+        raise jointspace.JointSpaceError(403, "x")
+
+    monkeypatch.setattr(probe, "get_source", lambda hass, entry_id: object())
+    monkeypatch.setattr(jointspace, "request_json", failing)
+    with pytest.raises(HomeAssistantError, match="403"):
+        await hass.services.async_call(
+            DOMAIN,
+            "probe_fire",
+            {"notebook": notebook, "kind": "http", "entry_id": "e", "stimulus": {"path": "x"}},
+            blocking=True,
+            return_response=True,
+            context=Context(user_id=hass_admin_user.id),
+        )

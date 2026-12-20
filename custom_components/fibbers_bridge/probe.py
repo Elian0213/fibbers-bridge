@@ -7,22 +7,22 @@ subscribed cards.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, ulid as ulid_util
 
 from . import journal, jointspace, remote
-from .ambilight import get_source
+from .ambilight import ensure_store, get_source
 from .const import (
     DOMAIN,
     PROBE_STORAGE_KEY,
@@ -31,40 +31,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-Subscriber = Callable[[dict[str, Any]], None]
 
 MACRO_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
-
-
-# --- subscribers (per notebook) ------------------------------------------------
-
-
-@callback
-def add_probe_subscriber(
-    hass: HomeAssistant, notebook_id: str, send: Subscriber
-) -> Callable[[], None]:
-    """Register a card for one notebook's entries; returns an unsubscribe callback."""
-    subs: set[tuple[str, Subscriber]] = hass.data[DOMAIN].setdefault("probe_subscribers", set())
-    item = (notebook_id, send)
-    subs.add(item)
-
-    @callback
-    def _remove() -> None:
-        subs.discard(item)
-
-    return _remove
-
-
-@callback
-def _broadcast(hass: HomeAssistant, notebook_id: str, entry: dict[str, Any]) -> None:
-    subs: set[tuple[str, Subscriber]] = hass.data.get(DOMAIN, {}).get("probe_subscribers", set())
-    for nb_id, send in list(subs):
-        if nb_id != notebook_id:
-            continue
-        try:
-            send(entry)
-        except Exception:  # noqa: BLE001 - a dead connection must not kill the rest
-            subs.discard((nb_id, send))
 
 
 # --- journal -------------------------------------------------------------------
@@ -78,13 +46,15 @@ class ProbeJournal:
         self._store: Store = Store(hass, PROBE_STORAGE_VERSION, PROBE_STORAGE_KEY)
         self._notebooks: dict[str, dict[str, Any]] = {}
         self._loaded = False
+        self._load_lock = asyncio.Lock()
 
     async def ensure_loaded(self) -> None:
-        if self._loaded:
-            return
-        data = await self._store.async_load()
-        self._notebooks = (data or {}).get("notebooks", {})
-        self._loaded = True
+        async with self._load_lock:
+            if self._loaded:
+                return
+            data = await self._store.async_load()
+            self._notebooks = (data or {}).get("notebooks", {})
+            self._loaded = True
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"notebooks": self._notebooks}, 2.0)
@@ -129,7 +99,7 @@ class ProbeJournal:
     def _append(self, notebook_id: str, entry: dict[str, Any]) -> dict[str, Any]:
         self._get(notebook_id)["entries"].append(entry)
         self._save()
-        _broadcast(self.hass, notebook_id, entry)
+        ensure_store(self.hass)["probe_subscribers"].send(notebook_id, entry)
         return entry
 
     def note(self, notebook_id: str, text: str) -> dict[str, Any]:
@@ -156,7 +126,7 @@ class ProbeJournal:
         if tags is not None:
             entry["tags"] = tags
         self._save()
-        _broadcast(self.hass, notebook_id, entry)
+        ensure_store(self.hass)["probe_subscribers"].send(notebook_id, entry)
         return entry
 
     def export(self, notebook_id: str) -> str:
@@ -246,6 +216,7 @@ async def fire(
     """Send a stimulus and record the entry in one action."""
     journal_ = get_journal(hass)
     await journal_.ensure_loaded()
+    journal_._get(notebook_id)
     stimulus = dict(stimulus or {})
     began = time.monotonic()
 

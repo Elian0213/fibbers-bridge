@@ -29,8 +29,7 @@
       "invalid_pin": "That PIN didn't match what's on the TV. Try again."
     },
     "abort": {
-      "single_instance_allowed": "Fibbers Bridge is already configured; only one instance is needed.",
-      "already_configured": "This TV is already set up.",
+      "already_configured": "Already set up.",
       "pairing_failure": "Pairing with the TV failed. Make sure it's on and try again."
     }
   },

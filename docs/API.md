@@ -117,7 +117,7 @@ config-entry id is the `entry_id` used below.
 `fibbers_bridge.ambilight_stop` — `{ target: entity_id }`
 
 `fibbers_bridge.ambilight_probe` — `{ entry_id, mode? }`, **returns a response**:
-`{ ok, color: [r,g,b] | null, topology, raw, host, name }`.
+`{ ok, color: [r,g,b] | null, topology, raw, host, name, mode }`.
 
 ### Websocket commands (custom cards)
 
@@ -160,7 +160,7 @@ The value is in the status codes, which `getReq` otherwise collapses to `None`:
 | --- | --- | --- |
 | `available` | 200 | present, possibly unadvertised — usable via the library's `force=True` |
 | `not_implemented` | 404 | this firmware genuinely lacks it |
-| `forbidden` | 401/403 | implemented but refused — a pairing problem, not a missing feature |
+| `forbidden` | 401/403 | refused. 401 is a pairing problem; Titan OS answers 403 for paths it doesn't implement ([TITANOS.md](TITANOS.md)) |
 | `unreachable` | — | no answer; TV asleep or off the network |
 
 ```jsonc
@@ -222,9 +222,9 @@ and ranges from the structure, values and availability merged in from current.
 `kind` is one of `slider | enum | colors | multi_slider` (the last read-only). A node missing from the current read still ships with `value: null`,
 `available: false`.
 
-`fibbers_bridge.tv_settings_get` — `{ entry_id, node_ids: [int] }` → `{ nodes: [...] }`.
+`fibbers_bridge.tv_settings_get` / `fibbers_bridge/tv_settings_get` — `{ entry_id, node_ids: [int] }` → `{ nodes: [...] }`.
 
-`fibbers_bridge.tv_settings_set` — `{ entry_id, node_id, value? , data? }`,
+`fibbers_bridge.tv_settings_set` / `fibbers_bridge/tv_settings_set` — `{ entry_id, node_id, value? , data? }`,
 **returns** `{ node_id, changed, before, after, note }`. The TV answers OK to
 writes it ignores, so trust **`changed`**, not the call — a card must revert an
 optimistic update when `changed` is false.
@@ -287,7 +287,8 @@ so an observation is never lost.
 websocket commands.
 
 Websocket: `fibbers_bridge/probe_subscribe` (`{ notebook }` → streams entries,
-replays existing on subscribe), `probe_fire`, `probe_annotate`.
+replays existing on subscribe; an unknown notebook is `not_found`), `probe_fire`, and
+`probe_annotate`, which takes `entry_id` instead of `id` (the websocket envelope owns `id`).
 
 Entry: `{ id, ts, kind, target, stimulus, elapsed_ms, observation, outcome, tags }`.
 

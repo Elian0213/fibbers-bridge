@@ -92,7 +92,7 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(self._host)
                 self._abort_if_unique_id_configured()
-                if getattr(self._hub, "pairing_type", None) == "digest_auth_pairing":
+                if self._hub.pairing_type == "digest_auth_pairing":
                     return await self.async_step_pair()
                 return self._create_source_entry()
 
@@ -149,11 +149,13 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
                 data_schema=vol.Schema({vol.Required(CONF_PIN): str}),
             )
 
+        from haphilipsjs import PairingFailure  # noqa: PLC0415
+
         try:
             username, password = await self._hub.pairGrant(
                 self._pair_state, user_input[CONF_PIN]
             )
-        except PairingInvalidPin:
+        except PairingFailure:
             errors["base"] = "invalid_pin"
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Philips pairGrant failed: %s", err)
@@ -172,12 +174,12 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
     def _create_source_entry(
         self, username: str | None = None, password: str | None = None
     ) -> ConfigFlowResult:
-        system = getattr(self._hub, "system", None) or {}
+        system = self._hub.system or {}
         name = system.get("name") or f"Ambilight ({self._host})"
         data: dict[str, Any] = {
             CONF_HOST: self._host,
-            CONF_API_VERSION: getattr(self._hub, "api_version", 6),
-            CONF_SECURED_TRANSPORT: getattr(self._hub, "secured_transport", True),
+            CONF_API_VERSION: self._hub.api_version,
+            CONF_SECURED_TRANSPORT: self._hub.secured_transport,
             CONF_SYSTEM: system,
         }
         if username is not None:
@@ -188,14 +190,6 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class CannotConnect(Exception):
     """We couldn't reach the TV's JointSpace API."""
-
-
-try:  # ha-philipsjs raises this on a wrong PIN; degrade if the name ever moves.
-    from haphilipsjs import PairingFailure as PairingInvalidPin
-except Exception:  # noqa: BLE001 - keep import-safe without the dependency
-
-    class PairingInvalidPin(Exception):  # type: ignore[no-redef]
-        """Wrong PIN entered during pairing."""
 
 
 async def _close(hub: Any) -> None:
