@@ -32,25 +32,25 @@ the Fibbers cards. This is the "generic API" part: anyone's dashboard can use it
         device_registry → apple_tv config entry
                                 ▼
              entry.runtime_data.atv                  ← live pyatv object
-             (fallback: hass.data["apple_tv"][entry_id].atv, pre-2024.6)
                                 ▼
-                 atv.touch.swipe / action / click     ← Companion protocol → Apple TV
+            TouchLane (touch.py): in order, time-boxed
+                                ▼
+    atv.touch.action / click, Companion remote_control  ← Companion protocol → Apple TV
 ```
 
 ## Borrowing the Apple TV connection
 
 The core `apple_tv` integration already pairs and holds a live `pyatv` connection.
 Rather than pair a second Companion session, Fibbers Bridge **borrows** it:
-`device_id` → the device's `apple_tv` config entry → `entry.runtime_data.atv`. Home
-Assistant 2024.6 moved the `AppleTVManager` onto the config entry's `runtime_data`;
-before that it lived at `hass.data["apple_tv"][entry_id]`, which we still fall back to.
+`device_id` → the device's `apple_tv` config entry → `entry.runtime_data.atv` (the
+`AppleTVManager`, on `runtime_data` since HA 2024.6).
 
-That is **internal API** of another integration — neither the `runtime_data` object
-nor the `hass.data` shape is a public contract, and both can change between HA
-releases. So:
+That is **internal API** of another integration — the `runtime_data` object is not a
+public contract and can change between HA releases. So:
 
 - every access goes through `_resolve_atv()` and is wrapped;
-- capabilities are **feature-detected** (`atv.features.in_state(FeatureState.Available, FeatureName.Swipe)`);
+- capabilities are **feature-detected**: a call is refused only when pyatv reports the
+  feature `Unsupported` or `Unavailable` (`atv.features.in_state(...)`);
 - failures raise `ServiceValidationError` / send a ws error with a clear message —
   never an unhandled exception.
 
@@ -58,7 +58,7 @@ releases. So:
 
 Fibbers Bridge could pair its **own** Companion session via its config flow (host +
 credentials), making it independent of the `apple_tv` integration's internals. That's
-more robust but asks the user to pair twice and store credentials. For v0.1 the borrow
+more robust but asks the user to pair twice and store credentials. For now the borrow
 approach wins on simplicity; the own-session path is on the [roadmap](ROADMAP.md) if the
 internal API proves fragile.
 
@@ -66,6 +66,6 @@ internal API proves fragile.
 
 Today there are two device families (Apple TV touch; Philips TV Ambilight, settings,
 key sequences and the probe journal). The shape is meant to scale: each new
-capability is a small module that registers its own service(s) + ws command(s) behind a
-stable name, with its own resolver + feature detection. The bridge stays a thin host;
+capability is a small module of handlers `(hass, data, context)`; one table in
+`__init__.py` registers each as a service and, where a card needs it, a ws command. The bridge stays a thin host;
 `docs/API.md` stays the single source of truth for the contract.
