@@ -18,10 +18,13 @@ that any card or automation can call.
 - **Philips TV modules** — `ambilight.py` (colour sync), `jointspace.py` /
   `tvprobe.py` / `tvsettings.py` (raw JointSpace API), `remote.py` / `keyseq.py` /
   `macros.py` (key sequences), `probe.py` / `journal.py` (the probe journal).
-- **Bank modules** — `enablebanking.py` (signed API client), `banklogic.py` (pure:
-  categorising, pay periods, totals; unit-tested without HA), `bank.py` (coordinator:
-  sync, `.storage` cache, re-auth), `bank_sensor.py` (the Fibbers finance sensors) and
-  `bank_flow.py` (key upload → bank → external OAuth step, re-auth, options).
+- **Bank modules** — `enablebanking.py` (signed API client); the pure ones,
+  unit-tested without HA: `banklogic.py` (categorising, totals), `payday.py` (pay
+  periods and the payday rule), `merchants.py` (shop names, store brands, savings
+  accounts), `goal.py` (wallets, the goal, per-period history) and `bankquery.py`
+  (`bank_query`); `bank.py` (coordinator: sync, `.storage` cache, re-auth, the views
+  the services read), `bank_sensor.py` (the sensors) and `bank_flow.py` (key upload →
+  bank → external OAuth step, re-auth, options).
 - **`config_flow.py`** — an input-less Apple TV entry, a Philips TV paired by PIN, or a
   bank (steps in `bank_flow.py`).
 - **`services.yaml` / `strings.json` / `translations/en.json`** — the service

@@ -263,15 +263,9 @@ class EnableBankingClient:
             aspsp=body.get("aspsp") or {},
         )
 
-    async def get_session(self, session_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/sessions/{quote(session_id, safe='')}")
-
     async def delete_session(self, session_id: str) -> None:
         """Close the session; the bank consent is revoked where the bank allows."""
         await self._request("DELETE", f"/sessions/{quote(session_id, safe='')}")
-
-    async def get_account_details(self, account_uid: str) -> dict[str, Any]:
-        return await self._request("GET", f"/accounts/{quote(account_uid, safe='')}/details")
 
     async def get_balances(self, account_uid: str) -> list[dict[str, Any]]:
         body = await self._request("GET", f"/accounts/{quote(account_uid, safe='')}/balances")

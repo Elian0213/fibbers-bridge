@@ -502,7 +502,7 @@
     },
     "bank_transactions": {
       "name": "Bank transactions",
-      "description": "Return the stored transactions with their category and kind (spend, refund, own, salary, extra_income).",
+      "description": "Return the stored transactions with their category and kind (spend, refund, own, savings, salary, extra_income), time and account.",
       "fields": {
         "entry_id": {
           "name": "Bank",
@@ -510,11 +510,147 @@
         },
         "start_date": {
           "name": "From",
-          "description": "First day (default: start of the current pay period)."
+          "description": "First day (default: the pay period's start, or all history with a limit)."
         },
         "end_date": {
           "name": "To",
           "description": "Last day (default: today)."
+        },
+        "account": {
+          "name": "Account",
+          "description": "Only this account: the last digits of its IBAN, or its uid."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "At most this many, newest first."
+        }
+      }
+    },
+    "bank_query": {
+      "name": "Bank query",
+      "description": "Sum transactions over a range, filtered and grouped by up to two dimensions. Spending counts positive, refunds negative.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        },
+        "range": {
+          "name": "Range",
+          "description": "A pay period (period: 0 is this one, -1 the one before), the last N days or months, or a start and end date. Default: this pay period."
+        },
+        "kinds": {
+          "name": "Kinds",
+          "description": "Any of spend, refund, own, savings, salary, extra_income (default: spend and refund)."
+        },
+        "categories": {
+          "name": "Categories",
+          "description": "Only these categories."
+        },
+        "exclude_categories": {
+          "name": "Leave out categories",
+          "description": "Not these categories."
+        },
+        "accounts": {
+          "name": "Accounts",
+          "description": "Only these accounts: key, uid or the last digits of the IBAN."
+        },
+        "search": {
+          "name": "Search",
+          "description": "Text in the counterparty or description, any case."
+        },
+        "group_by": {
+          "name": "Group by",
+          "description": "Up to two of day, week, month, period, category, shop, store, account, kind."
+        },
+        "order": {
+          "name": "Order",
+          "description": "total (largest first) or key."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "At most this many rows."
+        }
+      }
+    },
+    "bank_budget": {
+      "name": "Bank budget",
+      "description": "The pay period, the wallets for today and this week, and the savings goal, optionally for another goal or plan, with what-if projections.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "This bank entry (default: the first)."
+        },
+        "goal_amount": {
+          "name": "Goal",
+          "description": "Instead of the configured goal; 0 for none."
+        },
+        "goal_date": {
+          "name": "Goal date",
+          "description": "Instead of the configured goal date; after today."
+        },
+        "plan": {
+          "name": "Plan",
+          "description": "Use this plan's budget helpers instead of the current plan."
+        },
+        "per_day": {
+          "name": "What-if per day",
+          "description": "Daily spending amounts to project to the goal date (up to 10)."
+        }
+      }
+    },
+    "bank_periods": {
+      "name": "Bank periods",
+      "description": "Income, fixed and variable spending, savings and categories per salary period, oldest first.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "This bank entry (default: the first)."
+        },
+        "count": {
+          "name": "Periods",
+          "description": "How many, up to 13 (default 6)."
+        }
+      }
+    },
+    "bank_accounts": {
+      "name": "Bank accounts",
+      "description": "Return the accounts with their balances, including own savings accounts that transfers name but that aren't linked, and which one holds the savings goal.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        }
+      }
+    },
+    "bank_set_savings_account": {
+      "name": "Set savings account",
+      "description": "Choose the savings account of the goal: a linked account or one from bank_accounts. Transfers to and from it count as saving.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        },
+        "account": {
+          "name": "Account",
+          "description": "The `key` from bank_accounts."
+        }
+      }
+    },
+    "bank_add_rule": {
+      "name": "Add category rule",
+      "description": "Add a keyword to a category's line in the rules.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        },
+        "category": {
+          "name": "Category",
+          "description": "For example boodschappen."
+        },
+        "keyword": {
+          "name": "Keyword",
+          "description": "Matches the counterparty or the description, whole words."
         }
       }
     }
@@ -523,29 +659,73 @@
     "step": {
       "init": {
         "title": "Bank settings",
+        "description": "Changes apply right away, without a new bank read.",
+        "menu_options": {
+          "general": "Bank, payday and rules",
+          "goal": "Savings goal"
+        }
+      },
+      "general": {
+        "title": "Bank",
         "description": "How transactions become the Fibbers finance sensors. Changes apply right away, without a new bank read.",
         "data": {
           "savings_account": "Savings account",
           "payday_entity": "Payday helper",
-          "payday_day": "Payday (if no helper)",
+          "payday_day": "Payday",
           "update_hours": "Read the bank every",
           "rules": "Category rules",
           "salary_keywords": "Salary keywords",
-          "own_ibans": "Other own IBANs"
+          "own_ibans": "Other own IBANs",
+          "payday_shift": "Payday on a weekend or holiday",
+          "holiday_country": "Public holidays of",
+          "december_day": "Payday in December",
+          "december_weekday": "December weekday",
+          "store_brands": "Store brands",
+          "savings_pattern": "Savings account pattern"
         },
         "data_description": {
-          "savings_account": "Feeds sensor.spaarrekening. Its transactions don't count as spending.",
-          "payday_entity": "The day of the month the pay period starts; Fibbers' package uses input_datetime.salarisdag.",
-          "payday_day": "Used when the helper is empty or missing.",
+          "savings_account": "The savings account of the goal. Transfers to and from it count as saving, never as spending or income. Own savings accounts that transfers name are listed even when they aren't linked; a linked one also feeds sensor.spaarrekening.",
+          "payday_entity": "The period runs from the day the salary arrives. A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday. Before any salary is seen, its day of the month is used.",
+          "payday_day": "Day of the month the salary is due. Predicts the next payday, and is the period start until a salary is seen (when the helper is empty or missing).",
           "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum.",
-          "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
+          "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
           "salary_keywords": "Incoming payments whose description contains one of these are salary, not extra income.",
-          "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income."
+          "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
+          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
+          "holiday_country": "Which public holidays move a payday.",
+          "december_day": "Another day for December, for example 19; 0 uses the payday above.",
+          "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
+          "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
+          "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."
+        }
+      },
+      "goal": {
+        "title": "Savings goal",
+        "description": "With a goal, the wallets spread what may be spent until the goal date over the days left. Without one they use the plan's budgets until the next payday.",
+        "data": {
+          "goal_amount": "Goal",
+          "goal_date": "Goal date",
+          "savings_balance_entity": "Savings balance helper",
+          "household_income": "Household income per period",
+          "fixed_categories": "Fixed categories",
+          "plan_entity": "Budget plan",
+          "budget_pattern": "Budget helpers"
+        },
+        "data_description": {
+          "goal_amount": "Savings you want on the goal date. 0 turns the goal off.",
+          "goal_date": "A payday on this date still counts.",
+          "savings_balance_entity": "Only for a savings account that isn't linked: where its balance comes from.",
+          "household_income": "Per payday, everything that comes in. Empty: the average salary and extra income of the last 6 complete periods.",
+          "fixed_categories": "Paid every period whatever you do. Everything else is variable spending.",
+          "plan_entity": "The input_select with the current plan.",
+          "budget_pattern": "Entity id of a category's budget per period; {category} and {plan} are filled in."
         }
       }
     },
     "error": {
-      "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`."
+      "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`.",
+      "invalid_store_brands": "Every non-empty line needs the form `needle: Brand`.",
+      "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number."
     }
   },
   "selector": {
@@ -553,6 +733,19 @@
       "options": {
         "personal": "Personal",
         "business": "Business"
+      }
+    },
+    "payday_shift": {
+      "options": {
+        "previous": "The working day before",
+        "next": "The working day after",
+        "none": "Keep the day"
+      }
+    },
+    "december_weekday": {
+      "options": {
+        "none": "Any day",
+        "friday": "The Friday on or before"
       }
     }
   },
@@ -575,6 +768,18 @@
       },
       "valid_until": {
         "name": "Bank access ends"
+      },
+      "next_payday": {
+        "name": "Next payday"
+      },
+      "wallet_today": {
+        "name": "Wallet today"
+      },
+      "wallet_week": {
+        "name": "Wallet this week"
+      },
+      "savings_goal": {
+        "name": "Savings goal"
       }
     }
   },

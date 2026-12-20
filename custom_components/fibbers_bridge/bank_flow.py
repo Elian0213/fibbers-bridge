@@ -39,6 +39,7 @@ import voluptuous as vol
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    DateSelector,
     EntitySelector,
     EntitySelectorConfig,
     FileSelector,
@@ -55,9 +56,10 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import banklogic
+from . import banklogic, merchants, payday
 from .bank import account_key, account_label, default_savings_account
 from .const import (
+    BANK_DOCS_URL,
     CONF_ACCOUNTS,
     CONF_APPLICATION_ID,
     CONF_ASPSP,
@@ -70,21 +72,41 @@ from .const import (
     CONF_SESSION_ID,
     CONF_VALID_UNTIL,
     CONSENT_MARGIN_S,
+    DEFAULT_BUDGET_PATTERN,
     DEFAULT_CONSENT_DAYS,
+    DEFAULT_DECEMBER_DAY,
+    DEFAULT_DECEMBER_WEEKDAY,
+    DEFAULT_FIXED_CATEGORIES,
+    DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
+    DEFAULT_PAYDAY_SHIFT,
+    DEFAULT_PLAN_ENTITY,
     DEFAULT_UPDATE_HOURS,
     KIND_BANK,
     MAX_KEY_FILE_BYTES,
     MAX_UPDATE_HOURS,
     MIN_UPDATE_HOURS,
+    OPT_BUDGET_PATTERN,
+    OPT_DECEMBER_DAY,
+    OPT_DECEMBER_WEEKDAY,
+    OPT_FIXED_CATEGORIES,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_HOLIDAY_COUNTRY,
+    OPT_HOUSEHOLD_INCOME,
+    OPT_PLAN_ENTITY,
+    OPT_SAVINGS_BALANCE_ENTITY,
     NO_SAVINGS_ACCOUNT,
     OPT_OWN_IBANS,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
+    OPT_PAYDAY_SHIFT,
     OPT_RULES,
     OPT_SALARY_KEYWORDS,
     OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_PATTERN,
+    OPT_STORE_BRANDS,
     OPT_UPDATE_HOURS,
 )
 from .enablebanking import (
@@ -103,7 +125,6 @@ _LOGGER = logging.getLogger(__name__)
 # user's own instance (/auth/external/callback), so one URL works for everyone.
 MY_REDIRECT_URL = "https://my.home-assistant.io/redirect/oauth"
 
-DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 
 # Countries Enable Banking covers (EEA + UK), used when the application doesn't
 # list its own.
@@ -160,6 +181,32 @@ def _reason(value: Any) -> str:
     return text if isinstance(text, str) and _REASON.fullmatch(text) else "unknown"
 
 
+def _holiday_countries() -> list[str]:
+    """Country codes the holidays package knows (it imports its registry: executor)."""
+    import holidays  # noqa: PLC0415
+
+    return sorted(holidays.list_supported_countries())
+
+
+def _general_errors(values: dict[str, Any]) -> dict[str, str]:
+    """Field errors for the rules, the store brands and the savings pattern."""
+    errors: dict[str, str] = {}
+    try:
+        banklogic.parse_rules(values.get(OPT_RULES, ""))
+    except banklogic.RulesError as err:
+        errors[OPT_RULES] = "invalid_rules"
+        _LOGGER.debug("Invalid rules: %s", err)
+    try:
+        merchants.parse_brands(values.get(OPT_STORE_BRANDS, ""))
+    except merchants.BrandsError:
+        errors[OPT_STORE_BRANDS] = "invalid_store_brands"
+    try:
+        merchants.compile_savings_pattern(values.get(OPT_SAVINGS_PATTERN, ""))
+    except (re.error, ValueError):
+        errors[OPT_SAVINGS_PATTERN] = "invalid_savings_pattern"
+    return errors
+
+
 def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
     slim = {k: account[k] for k in _ACCOUNT_FIELDS if account.get(k) is not None}
     if isinstance(slim.get("account_id"), dict):
@@ -198,7 +245,7 @@ class BankFlowMixin:
         placeholders = {
             "redirect_url": MY_REDIRECT_URL,
             "control_panel_url": "https://enablebanking.com/cp/applications",
-            "docs_url": DOCS_URL,
+            "docs_url": BANK_DOCS_URL,
         }
         if user_input is not None:
             redirect = user_input.get(CONF_REDIRECT_URL, MY_REDIRECT_URL).strip()
@@ -485,46 +532,95 @@ class BankFlowMixin:
 
 
 class BankOptionsFlow(OptionsFlow):
-    """Savings account, payday, sync interval and categorisation rules."""
+    """Two pages: the bank itself (savings account, payday, sync, rules) and the goal."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["general", "goal"])
+
+    def _save(self, values: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self.config_entry.options, **values})
+
+    def _savings_options(self, current: str) -> list[SelectOptionDict]:
+        """No account, the linked accounts, and savings accounts the transfers name."""
+        entry = self.config_entry
+        if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+            choices = coordinator.savings_choices()
+        else:
+            choices = {NO_SAVINGS_ACCOUNT: "—"} | {
+                account_key(a): account_label(a) for a in entry.data.get(CONF_ACCOUNTS) or []
+            }
+        # An unlinked account whose transfers aged out of the history (or an entry
+        # that isn't loaded) must stay selectable, or the page can't be saved as is.
+        choices.setdefault(current, "Savings account (no recent transfers)")
+        return [SelectOptionDict(value=k, label=v) for k, v in choices.items()]
+
+    def _categories(self) -> list[str]:
+        try:
+            return banklogic.parse_rules(
+                self.config_entry.options.get(OPT_RULES, banklogic.DEFAULT_RULES)
+            )[1]
+        except banklogic.RulesError:
+            return list(banklogic.CATEGORIES)
+
+    async def async_step_general(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         entry = self.config_entry
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                banklogic.parse_rules(user_input.get(OPT_RULES, ""))
-            except banklogic.RulesError as err:
-                errors[OPT_RULES] = "invalid_rules"
-                _LOGGER.debug("Invalid rules: %s", err)
-            else:
+            errors = _general_errors(user_input)
+            if not errors:
                 cleaned = dict(user_input)
-                cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
-                cleaned[OPT_PAYDAY_DAY] = int(cleaned[OPT_PAYDAY_DAY])
+                for key in (OPT_UPDATE_HOURS, OPT_PAYDAY_DAY, OPT_DECEMBER_DAY):
+                    cleaned[key] = int(cleaned[key])
+                cleaned[OPT_SAVINGS_PATTERN] = cleaned[OPT_SAVINGS_PATTERN].strip()
                 cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
-                return self.async_create_entry(data=cleaned)
+                cleaned.setdefault(OPT_OWN_IBANS, "")
+                return self._save(cleaned)
 
         opts = {**entry.options, **(user_input or {})}
         accounts = entry.data.get(CONF_ACCOUNTS) or []
-        account_options = [SelectOptionDict(value=NO_SAVINGS_ACCOUNT, label="—")] + [
-            SelectOptionDict(value=account_key(a), label=account_label(a)) for a in accounts
-        ]
         payday_entity = opts.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
-        payday_key = (
-            vol.Optional(OPT_PAYDAY_ENTITY, description={"suggested_value": payday_entity})
-        )
+        savings = opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts))
+        countries = await self.hass.async_add_executor_job(_holiday_countries)
+        country = opts.get(OPT_HOLIDAY_COUNTRY) or self.hass.config.country
+        if country not in countries:
+            country = DEFAULT_HOLIDAY_COUNTRY
         schema = vol.Schema(
             {
-                vol.Required(
-                    OPT_SAVINGS_ACCOUNT,
-                    default=opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts)),
-                ): SelectSelector(SelectSelectorConfig(options=account_options)),
-                payday_key: EntitySelector(
+                vol.Required(OPT_SAVINGS_ACCOUNT, default=savings): SelectSelector(
+                    SelectSelectorConfig(options=self._savings_options(savings))
+                ),
+                vol.Optional(
+                    OPT_PAYDAY_ENTITY, description={"suggested_value": payday_entity}
+                ): EntitySelector(
                     EntitySelectorConfig(domain=["input_datetime", "input_number", "sensor"])
                 ),
                 vol.Required(
                     OPT_PAYDAY_DAY, default=opts.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY)
                 ): NumberSelector(
                     NumberSelectorConfig(min=1, max=31, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Required(
+                    OPT_PAYDAY_SHIFT, default=opts.get(OPT_PAYDAY_SHIFT, DEFAULT_PAYDAY_SHIFT)
+                ): SelectSelector(
+                    SelectSelectorConfig(options=list(payday.SHIFTS), translation_key="payday_shift")
+                ),
+                vol.Required(OPT_HOLIDAY_COUNTRY, default=country): SelectSelector(
+                    SelectSelectorConfig(options=countries, mode=SelectSelectorMode.DROPDOWN)
+                ),
+                vol.Required(
+                    OPT_DECEMBER_DAY, default=opts.get(OPT_DECEMBER_DAY, DEFAULT_DECEMBER_DAY)
+                ): NumberSelector(
+                    NumberSelectorConfig(min=0, max=31, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Required(
+                    OPT_DECEMBER_WEEKDAY,
+                    default=opts.get(OPT_DECEMBER_WEEKDAY, DEFAULT_DECEMBER_WEEKDAY),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(payday.DECEMBER_WEEKDAYS), translation_key="december_weekday"
+                    )
                 ),
                 vol.Required(
                     OPT_UPDATE_HOURS, default=opts.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
@@ -544,6 +640,74 @@ class BankOptionsFlow(OptionsFlow):
                 vol.Optional(
                     OPT_OWN_IBANS, description={"suggested_value": opts.get(OPT_OWN_IBANS, "")}
                 ): TextSelector(TextSelectorConfig(multiline=True)),
+                vol.Required(
+                    OPT_STORE_BRANDS,
+                    default=opts.get(OPT_STORE_BRANDS, merchants.DEFAULT_STORE_BRANDS),
+                ): TextSelector(TextSelectorConfig(multiline=True)),
+                vol.Required(
+                    OPT_SAVINGS_PATTERN,
+                    default=opts.get(OPT_SAVINGS_PATTERN, merchants.DEFAULT_SAVINGS_PATTERN),
+                ): TextSelector(),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="general", data_schema=schema, errors=errors)
+
+    async def async_step_goal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            cleaned = {
+                OPT_GOAL_AMOUNT: float(user_input.get(OPT_GOAL_AMOUNT) or 0),
+                OPT_GOAL_DATE: user_input.get(OPT_GOAL_DATE) or "",
+                OPT_SAVINGS_BALANCE_ENTITY: user_input.get(OPT_SAVINGS_BALANCE_ENTITY) or "",
+                OPT_HOUSEHOLD_INCOME: float(user_input.get(OPT_HOUSEHOLD_INCOME) or 0),
+                OPT_FIXED_CATEGORIES: list(user_input.get(OPT_FIXED_CATEGORIES) or []),
+                OPT_PLAN_ENTITY: user_input.get(OPT_PLAN_ENTITY) or "",
+                OPT_BUDGET_PATTERN: (
+                    user_input.get(OPT_BUDGET_PATTERN) or DEFAULT_BUDGET_PATTERN
+                ).strip(),
+            }
+            return self._save(cleaned)
+
+        opts = self.config_entry.options
+        categories = self._categories()
+
+        def suggested(key: str, default: Any = None) -> dict[str, Any]:
+            value = opts.get(key, default)
+            return {"suggested_value": value} if value not in (None, "") else {}
+
+        money = NumberSelectorConfig(
+            min=0, max=10_000_000, step=1, unit_of_measurement="€", mode=NumberSelectorMode.BOX
+        )
+        schema = vol.Schema(
+            {
+                vol.Optional(OPT_GOAL_AMOUNT, description=suggested(OPT_GOAL_AMOUNT)): (
+                    NumberSelector(money)
+                ),
+                vol.Optional(OPT_GOAL_DATE, description=suggested(OPT_GOAL_DATE)): DateSelector(),
+                vol.Optional(
+                    OPT_SAVINGS_BALANCE_ENTITY, description=suggested(OPT_SAVINGS_BALANCE_ENTITY)
+                ): EntitySelector(EntitySelectorConfig(domain=["input_number", "sensor"])),
+                vol.Optional(
+                    OPT_HOUSEHOLD_INCOME, description=suggested(OPT_HOUSEHOLD_INCOME)
+                ): NumberSelector(money),
+                vol.Optional(
+                    OPT_FIXED_CATEGORIES,
+                    default=[
+                        c
+                        for c in opts.get(OPT_FIXED_CATEGORIES, DEFAULT_FIXED_CATEGORIES)
+                        if c in categories
+                    ],
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=categories, multiple=True, mode=SelectSelectorMode.LIST
+                    )
+                ),
+                vol.Optional(
+                    OPT_PLAN_ENTITY, description=suggested(OPT_PLAN_ENTITY, DEFAULT_PLAN_ENTITY)
+                ): EntitySelector(EntitySelectorConfig(domain="input_select")),
+                vol.Optional(
+                    OPT_BUDGET_PATTERN,
+                    default=opts.get(OPT_BUDGET_PATTERN, DEFAULT_BUDGET_PATTERN),
+                ): TextSelector(),
+            }
+        )
+        return self.async_show_form(step_id="goal", data_schema=schema)

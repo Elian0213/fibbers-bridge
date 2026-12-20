@@ -9,3 +9,6 @@ ha-philipsjs==3.2.5
 
 # The Apple TV service tests import pyatv.const (runtime imports it lazily).
 pyatv>=0.18.0
+
+# Manifest requirement: the public holidays that move a predicted payday.
+holidays>=0.60

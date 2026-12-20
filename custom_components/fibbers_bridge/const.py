@@ -141,10 +141,31 @@ OPT_UPDATE_HOURS = "update_hours"
 OPT_RULES = "rules"
 OPT_SALARY_KEYWORDS = "salary_keywords"
 OPT_OWN_IBANS = "own_ibans"
+OPT_PAYDAY_SHIFT = "payday_shift"
+OPT_HOLIDAY_COUNTRY = "holiday_country"
+OPT_DECEMBER_DAY = "december_day"
+OPT_DECEMBER_WEEKDAY = "december_weekday"
+OPT_STORE_BRANDS = "store_brands"
+OPT_SAVINGS_PATTERN = "savings_pattern"
+# The savings goal (options step "goal")
+OPT_GOAL_AMOUNT = "goal_amount"
+OPT_GOAL_DATE = "goal_date"
+OPT_SAVINGS_BALANCE_ENTITY = "savings_balance_entity"
+OPT_PLAN_ENTITY = "plan_entity"
+OPT_BUDGET_PATTERN = "budget_pattern"
+OPT_HOUSEHOLD_INCOME = "household_income"
+OPT_FIXED_CATEGORIES = "fixed_categories"
 
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
 DEFAULT_PAYDAY_DAY = 25
+DEFAULT_PAYDAY_SHIFT = "previous"
+DEFAULT_HOLIDAY_COUNTRY = "NL"  # when Home Assistant has no country set
+DEFAULT_DECEMBER_DAY = 0  # 0: the same day as the other months
+DEFAULT_DECEMBER_WEEKDAY = "none"
+DEFAULT_PLAN_ENTITY = "input_select.financieel_plan"
+DEFAULT_BUDGET_PATTERN = "input_number.budget_{category}_{plan}"
+DEFAULT_FIXED_CATEGORIES = ("wonen", "vaste_lasten")
 # PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
 # which leaves room for a manual bank_refresh; 6 h is the floor.
 DEFAULT_UPDATE_HOURS = 8
@@ -154,6 +175,8 @@ MIN_REFRESH_GAP_S = 3600  # bank_refresh within this of the last read is refused
 
 BANK_STORAGE_VERSION = 1
 BANK_HISTORY_DAYS = 400  # what the first fetch asks for, and what we keep
+BANK_MAX_PERIODS = 13  # salary periods (and months) bank_periods and bank_query reach back
+BANK_DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
 DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
 REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends

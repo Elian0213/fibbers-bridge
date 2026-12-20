@@ -22,6 +22,8 @@ from .const import (
     CONF_SESSION_ID,
     DOMAIN,
     KIND_BANK,
+    OPT_GOAL_AMOUNT,
+    OPT_HOUSEHOLD_INCOME,
     OPT_OWN_IBANS,
     OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
@@ -52,6 +54,8 @@ BANK_TO_REDACT = {
     OPT_OWN_IBANS,
     OPT_SAVINGS_ACCOUNT,  # an account's identification hash
     CONF_REDIRECT_URL,  # may hold the user's own HA address
+    OPT_GOAL_AMOUNT,
+    OPT_HOUSEHOLD_INCOME,
 }
 
 
@@ -122,5 +126,21 @@ def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
             },
             "has_savings": data.savings is not None,
             "balances": len(data.balances),
+            "pay_period": _period_flags(data),
         },
+    }
+
+
+def _period_flags(data: Any) -> dict[str, Any] | None:
+    """How the pay period and the wallets were worked out; flags and counts only."""
+    period = data.period
+    if period is None:
+        return None
+    return {
+        "from_salary": period.from_salary,
+        "late": period.late,
+        "override": period.override,
+        "periods_seen": data.periods_seen,
+        "wallet_mode": data.mode,
+        "has_goal": data.goal is not None,
     }

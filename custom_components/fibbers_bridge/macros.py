@@ -33,9 +33,7 @@ def _matches(meta: dict[str, Any], source: AmbilightSource) -> bool:
     os_type = meta.get("os_type")
     if model and not fnmatch.fnmatch(source.model or "", model):
         return False
-    if os_type and (os_type_of(source.system) or "").lower() != str(os_type).lower():
-        return False
-    return True
+    return not os_type or (os_type_of(source.system) or "").lower() == str(os_type).lower()
 
 
 # path -> (mtime, parsed); a file is parsed again only when it changes
