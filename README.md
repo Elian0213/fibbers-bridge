@@ -2,12 +2,12 @@
 
 <img src="https://raw.githubusercontent.com/Elian0213/fibbers-home-assistant/main/docs/images/logo.svg" alt="Fibbers Bridge" width="220">
 
-### The backend that gives your cards powers Home Assistant doesn't expose
+### Services and websocket commands for what Home Assistant doesn't expose
 
-A small Home Assistant **integration** that publishes generic, reusable **services**
-and **websocket commands** — so any Lovelace card or automation can drive low-level
-device capabilities the core APIs leave out. The first one: **Apple TV native touch**
-(the real Siri-Remote touch surface, over pyatv's Companion protocol).
+A Home Assistant **integration** that publishes generic **services** and **websocket
+commands** for Lovelace cards and automations: Apple TV native touch, Philips TV
+Ambilight and settings, and a read-only bank import with pay periods, a savings goal
+and a query API.
 
 [![Validate](https://github.com/Elian0213/fibbers-bridge/actions/workflows/validate.yml/badge.svg)](https://github.com/Elian0213/fibbers-bridge/actions/workflows/validate.yml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
@@ -21,88 +21,139 @@ device capabilities the core APIs leave out. The first one: **Apple TV native to
 
 ## Why
 
-Some things the Apple TV remote does — like a **continuous timeline scrub in Netflix**
-(the playhead follows your finger) — ride the Apple TV's **touch surface** over the
-Companion protocol. Home Assistant's `apple_tv` integration only exposes discrete
-button presses (`remote.send_command`) and `media_player.media_seek`, and Netflix
-reports no timeline to HA — so neither can do a real scrub. `pyatv` **can**
-(`atv.touch.swipe/action/click`), but HA ships no service for it.
+A continuous timeline scrub in Netflix on an Apple TV rides the remote's **touch
+surface** over the Companion protocol. Home Assistant's `apple_tv` integration only
+has discrete button presses and `media_player.media_seek`, and Netflix reports no
+timeline, so neither can scrub. `pyatv` can (`atv.touch.swipe/action/click`), but HA
+has no service for it.
 
-Fibbers Bridge fills that gap, and does it **generically**: it exposes the capability
-as plain services + websocket commands with a documented, stable contract, so it's not
-tied to any one card. Point [Fibbers](https://github.com/Elian0213/fibbers-home-assistant),
-`button-card`, or your own card at it.
+Fibbers Bridge exposes capabilities like that as plain services and websocket
+commands with a documented contract, not tied to one card. Use it from
+[Fibbers](https://github.com/Elian0213/fibbers-home-assistant), `button-card` or your
+own card.
 
 ## Install
 
-**HACS → custom repository** (until it's in the default store):
+1. HACS → ⋮ → **Custom repositories** → `https://github.com/Elian0213/fibbers-bridge`,
+   category **Integration** → **Add** (or use the button above).
+2. Install **Fibbers Bridge** and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Fibbers Bridge**, then pick
+   what to add:
+   - **Apple TV**: no input. Needs the core Apple TV integration, paired over the
+     Companion protocol (tvOS 15+); the bridge uses its connection.
+   - **Philips TV**: the TV's address, then the PIN it shows.
+   - **Bank**: see below.
 
-1. HACS → ⋮ → **Custom repositories**
-2. Repository: `https://github.com/Elian0213/fibbers-bridge`, Category: **Integration** → **Add**
-3. Install **Fibbers Bridge**, then **restart** Home Assistant
-4. **Settings → Devices & Services → Add Integration → Fibbers Bridge** — the Apple TV entry needs no input; a Philips TV is paired with the PIN it shows; a bank is below
+## Bank
 
-**Requirements:** the core **Apple TV** integration set up and paired via the
-**Companion** protocol (tvOS 15+). Fibbers Bridge borrows its live connection.
+Reads balances and transactions through [Enable Banking](https://enablebanking.com),
+a PSD2 aggregator for most European banks. Read-only, and free for your own accounts
+in its restricted mode. The sensors match the
+[Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md),
+so with Fibbers' `packages/finance.yaml` the finance page fills itself.
 
-## Your bank on the finance page
+### Setup
 
-Reads your accounts through [Enable Banking](https://enablebanking.com), a PSD2
-aggregator for most European banks (ING, Rabobank, ABN AMRO, …). Read-only, and
-free for your own accounts in its restricted mode. The bridge turns the
-transactions into the sensors the
-[Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md)
-read, so with Fibbers' `packages/finance.yaml` the finance page fills itself.
+1. In the [Enable Banking Control Panel](https://enablebanking.com/cp/applications),
+   create a *Production* application. Let the browser generate the key (you get a
+   `.pem` file), allow the redirect `https://my.home-assistant.io/redirect/oauth`,
+   and click **Activate by linking accounts** to link your accounts at your bank.
+2. Open [my.home-assistant.io](https://my.home-assistant.io/) once and enter your
+   Home Assistant address, so the bank's redirect finds your instance.
+3. **Add integration → Fibbers Bridge → Bank**: the application ID and the `.pem`
+   file. The form checks the key and the redirect URL.
+4. Pick the country and the bank, approve at the bank. You come back through My Home
+   Assistant and the bank is added.
+
+### Options
+
+**Settings → Devices & services → Fibbers Bridge → your bank → Configure** has two
+pages. Every option has a default; changes apply without reading the bank again.
+
+*Bank, payday and rules*
+
+| Option | Default | |
+| --- | --- | --- |
+| Savings account | first savings (SVGS) account | The account of the goal. Own savings accounts that transfers name are listed too, linked or not. |
+| Payday helper | `input_datetime.salarisdag` | A date here overrides the predicted next payday. |
+| Payday | 25 | Day of the month the salary is due. |
+| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
+| Public holidays of | Home Assistant's country, else NL | Which holidays move a payday. |
+| Payday in December / December weekday | 0 (same day) / any day | *Friday*: the last Friday on or before the December day. |
+| Read the bank every | 8 h | 6–24 h; banks may refuse more than 4 reads a day. |
+| Category rules | Dutch merchants | `category: keyword, keyword` per line. |
+| Salary keywords, other own IBANs, store brands, savings account pattern | see [BANKING.md](docs/BANKING.md#4-tune-it-optional) | |
+
+A pay period runs from the day the salary is booked to the next predicted payday.
+An employer that pays on the 25th, the working day before a weekend or holiday, and
+in December on the Friday on or before the 19th:
+
+```yaml
+payday_day: 25
+payday_shift: previous
+december_day: 19
+december_weekday: friday
+```
+
+*Savings goal*
+
+| Option | |
+| --- | --- |
+| Goal / Goal date | Savings you want on that date. 0 turns the goal off. |
+| Savings balance helper | Only for a savings account that isn't linked. |
+| Household income per period | Empty: the average of the last 6 periods. |
+| Fixed categories | Paid every period; everything else is variable spending. |
+| Budget plan / Budget helpers | An `input_select` with the plan, and `input_number.budget_{category}_{plan}` per category. Used without a goal. |
+
+With a goal, the wallets spread what may still be spent before the goal date over
+the days left; without one they use the plan's budgets until the next payday. The
+formulas are in [BANKING.md](docs/BANKING.md#goal-and-wallets).
+
+### Sensors
 
 | Entity | |
 | --- | --- |
-| `sensor.bank_<category>_periode` | Spent this pay period, refunds subtracted; `transactions: [{date, amount, shop}]` |
-| `sensor.spaarrekening` | Savings balance; `last_withdrawal`, `months`, `today_in`, `today_out` |
-| `sensor.bank_extra_inkomen` | Income that isn't salary, a refund or your own transfer, since setup |
-| `sensor.<bank>_<account>_balance` | Booked balance per account (available if the bank gives none) |
-| *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why the last read failed |
-| `sensor.bank_next_payday` / `_wallet_today` / `_wallet_week` / `_savings_goal` | The salary-based pay period, what's left to spend today and this week, the savings goal |
+| `sensor.bank_<category>_periode` | Spent this pay period, refunds subtracted |
+| `sensor.spaarrekening` | Balance of a linked savings account |
+| `sensor.bank_extra_inkomen` | Income that isn't salary, since setup |
+| `sensor.<bank>_<account>_balance` | Balance per account |
+| `sensor.bank_next_payday` | Next payday; the period's start, day and days left |
+| `sensor.bank_wallet_today` / `sensor.bank_wallet_week` | Left to spend today / this week |
+| `sensor.bank_savings_goal` | Savings against the goal (only with a goal) |
+| *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why a read failed |
 
-Breakdowns and history are websocket queries (`bank_query`, `bank_budget`,
-`bank_periods`) that cards call with the parameters they need.
+### Services and websocket commands
 
-**Setup**
+All admin only. They read the stored transactions, never the bank, except
+`bank_refresh`.
 
-1. [Enable Banking Control Panel](https://enablebanking.com/cp/applications) → new
-   *Production* application. Let the browser generate the key (you get a `.pem`),
-   allow the redirect `https://my.home-assistant.io/redirect/oauth`, then
-   **Activate by linking accounts** at your bank.
-2. **Add integration → Fibbers Bridge → Bank**: the application ID and the `.pem`.
-3. Pick country and bank, approve at the bank. The bank sends you back through
-   My Home Assistant and the entry is created.
-4. Optional, **Configure**: savings account, payday rule and holidays, read
-   interval, `category: keyword, …` rules, salary keywords, your IBANs at other
-   banks, store brands; and a savings goal.
+| Name | |
+| --- | --- |
+| `bank_refresh` | Read the bank now, at most once an hour |
+| `bank_transactions` | Stored transactions with time, category and account |
+| `bank_query` | Sum transactions over a range, grouped by day, week, month, period, category, shop, store, account or kind |
+| `bank_budget` | Period, wallets and goal, optionally for another goal or plan, with what-ifs |
+| `bank_periods` | Income, fixed and variable spending per salary period |
+| `bank_accounts` | Accounts with balances, and which one holds the goal |
+| `bank_set_savings_account` / `bank_add_rule` | Change the goal's account / add a keyword to a category |
 
-**Renewing access.** A bank consent lasts 90–180 days; the bank decides. A week
-before it ends, **Repairs** says so and the entry asks to re-authenticate:
-approve at the bank again and history, settings and entity ids stay. If the bank
-drops the consent early, the same happens and the sensors keep their last values
-meanwhile.
-
-**Read budget.** Banks may refuse more than 4 automatic reads a day. The default
-interval is 8 h; `bank_refresh` reads now, at most once an hour. Transactions are
-cached in `.storage`, so restarts and option changes don't read the bank.
-
-**Security.** The key is checked (unencrypted RSA, 2048–4096 bits) and only the
-key itself is stored, in the config entry; it's never logged, shown or in
-diagnostics, and signs one-hour tokens only. The bank redirect is HTTPS with Home
-Assistant's signed state plus a per-flow nonce. Bank services are admin only;
-transaction lists stay out of the recorder. Removing the bank deletes its data and
-closes the consent.
-
-Everything else (category rules, how transactions are matched, troubleshooting):
-**[docs/BANKING.md](docs/BANKING.md)**.
-
-## Use it from a card or automation
+Each data service is also a websocket command `fibbers_bridge/<name>`:
 
 ```yaml
-# Any card's tap_action, or an automation action:
+action: fibbers_bridge.bank_query
+data:
+  range: {period: 0}
+  categories: [boodschappen]
+  group_by: [store]
+```
+
+Consent renewal, the read budget, security and troubleshooting:
+**[docs/BANKING.md](docs/BANKING.md)**. Every field and return shape:
+**[docs/API.md](docs/API.md#bank-enable-banking)**.
+
+## Apple TV and Philips TV
+
+```yaml
 action: fibbers_bridge.atv_swipe
 data:
   device_id: <your Apple TV device>
@@ -115,9 +166,7 @@ data:
 
 Horizontal swipes are most reliable when they start well in from the edge they move
 away from: 400→1000 and 900→100 work back-to-back on tvOS, while 100→900 can be
-ignored. See [docs/API.md](docs/API.md#fibbers_bridgeatv_swipe).
-
-From a **custom card** (low-latency, stream it as the finger moves):
+ignored. From a custom card, stream it over the websocket as the finger moves:
 
 ```js
 await this.hass.connection.sendMessagePromise({
@@ -127,41 +176,24 @@ await this.hass.connection.sendMessagePromise({
 });
 ```
 
-Full contract — every service, websocket command, parameter, and a feature-detection
-snippet — is in **[docs/API.md](docs/API.md)**.
-
-## Services
-
-| Service | Does |
+| Service | |
 | --- | --- |
-| `fibbers_bridge.atv_swipe` | Swipe the touch surface (0–1000 coords) — continuous scrub, list traversal |
-| `fibbers_bridge.atv_touch` | One press / hold / release at a point (build custom gestures) |
-| `fibbers_bridge.atv_click` | Click the surface: single, double, or hold |
-| `fibbers_bridge.atv_key` | Press a Siri Remote button (play/pause, select, menu, arrows…) on the foreground app |
-| `fibbers_bridge.ambilight_start` / `_stop` | Mirror a Philips TV's Ambilight colour onto an RGB light |
-| `fibbers_bridge.ambilight_probe` | One-shot Ambilight read: raw zones, averaged colour, topology |
-| `fibbers_bridge.tv_settings_list` / `_get` / `_set` / `_sweep` | Read/write a Philips TV's Ambilight settings (brightness, styles, ambisleep) |
-| `fibbers_bridge.tv_probe_settings` | Read-only check of which JointSpace endpoints the TV really serves |
-| `fibbers_bridge.tv_send_keys` / `tv_macro` / `tv_macro_list` | Replay a timed key sequence or a named per-model macro |
-| `fibbers_bridge.probe_*` | The probe journal: fire a stimulus, annotate, export, promote to a macro |
-| `fibbers_bridge.bank_refresh` / `bank_transactions` | Read the bank now (admin, once an hour); list stored transactions with their category |
-| `fibbers_bridge.bank_query` / `bank_budget` / `bank_periods` | Sum transactions by day, store, category…; wallets and the savings goal with what-ifs; per-period history (admin) |
+| `atv_swipe` / `atv_touch` / `atv_click` | Swipe, press/hold/release, or click the touch surface (0–1000 coordinates) |
+| `atv_key` | Press a Siri Remote button on the foreground app |
+| `ambilight_start` / `ambilight_stop` / `ambilight_probe` | Mirror a Philips TV's Ambilight colour onto an RGB light; one-shot read |
+| `tv_settings_list` / `_get` / `_set` / `_sweep`, `tv_probe_settings` | Read and write a Philips TV's Ambilight settings; check which endpoints it serves |
+| `tv_send_keys` / `tv_macro` / `tv_macro_list` | Replay a timed key sequence or a named per-model macro |
+| `probe_*` | The probe journal: fire a stimulus, annotate, export, promote to a macro |
 
-Websocket equivalents exist for the streaming/low-latency ones. Full contract in
-**[docs/API.md](docs/API.md)**; Titan OS quirks and node ids in
-**[docs/TITANOS.md](docs/TITANOS.md)**.
-
-## How it works
-
-See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — the bridge concept, how it
-reaches the Apple TV's pyatv object, why that's guarded, and where it's going
-(**[docs/ROADMAP.md](docs/ROADMAP.md)**).
+Full contract: **[docs/API.md](docs/API.md)**. Titan OS quirks and node ids:
+**[docs/TITANOS.md](docs/TITANOS.md)**. Design: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**,
+plans: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ## Development
 
-Python, no build step. `python -m py_compile custom_components/fibbers_bridge/*.py`
-for a quick sanity check; the `Validate` workflow runs HACS + `hassfest` on every
-push. See **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+Python, no build step. Tests run with `pytest` (`requirements-test.txt`); the
+`Validate` workflow runs HACS and `hassfest` on every push. See
+**[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
 ## License
 

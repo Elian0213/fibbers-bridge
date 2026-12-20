@@ -688,7 +688,7 @@
           "payday_entity": "The period runs from the day the salary arrives. A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday. Before any salary is seen, its day of the month is used.",
           "payday_day": "Day of the month the salary is due. Predicts the next payday, and is the period start until a salary is seen (when the helper is empty or missing).",
           "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum.",
-          "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
+          "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
           "salary_keywords": "Incoming payments whose description contains one of these are salary, not extra income.",
           "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
           "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",

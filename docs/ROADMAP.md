@@ -9,7 +9,8 @@ Rough and subject to change — the point is the direction, not the dates.
 - Philips TV: Ambilight sync, settings read/write, key sequences + macros, the probe
   journal. Brand assets in-repo.
 - Bank import through Enable Banking (PSD2): the sensors behind the Fibbers finance
-  cards, with categorisation rules, savings tracking and consent renewal.
+  cards, with categorisation rules, savings tracking and consent renewal; pay periods
+  from the salary, a savings goal with daily and weekly wallets, and a query API.
 
 ## Next
 - **Zero-touch setup (YAML import).** Add a `fibbers_bridge:` config-schema + import
@@ -17,7 +18,7 @@ Rough and subject to change — the point is the direction, not the dates.
   restart — no clicking through Devices & Services. (A standalone custom integration
   can't self-register without *some* trigger — a config entry or a YAML key — so a true
   "download + restart, done" isn't possible; this is the closest correct mechanism. The
-  one-click UI stays.) Pending live verification via the Chrome extension.
+  one-click UI stays.)
 - **More Apple TV verbs** worth exposing beyond the standard `remote`: text input,
   `atv.touch.click` variants, app-launch niceties.
 - **Own Companion session (optional).** A config-flow that pairs its own pyatv
@@ -27,8 +28,7 @@ Rough and subject to change — the point is the direction, not the dates.
 
 ## Later
 - A short docs site.
-- **HACS default store** submission once there's a tagged release, passing checks,
-  topics, and issues enabled.
+- **HACS default store** submission: passing checks, topics and issues enabled.
 
 ## Non-goals
 - Not a frontend. No cards live here — those are in
