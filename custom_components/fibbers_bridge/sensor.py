@@ -10,20 +10,24 @@ sync already made.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .ambilight import AmbilightSource
 from .const import DOMAIN, SIGNAL_SOURCE_UPDATE
+
+if TYPE_CHECKING:  # HA 2025.3+; only a type here, so older cores still load
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the colour sensor for this Philips Ambilight source."""
     source: AmbilightSource = hass.data[DOMAIN]["sources"][entry.entry_id]
