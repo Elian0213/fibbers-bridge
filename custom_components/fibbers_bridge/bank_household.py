@@ -25,7 +25,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import day_budget, fixed_costs, health, income, merchants, payday, savings
-from .bank import HOUSEHOLD, BankCoordinator, household
+from .bank import HOUSEHOLD, BankCoordinator, household, period_view
 from .banklogic import Classified
 from .const import (
     BANK_MAX_PERIODS,
@@ -410,17 +410,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         if (day := dt_util.parse_date(str(options.get(OPT_SAVINGS_ANCHOR_DATE) or ""))) is not None:
             anchor = savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), day)
         now = savings.balance(sum(linked) if linked else None, flows, anchor)
-        goal = None
-        amount = float(options.get(OPT_GOAL_AMOUNT) or 0)
-        when = dt_util.parse_date(str(options.get(OPT_GOAL_DATE) or ""))
-        if amount > 0 and when is not None and when > today:
-            goal = savings.Goal(amount, when)
-        rule = main.payday if main else payday.PaydayRule(day=self._host.payday_rule.day)
-        paydays = (
-            payday.paydays_through(period.next_payday, goal.day, rule, self._host.is_holiday)
-            if goal
-            else []
+        goal = self._goal(
+            float(options.get(OPT_GOAL_AMOUNT) or 0),
+            dt_util.parse_date(str(options.get(OPT_GOAL_DATE) or "")),
+            today,
         )
+        paydays = self._paydays(period, main, goal)
         withdrawn = savings.last_withdrawal(flows)
         return {
             "balance": now,
@@ -428,6 +423,54 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
             "months": savings.months(flows, now or 0.0, today),
         }
+
+    @staticmethod
+    def _goal(amount: float, when: date | None, today: date) -> savings.Goal | None:
+        return savings.Goal(amount, when) if amount > 0 and when is not None and when > today else None
+
+    def _paydays(
+        self, period: payday.Period, main: income.Income | None, goal: savings.Goal | None
+    ) -> list[date]:
+        """The household's paydays from the next one up to and including the goal date."""
+        if goal is None:
+            return []
+        rule = main.payday if main else payday.PaydayRule(day=self._host.payday_rule.day)
+        return payday.paydays_through(period.next_payday, goal.day, rule, self._host.is_holiday)
+
+    def budget(
+        self, goal_amount: float | None, goal_date: date | None, per_day: list[float]
+    ) -> dict[str, Any]:
+        """The period and the savings goal, also for another amount or date, with
+        where spending `per_day` from today ends on the goal date."""
+        data = self.data
+        today, period = data.today, data.period
+        options = self.config_entry.options
+        goal = self._goal(
+            float(options.get(OPT_GOAL_AMOUNT) or 0) if goal_amount is None else goal_amount,
+            goal_date or dt_util.parse_date(str(options.get(OPT_GOAL_DATE) or "")),
+            today,
+        )
+        result: dict[str, Any] = {"period": period_view(period, today), "goal": None, "what_if": []}
+        balance = data.savings["balance"]
+        if goal is None or balance is None:
+            return result
+        paydays = self._paydays(period, data.main, goal)
+        pace = savings.pace(goal, balance, data.flows, paydays, period.start, today)
+        pace.pop("needed_this_period")
+        # Nothing more spent from today: the savings, what the current accounts
+        # hold, each payday's income, less the fixed costs due until then.
+        per_payday = sum(i.amount or 0.0 for i in data.incomes)
+        due = sum(c.amount * len(c.due(today, goal.day, today)) for c in data.fixed_costs)
+        base = balance + data.plan.inputs.available + per_payday * len(paydays) - due
+        days_left = (goal.day - today).days
+        result["goal"] = {
+            "balance": balance,
+            **pace,
+            "days_left": days_left,
+            "base_at_goal": round(base, 2),
+        }
+        result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)
+        return result
 
     def spending(self) -> list[tuple[date, float, str]]:
         """(day, amount, name) of every spending transaction, for `bank_savings`."""

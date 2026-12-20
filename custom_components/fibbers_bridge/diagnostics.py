@@ -23,11 +23,18 @@ from .const import (
     CONF_SESSION_ID,
     DOMAIN,
     KIND_BANK,
+    OPT_ACCOUNT_ROLES,
+    OPT_ALLOWANCE_MATCH,
+    OPT_ALLOWANCE_PERSON,
+    OPT_EXTRA_OWN_IBANS,
+    OPT_FIXED_COSTS,
     OPT_GOAL_AMOUNT,
-    OPT_HOUSEHOLD_INCOME,
-    OPT_OWN_IBANS,
+    OPT_INCOME_MATCH,
+    OPT_MAIN_EARNER,
+    OPT_PERSON_NAME,
     OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
 )
 
 # same keys core philips_js redacts from /system
@@ -41,7 +48,8 @@ TO_REDACT = {
 }
 
 # A bank entry's diagnostics must be safe to paste in a GitHub issue: no key, no
-# session, no IBANs or account ids, no amounts or counterparties.
+# session, no IBANs or account ids, no names, amounts or counterparties. The
+# transaction database isn't included at all.
 BANK_TO_REDACT = {
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
@@ -52,11 +60,18 @@ BANK_TO_REDACT = {
     "name",  # the holder, on entries that kept it
     "uid",
     "identification_hash",
-    OPT_OWN_IBANS,
+    OPT_EXTRA_OWN_IBANS,
     OPT_SAVINGS_ACCOUNT,  # an account's identification hash
+    OPT_ACCOUNT_ROLES,  # keyed by them
     CONF_REDIRECT_URL,  # may hold the user's own HA address
+    OPT_PERSON_NAME,
+    OPT_MAIN_EARNER,
+    OPT_ALLOWANCE_PERSON,
+    OPT_INCOME_MATCH,  # employers' names
+    OPT_ALLOWANCE_MATCH,
+    OPT_FIXED_COSTS,  # counterparties and amounts
     OPT_GOAL_AMOUNT,
-    OPT_HOUSEHOLD_INCOME,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
 }
 
 
@@ -67,7 +82,7 @@ async def async_get_config_entry_diagnostics(
     from homeassistant.components.diagnostics import async_redact_data  # noqa: PLC0415
 
     if entry.data.get(CONF_KIND) == KIND_BANK:
-        return _bank_diagnostics(entry, async_redact_data)
+        return _bank_diagnostics(hass, entry, async_redact_data)
 
     store = hass.data.get(DOMAIN, {})
     source = store.get("sources", {}).get(entry.entry_id)
@@ -101,8 +116,8 @@ async def async_get_config_entry_diagnostics(
     }
 
 
-def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
-    """Shape of the data, not its contents: counts, dates and errors only."""
+def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> dict[str, Any]:
+    """Shape of the data, not its contents: counts, dates, flags and errors only."""
     coordinator = getattr(entry, "runtime_data", None)
     data = getattr(coordinator, "data", None)
     return {
@@ -125,15 +140,15 @@ def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
             "transactions_per_category": {
                 c: len(b.get("transactions", [])) for c, b in data.categories.items()
             },
-            "has_savings": data.savings is not None,
             "balances": len(data.balances),
             "pay_period": _period_flags(data),
         },
+        "household": _household_flags(hass, entry),
     }
 
 
 def _period_flags(data: Any) -> dict[str, Any] | None:
-    """How the pay period and the wallets were worked out; flags and counts only."""
+    """How this entry's pay period was worked out; flags and counts only."""
     period = data.period
     if period is None:
         return None
@@ -142,6 +157,33 @@ def _period_flags(data: Any) -> dict[str, Any] | None:
         "late": period.late,
         "override": period.override,
         "periods_seen": data.periods_seen,
-        "wallet_mode": data.mode,
-        "has_goal": data.goal is not None,
+    }
+
+
+def _household_flags(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any] | None:
+    """On the entry that hosts it: how the household was worked out."""
+    from .bank import household  # noqa: PLC0415
+    from .bank_household import BANKS  # noqa: PLC0415
+
+    banks = hass.data.get(DOMAIN, {}).get(BANKS)
+    host = banks.host if banks is not None else None
+    if host is None or host.config_entry.entry_id != entry.entry_id or host.data is None:
+        return None
+    data = host.data
+    return {
+        "entries": len(banks.coordinators),
+        "persons": len(household(hass).persons),
+        "accounts_by_role": {
+            role: len(household(hass).keys(role)) for role in ("person", "joint", "savings")
+        },
+        "incomes": [
+            {"kind": i.kind, "seen": len(i.starts), "late": i.late} for i in data.incomes
+        ],
+        "main_earner_known": data.main is not None,
+        "period_from_salary": data.period.from_salary,
+        "fixed_costs": len(data.fixed_costs),
+        "has_goal": data.savings["goal"] is not None,
+        "budget_days_kept": len(data.plan.history),
+        "explanation": data.day_budget["explanation_key"],
+        "verdict": data.health["verdict"],
     }

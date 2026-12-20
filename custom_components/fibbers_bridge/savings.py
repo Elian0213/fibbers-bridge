@@ -136,6 +136,24 @@ def pace(
     }
 
 
+def what_if(
+    base: float, goal: float, days_left: int, per_days: Iterable[float]
+) -> list[dict[str, float]]:
+    """Savings on the goal date when spending `per_day` from today on; `base` is
+    what they'd be if nothing more were spent."""
+    out = []
+    for per_day in per_days:
+        projected = base - per_day * days_left
+        out.append(
+            {
+                "per_day": round(per_day, 2),
+                "projected": round(projected, 2),
+                "difference": round(projected - goal, 2),
+            }
+        )
+    return out
+
+
 def withdrawals(
     flows: Iterable[Flow], spending: Sequence[tuple[date, float, str]], since: date
 ) -> list[dict[str, Any]]:

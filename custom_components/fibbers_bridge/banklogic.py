@@ -16,7 +16,6 @@ import re
 from typing import Any
 
 from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
-from .payday import clamped
 
 # The Fibbers finance categories, in display order. `overig` is the fallback.
 CATEGORIES: tuple[str, ...] = (
@@ -380,43 +379,6 @@ def category_totals(
     for bucket in result.values():
         bucket["total"] = round(bucket["total"], 2)
     return result
-
-
-def savings_summary(
-    transactions: dict[str, dict[str, Any]], today: date, months: int = 12
-) -> dict[str, Any]:
-    """`sensor.spaarrekening` attributes from the savings account's transactions."""
-    first_month = clamped(today.year, today.month - (months - 1), 1)
-    buckets: dict[str, dict[str, float]] = {}
-    for i in range(months):
-        m = clamped(first_month.year, first_month.month + i, 1)
-        buckets[m.strftime("%Y-%m")] = {"in": 0.0, "out": 0.0}
-    last_withdrawal: str | None = None
-    today_in = today_out = 0.0
-    iso_today = today.isoformat()
-    for tx in transactions.values():
-        month = tx["d"][:7]
-        if tx["a"] < 0:
-            if last_withdrawal is None or tx["d"] > last_withdrawal:
-                last_withdrawal = tx["d"]
-            if month in buckets:
-                buckets[month]["out"] += -tx["a"]
-            if tx["d"] == iso_today:
-                today_out += -tx["a"]
-        else:
-            if month in buckets:
-                buckets[month]["in"] += tx["a"]
-            if tx["d"] == iso_today:
-                today_in += tx["a"]
-    return {
-        "last_withdrawal": last_withdrawal,
-        "months": [
-            {"month": m, "in": round(v["in"], 2), "out": round(v["out"], 2)}
-            for m, v in buckets.items()
-        ],
-        "today_in": round(today_in, 2),
-        "today_out": round(today_out, 2),
-    }
 
 
 def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:

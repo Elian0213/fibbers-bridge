@@ -32,11 +32,11 @@ files = [
     "custom_components/fibbers_bridge/enablebanking.py",
     "custom_components/fibbers_bridge/fixed_costs.py",
     "custom_components/fibbers_bridge/health.py",
-    "custom_components/fibbers_bridge/goal.py",
     "custom_components/fibbers_bridge/household.py",
     "custom_components/fibbers_bridge/income.py",
     "custom_components/fibbers_bridge/merchants.py",
     "custom_components/fibbers_bridge/payday.py",
+    "custom_components/fibbers_bridge/periods.py",
     "custom_components/fibbers_bridge/savings.py",
     "custom_components/fibbers_bridge/store.py",
 ]

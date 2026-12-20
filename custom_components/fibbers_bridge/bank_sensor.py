@@ -4,20 +4,18 @@ Entity ids follow the Fibbers sensor contract so the finance package picks them
 up without any templates:
 
 * `sensor.bank_<category>_periode` — spent this pay period, `transactions` attribute
-* `sensor.spaarrekening` — savings balance with `last_withdrawal`, `months`,
-  `today_in`, `today_out`
 * `sensor.bank_extra_inkomen` — running total of income that isn't salary
 
-plus a balance per account and two diagnostic timestamps (last sync, access end).
-
-From the salary-based period: `sensor.bank_next_payday`, `sensor.bank_wallet_today`,
-`sensor.bank_wallet_week`, and with a goal `sensor.bank_savings_goal`. Breakdowns
-and history are websocket queries (bank_query, bank_periods), not sensors.
-Transaction lists are kept out of the recorder.
+plus a balance per account, `sensor.bank_next_payday` from this entry's salary,
+and two diagnostic timestamps (last sync, access end). Breakdowns and history
+are websocket queries (bank_query, bank_periods), not sensors.
 
 The entry that hosts the household adds the household's sensors, on a device
 named Household: `sensor.household_day_budget`, `sensor.household_money_health` and
-`sensor.household_savings`.
+`sensor.household_savings`. List and dict attributes are kept out of the recorder.
+
+Sensors the household's replaced (`REPLACED`) stay registered until the user
+removes them, with a Repairs issue naming what replaces them.
 """
 
 from __future__ import annotations
@@ -31,15 +29,15 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .bank import BankCoordinator, BankData, period_view
 from .bank_household import BANKS, HouseholdCoordinator, HouseholdData
-from .const import CONF_ASPSP, DOMAIN, OPT_GOAL_AMOUNT
+from .const import CONF_ASPSP, DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
 from .health import VERDICTS
 from .household import account_key, account_label
 
@@ -55,15 +53,8 @@ async def async_setup_entry(
         CategorySensor(coordinator, category) for category in coordinator.categories
     ]
     entities.append(ExtraIncomeSensor(coordinator))
-    if coordinator.savings_key in {account_key(a) for a in coordinator.accounts}:
-        entities.append(SavingsSensor(coordinator))
     entities.extend(BalanceSensor(coordinator, account) for account in coordinator.accounts)
-    entities.extend(
-        cls(coordinator)
-        for cls in (NextPaydaySensor, WalletTodaySensor, WalletWeekSensor)
-    )
-    if float(entry.options.get(OPT_GOAL_AMOUNT) or 0) > 0:
-        entities.append(SavingsGoalSensor(coordinator))
+    entities.append(NextPaydaySensor(coordinator))
     entities.append(LastSyncSensor(coordinator))
     entities.append(AccessEndsSensor(coordinator))
     host = hass.data[DOMAIN][BANKS].host
@@ -71,8 +62,53 @@ async def async_setup_entry(
         entities.extend(
             cls(host) for cls in (DayBudgetSensor, MoneyHealthSensor, HouseholdSavingsSensor)
         )
-    _remove_stale(hass, entry, {e.unique_id for e in entities})
+    replaced = {f"{entry.entry_id}_{suffix}" for suffix in REPLACED}
+    _remove_stale(hass, entry, {e.unique_id for e in entities} | replaced)
     async_add_entities(entities)
+
+    @callback
+    def removed(_: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        _flag_replaced(hass, entry)
+
+    _flag_replaced(hass, entry)
+    entry.async_on_unload(
+        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, removed, event_filter=_is_removal)
+    )
+
+
+@callback
+def _is_removal(data: er.EventEntityRegistryUpdatedData) -> bool:
+    return data["action"] == "remove"
+
+
+# The wallet and savings sensors, by unique id suffix, and what replaces them.
+REPLACED = ("wallet_today", "wallet_week", "savings", "savings_goal")
+REPLACEMENTS = "sensor.household_day_budget, sensor.household_savings"
+
+
+@callback
+def _flag_replaced(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """A Repairs issue while any of them is still registered; gone once they are."""
+    registry = er.async_get(hass)
+    old = [
+        entity_id
+        for suffix in REPLACED
+        if (entity_id := registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{suffix}"))
+    ]
+    issue = f"{ISSUE_ENTITIES_REPLACED}_{entry.entry_id}"
+    if not old:
+        ir.async_delete_issue(hass, DOMAIN, issue)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_ENTITIES_REPLACED,
+        translation_placeholders={"old": ", ".join(old), "new": REPLACEMENTS},
+        learn_more_url=MIGRATION_DOCS_URL,
+    )
 
 
 def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, keep: set[str | None]) -> None:
@@ -161,30 +197,6 @@ class ExtraIncomeSensor(_MoneySensor):
         return self._data.extra_income_total
 
 
-class SavingsSensor(_MoneySensor):
-    """The savings account: balance plus what Fibbers' savings card reads."""
-
-    _attr_icon = "mdi:piggy-bank-outline"
-    _attr_translation_key = "savings"
-    _attr_state_class = SensorStateClass.TOTAL
-    _unrecorded_attributes = frozenset({"months"})
-
-    def __init__(self, coordinator: BankCoordinator) -> None:
-        super().__init__(coordinator, "savings")
-        self.entity_id = "sensor.spaarrekening"
-
-    @property
-    def native_value(self) -> float | None:
-        savings = self._data.savings or {}
-        return savings.get("balance")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        savings = dict(self._data.savings or {})
-        savings.pop("balance", None)
-        return savings
-
-
 class BalanceSensor(_MoneySensor):
     """The balance of one account."""
 
@@ -249,30 +261,16 @@ class AccessEndsSensor(_BankEntity):
         return self._data.valid_until
 
 
-# --- pay period, wallets and the goal ------------------------------------------------
-
-
-class _DerivedSensor(_BankEntity):
-    """A sensor over one derived block of `BankData`; unknown while it's missing."""
-
-    _suffix: str
-
-    def __init__(self, coordinator: BankCoordinator) -> None:
-        super().__init__(coordinator, self._suffix)
-        self._attr_translation_key = self._suffix
-        self.entity_id = f"sensor.bank_{self._suffix}"
-
-
-class _DerivedMoney(_DerivedSensor, _MoneySensor):
-    pass
-
-
-class NextPaydaySensor(_DerivedSensor):
+class NextPaydaySensor(_BankEntity):
     """The next payday; the period runs from the salary that last arrived."""
 
-    _suffix = "next_payday"
+    _attr_translation_key = "next_payday"
     _attr_device_class = SensorDeviceClass.DATE
     _attr_icon = "mdi:cash-clock"
+
+    def __init__(self, coordinator: BankCoordinator) -> None:
+        super().__init__(coordinator, "next_payday")
+        self.entity_id = "sensor.bank_next_payday"
 
     @property
     def native_value(self):
@@ -295,57 +293,6 @@ class NextPaydaySensor(_DerivedSensor):
             "late": view["late"],
             "from_salary": view["from_salary"],
         }
-
-
-class WalletTodaySensor(_DerivedMoney):
-    """What's left to spend today: the daily budget minus today's spending."""
-
-    _suffix = "wallet_today"
-    _attr_icon = "mdi:wallet-outline"
-
-    @property
-    def native_value(self) -> float | None:
-        return (self._data.wallet_today or {}).get("wallet")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        wallet = dict(self._data.wallet_today or {})
-        wallet.pop("wallet", None)
-        return {"mode": self._data.mode, **wallet}
-
-
-class WalletWeekSensor(_DerivedMoney):
-    """What's left to spend this week (Monday to Sunday, within the period)."""
-
-    _suffix = "wallet_week"
-    _attr_icon = "mdi:calendar-week"
-
-    @property
-    def native_value(self) -> float | None:
-        return (self._data.wallet_week or {}).get("wallet")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        week = dict(self._data.wallet_week or {})
-        week.pop("wallet", None)
-        return {"mode": self._data.mode, **week}
-
-
-class SavingsGoalSensor(_DerivedMoney):
-    """Savings balance against the goal, with what's needed and where the pace ends."""
-
-    _suffix = "savings_goal"
-    _attr_icon = "mdi:flag-checkered"
-
-    @property
-    def native_value(self) -> float | None:
-        return (self._data.goal or {}).get("balance")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        goal = dict(self._data.goal or {})
-        goal.pop("balance", None)
-        return goal
 
 
 # --- the household ----------------------------------------------------------------------

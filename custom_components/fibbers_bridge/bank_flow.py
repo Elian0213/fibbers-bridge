@@ -75,17 +75,14 @@ from .const import (
     CONF_VALID_UNTIL,
     CONSENT_MARGIN_S,
     DEFAULT_ALLOWANCE_DAY,
-    DEFAULT_BUDGET_PATTERN,
     DEFAULT_CONSENT_DAYS,
     DEFAULT_DECEMBER_DAY,
     DEFAULT_DECEMBER_WEEKDAY,
-    DEFAULT_FIXED_CATEGORIES,
     DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_INCOME_AMOUNT,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
-    DEFAULT_PLAN_ENTITY,
     DEFAULT_TIGHT_THRESHOLD,
     DEFAULT_UPDATE_HOURS,
     KIND_BANK,
@@ -104,23 +101,18 @@ from .const import (
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
     OPT_TIGHT_THRESHOLD,
-    OPT_BUDGET_PATTERN,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
-    OPT_FIXED_CATEGORIES,
     OPT_GOAL_AMOUNT,
     OPT_GOAL_DATE,
     OPT_HOLIDAY_COUNTRY,
-    OPT_HOUSEHOLD_INCOME,
-    OPT_PLAN_ENTITY,
-    OPT_SAVINGS_BALANCE_ENTITY,
     NO_SAVINGS_ACCOUNT,
-    OPT_OWN_IBANS,
+    OPT_EXTRA_OWN_IBANS,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_RULES,
-    OPT_SALARY_KEYWORDS,
+    OPT_INCOME_MATCH,
     OPT_SAVINGS_ACCOUNT,
     OPT_SAVINGS_PATTERN,
     OPT_STORE_BRANDS,
@@ -564,14 +556,14 @@ def _role_fields(accounts: list[dict[str, Any]]) -> dict[str, str]:
 
 
 class BankOptionsFlow(OptionsFlow):
-    """The bank itself (savings account, payday, sync, rules), whose accounts these
-    are, and the goal."""
+    """The bank itself (savings account, sync, rules), the person and their accounts
+    and income, and on the entry that hosts it the household."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         pages = ["general", "person"]
         if host_entry_id(self.hass) == self.config_entry.entry_id:
             pages.append("household")
-        return self.async_show_menu(step_id="init", menu_options=[*pages, "goal"])
+        return self.async_show_menu(step_id="init", menu_options=pages)
 
     async def async_step_household(
         self, user_input: dict[str, Any] | None = None
@@ -587,6 +579,8 @@ class BankOptionsFlow(OptionsFlow):
             else:
                 return self._save(
                     {
+                        OPT_GOAL_AMOUNT: float(user_input.get(OPT_GOAL_AMOUNT) or 0),
+                        OPT_GOAL_DATE: user_input.get(OPT_GOAL_DATE) or "",
                         OPT_MAIN_EARNER: user_input.get(OPT_MAIN_EARNER) or "",
                         OPT_FIXED_COSTS: user_input.get(OPT_FIXED_COSTS) or "",
                         OPT_SAVINGS_ANCHOR_AMOUNT: float(
@@ -607,6 +601,10 @@ class BankOptionsFlow(OptionsFlow):
 
         schema = vol.Schema(
             {
+                vol.Optional(OPT_GOAL_AMOUNT, description=suggested(OPT_GOAL_AMOUNT)): (
+                    NumberSelector(MONEY)
+                ),
+                vol.Optional(OPT_GOAL_DATE, description=suggested(OPT_GOAL_DATE)): DateSelector(),
                 vol.Optional(OPT_MAIN_EARNER, description=suggested(OPT_MAIN_EARNER)): SelectSelector(
                     SelectSelectorConfig(options=persons)
                 ),
@@ -644,14 +642,6 @@ class BankOptionsFlow(OptionsFlow):
         choices.setdefault(current, "Savings account (no recent transfers)")
         return [SelectOptionDict(value=k, label=v) for k, v in choices.items()]
 
-    def _categories(self) -> list[str]:
-        try:
-            return banklogic.parse_rules(
-                self.config_entry.options.get(OPT_RULES, banklogic.DEFAULT_RULES)
-            )[1]
-        except banklogic.RulesError:
-            return list(banklogic.CATEGORIES)
-
     async def async_step_general(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -664,7 +654,7 @@ class BankOptionsFlow(OptionsFlow):
                 cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
                 cleaned[OPT_SAVINGS_PATTERN] = cleaned[OPT_SAVINGS_PATTERN].strip()
                 cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
-                cleaned.setdefault(OPT_OWN_IBANS, "")
+                cleaned.setdefault(OPT_EXTRA_OWN_IBANS, "")
                 return self._save(cleaned)
 
         opts = {**entry.options, **(user_input or {})}
@@ -700,7 +690,7 @@ class BankOptionsFlow(OptionsFlow):
                     OPT_RULES, default=opts.get(OPT_RULES, banklogic.DEFAULT_RULES)
                 ): TextSelector(TextSelectorConfig(multiline=True)),
                 vol.Optional(
-                    OPT_OWN_IBANS, description={"suggested_value": opts.get(OPT_OWN_IBANS, "")}
+                    OPT_EXTRA_OWN_IBANS, description={"suggested_value": opts.get(OPT_EXTRA_OWN_IBANS, "")}
                 ): TextSelector(TextSelectorConfig(multiline=True)),
                 vol.Required(
                     OPT_STORE_BRANDS,
@@ -766,8 +756,8 @@ class BankOptionsFlow(OptionsFlow):
 
         schema |= {
             vol.Required(
-                OPT_SALARY_KEYWORDS,
-                default=opts.get(OPT_SALARY_KEYWORDS, banklogic.DEFAULT_SALARY_KEYWORDS),
+                OPT_INCOME_MATCH,
+                default=opts.get(OPT_INCOME_MATCH, banklogic.DEFAULT_SALARY_KEYWORDS),
             ): TextSelector(),
             **day(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY),
             vol.Required(
@@ -799,61 +789,3 @@ class BankOptionsFlow(OptionsFlow):
             data_schema=vol.Schema(schema),
             description_placeholders={"bank": entry.title},
         )
-
-    async def async_step_goal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            cleaned = {
-                OPT_GOAL_AMOUNT: float(user_input.get(OPT_GOAL_AMOUNT) or 0),
-                OPT_GOAL_DATE: user_input.get(OPT_GOAL_DATE) or "",
-                OPT_SAVINGS_BALANCE_ENTITY: user_input.get(OPT_SAVINGS_BALANCE_ENTITY) or "",
-                OPT_HOUSEHOLD_INCOME: float(user_input.get(OPT_HOUSEHOLD_INCOME) or 0),
-                OPT_FIXED_CATEGORIES: list(user_input.get(OPT_FIXED_CATEGORIES) or []),
-                OPT_PLAN_ENTITY: user_input.get(OPT_PLAN_ENTITY) or "",
-                OPT_BUDGET_PATTERN: (
-                    user_input.get(OPT_BUDGET_PATTERN) or DEFAULT_BUDGET_PATTERN
-                ).strip(),
-            }
-            return self._save(cleaned)
-
-        opts = self.config_entry.options
-        categories = self._categories()
-
-        def suggested(key: str, default: Any = None) -> dict[str, Any]:
-            value = opts.get(key, default)
-            return {"suggested_value": value} if value not in (None, "") else {}
-
-        money = MONEY
-        schema = vol.Schema(
-            {
-                vol.Optional(OPT_GOAL_AMOUNT, description=suggested(OPT_GOAL_AMOUNT)): (
-                    NumberSelector(money)
-                ),
-                vol.Optional(OPT_GOAL_DATE, description=suggested(OPT_GOAL_DATE)): DateSelector(),
-                vol.Optional(
-                    OPT_SAVINGS_BALANCE_ENTITY, description=suggested(OPT_SAVINGS_BALANCE_ENTITY)
-                ): EntitySelector(EntitySelectorConfig(domain=["input_number", "sensor"])),
-                vol.Optional(
-                    OPT_HOUSEHOLD_INCOME, description=suggested(OPT_HOUSEHOLD_INCOME)
-                ): NumberSelector(money),
-                vol.Optional(
-                    OPT_FIXED_CATEGORIES,
-                    default=[
-                        c
-                        for c in opts.get(OPT_FIXED_CATEGORIES, DEFAULT_FIXED_CATEGORIES)
-                        if c in categories
-                    ],
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=categories, multiple=True, mode=SelectSelectorMode.LIST
-                    )
-                ),
-                vol.Optional(
-                    OPT_PLAN_ENTITY, description=suggested(OPT_PLAN_ENTITY, DEFAULT_PLAN_ENTITY)
-                ): EntitySelector(EntitySelectorConfig(domain="input_select")),
-                vol.Optional(
-                    OPT_BUDGET_PATTERN,
-                    default=opts.get(OPT_BUDGET_PATTERN, DEFAULT_BUDGET_PATTERN),
-                ): TextSelector(),
-            }
-        )
-        return self.async_show_form(step_id="goal", data_schema=schema)

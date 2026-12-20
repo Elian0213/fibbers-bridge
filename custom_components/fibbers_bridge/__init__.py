@@ -81,6 +81,8 @@ from .const import (
     OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
     PROBE_OUTCOMES,
+    REMOVED_OPTIONS,
+    RENAMED_OPTIONS,
 )
 
 _PLATFORMS = ["sensor"]
@@ -224,10 +226,9 @@ _BANK_QUERY_FIELDS = {
 }
 _MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
 _BANK_BUDGET_FIELDS = {
-    vol.Optional("entry_id"): cv.string,
+    vol.Optional("entry_id"): cv.string,  # accepted; the budget is the household's
     vol.Optional("goal_amount"): _MONEY,
     vol.Optional("goal_date"): cv.date,
-    vol.Optional("plan"): cv.string,
     vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=10)),
 }
 _BANK_PERIODS_FIELDS = {
@@ -375,6 +376,23 @@ async def _async_reload_on_options(hass: HomeAssistant, entry: ConfigEntry) -> N
     coordinator = getattr(entry, "runtime_data", None)
     if coordinator is None or dict(entry.options) != coordinator.options_snapshot:
         await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """1.2: the bank options 0.11 renamed take their new names, and the ones the
+    wallets and plans used go."""
+    if entry.version > 1:
+        return False  # a newer version's entry
+    if entry.minor_version < 2:
+        options = dict(entry.options)
+        if entry.data.get(CONF_KIND) == KIND_BANK:
+            for old, new in RENAMED_OPTIONS.items():
+                if old in options:
+                    options.setdefault(new, options.pop(old))
+            for gone in REMOVED_OPTIONS:
+                options.pop(gone, None)
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -734,20 +752,20 @@ async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Contex
 
 
 async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Wallets and the goal of one bank (the first without entry_id), with what-ifs."""
-    coordinator = _bank_coordinators(hass, data.get("entry_id"))[0]
-    return coordinator.budget_view(
-        goal_amount=data.get("goal_amount"),
-        goal_date=data.get("goal_date"),
-        plan=data.get("plan"),
-        per_day=data.get("per_day"),
-    )
+    """The household's period and savings goal, for another goal too, with what-ifs."""
+    from .bank_household import BANKS  # noqa: PLC0415
+
+    home = _household_data(hass)
+    if (goal_date := data.get("goal_date")) is not None and goal_date <= home.today:
+        raise ServiceValidationError("goal_date must be after today")
+    host = hass.data[DOMAIN][BANKS].host
+    return host.budget(data.get("goal_amount"), goal_date, data.get("per_day") or [])
 
 
 async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Per household period: income, fixed costs, variable spending and savings;
     with entry_id only that bank's accounts."""
-    from .goal import periods_table  # noqa: PLC0415
+    from .periods import periods_table  # noqa: PLC0415
 
     accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
     home = _household_data(hass)

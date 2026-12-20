@@ -250,26 +250,6 @@ def test_category_totals_in_period_with_refunds() -> None:
     assert totals["vervoer"] == {"total": 0.0, "transactions": []}
 
 
-def test_savings_summary() -> None:
-    txs = _rows(
-        [
-            raw(600, "2026-11-26", out=False, name="Me", ref="1"),
-            raw(100, "2026-12-03", name="Me", ref="2"),
-            raw(50, "2026-12-20", name="Me", ref="3"),
-            raw(20, "2026-12-20", out=False, name="Me", ref="4"),
-        ]
-    )
-    summary = bl.savings_summary(txs, date(2026, 12, 20))
-    assert summary["last_withdrawal"] == "2026-12-20"
-    assert summary["today_in"] == 20 and summary["today_out"] == 50
-    assert len(summary["months"]) == 12
-    assert summary["months"][0]["month"] == "2026-01"
-    assert summary["months"][-2:] == [
-        {"month": "2026-11", "in": 600.0, "out": 0.0},
-        {"month": "2026-12", "in": 20.0, "out": 150.0},
-    ]
-
-
 def test_pick_balance_prefers_booked() -> None:
     """Available can include the overdraft limit; booked is what's in the account."""
     balances = [

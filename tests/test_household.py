@@ -115,6 +115,7 @@ def _entry(name: str, title: str, accounts: list[dict], pem: str, **options) -> 
             "accounts": accounts,
         },
         options={"payday_entity": "", **options},
+        minor_version=2,
     )
 
 
@@ -137,7 +138,7 @@ def entries(hass: HomeAssistant, pem: str) -> tuple[MockConfigEntry, MockConfigE
         person_name="Person A",
         account_roles={"hash-joint": "joint"},
         savings_account="hash-savings",
-        salary_keywords="employer a",
+        income_match="employer a",
         december_day=19,
         december_weekday="friday",
         allowance_match="allowance",
@@ -151,8 +152,8 @@ def entries(hass: HomeAssistant, pem: str) -> tuple[MockConfigEntry, MockConfigE
         [data.ACCOUNT_B],
         pem,
         person_name="Person B",
-        own_ibans=data.IBAN_ELSEWHERE,
-        salary_keywords="employer b",
+        extra_own_ibans=data.IBAN_ELSEWHERE,
+        income_match="employer b",
         payday_day=1,
     )
     a.add_to_hass(hass)
@@ -235,7 +236,7 @@ async def test_person_options_set_the_name_and_roles(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     result = await hass.config_entries.options.async_init("entry-a")
-    assert result["menu_options"] == ["general", "person", "household", "goal"]
+    assert result["menu_options"] == ["general", "person", "household"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "person"}
     )
@@ -510,3 +511,34 @@ async def test_money_health_sensor(
         {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}},
         {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
     ]
+
+
+async def test_diagnostics_keep_the_household_out(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    from custom_components.fibbers_bridge.diagnostics import async_get_config_entry_diagnostics
+
+    freezer.move_to(NOW)
+    hass.config_entries.async_update_entry(
+        entries[0],
+        options={
+            **entries[0].options,
+            "fixed_costs": "Landlord = Rent\n+ Gym, 5, 30, Person A",
+            "main_earner": "Person A",
+            "savings_anchor_amount": 4321,
+        },
+    )
+    await _setup_both(hass, entries)
+    diag = await async_get_config_entry_diagnostics(hass, entries[0])
+    household = diag["household"]
+    assert household["entries"] == 2 and household["persons"] == 2
+    assert household["accounts_by_role"] == {"person": 2, "joint": 1, "savings": 1}
+    assert household["fixed_costs"] == 6 and household["explanation"] == "until_income"
+    for key in ("person_name", "income_match", "allowance_match", "fixed_costs", "main_earner",
+                "account_roles", "extra_own_ibans", "goal_amount", "savings_anchor_amount"):
+        assert diag["options"].get(key, "**REDACTED**") == "**REDACTED**", key
+    text = repr(diag)
+    for secret in ("Person", "Employer", "Landlord", "Gym", "NL00TEST", "hash-", "3000", "4321", "8000"):
+        assert secret not in text, secret
+    # Only the host has the household.
+    assert (await async_get_config_entry_diagnostics(hass, entries[1]))["household"] is None

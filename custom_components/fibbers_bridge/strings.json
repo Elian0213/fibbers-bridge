@@ -532,7 +532,7 @@
       "fields": {
         "entry_id": {
           "name": "Bank",
-          "description": "Only this bank entry (default: all)."
+          "description": "Only this bank entry's accounts (default: all)."
         },
         "range": {
           "name": "Range",
@@ -574,11 +574,11 @@
     },
     "bank_budget": {
       "name": "Bank budget",
-      "description": "The pay period, the wallets for today and this week, and the savings goal, optionally for another goal or plan, with what-if projections.",
+      "description": "The household's pay period and savings goal, optionally for another goal amount or date, with what-if projections per daily amount.",
       "fields": {
         "entry_id": {
           "name": "Bank",
-          "description": "This bank entry (default: the first)."
+          "description": "Has no effect: the budget is the household's."
         },
         "goal_amount": {
           "name": "Goal",
@@ -588,10 +588,6 @@
           "name": "Goal date",
           "description": "Instead of the configured goal date; after today."
         },
-        "plan": {
-          "name": "Plan",
-          "description": "Use this plan's budget helpers instead of the current plan."
-        },
         "per_day": {
           "name": "What-if per day",
           "description": "Daily spending amounts to project to the goal date (up to 10)."
@@ -600,11 +596,11 @@
     },
     "bank_periods": {
       "name": "Bank periods",
-      "description": "Income, fixed and variable spending, savings and categories per salary period, oldest first.",
+      "description": "Income, fixed costs, variable spending, savings and categories per household pay period, oldest first.",
       "fields": {
         "entry_id": {
           "name": "Bank",
-          "description": "This bank entry (default: the first)."
+          "description": "Only this bank entry's accounts (default: all)."
         },
         "count": {
           "name": "Periods",
@@ -683,8 +679,7 @@
         "menu_options": {
           "general": "Bank, rules and sync",
           "person": "Person, accounts and income",
-          "household": "Household",
-          "goal": "Savings goal"
+          "household": "Household"
         }
       },
       "general": {
@@ -693,20 +688,20 @@
         "data": {
           "savings_account": "Savings account",
           "payday_entity": "Payday helper",
+          "holiday_country": "Public holidays of",
           "update_hours": "Read the bank every",
           "rules": "Category rules",
-          "own_ibans": "Other own IBANs",
-          "holiday_country": "Public holidays of",
+          "extra_own_ibans": "Other own IBANs",
           "store_brands": "Store brands",
           "savings_pattern": "Savings account pattern"
         },
         "data_description": {
-          "savings_account": "The savings account of the goal. Transfers to and from it count as saving, never as spending or income. Own savings accounts that transfers name are listed even when they aren't linked; a linked one also feeds sensor.spaarrekening.",
+          "savings_account": "An own savings account that isn't linked, found in transfers (or a linked one). Transfers to and from it count as saving, never as spending or income. Linked savings accounts are set on the Person page.",
           "payday_entity": "A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday of this entry. Before any salary is seen, its day of the month starts the period.",
+          "holiday_country": "Which public holidays move a payday.",
           "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum.",
           "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
-          "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
-          "holiday_country": "Which public holidays move a payday.",
+          "extra_own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
           "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
           "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."
         }
@@ -716,7 +711,7 @@
         "description": "Whose bank login this is ({bank}), and what each of its accounts is. Transfers between any accounts of the household, at this bank or another linked one, are never spending or income.",
         "data": {
           "person_name": "Name",
-          "salary_keywords": "Salary keywords",
+          "income_match": "Salary keywords",
           "payday_day": "Payday",
           "payday_shift": "Payday on a weekend or holiday",
           "december_day": "Payday in December",
@@ -729,7 +724,7 @@
         },
         "data_description": {
           "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name.",
-          "salary_keywords": "Incoming payments whose counterparty or description contains one of these are this person's salary. Use the employer's name when salary arrives in the joint account.",
+          "income_match": "Incoming payments whose counterparty or description contains one of these are this person's salary. Use the employer's name when salary arrives in the joint account.",
           "payday_day": "Day of the month the salary is due. Predicts the next one.",
           "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
           "december_day": "Another day for December, for example 19; 0 uses the payday above.",
@@ -745,6 +740,8 @@
         "title": "Household",
         "description": "Shared by every bank of the household, and set here on the bank added first.",
         "data": {
+          "goal_amount": "Savings goal",
+          "goal_date": "Goal date",
           "main_earner": "Main earner",
           "fixed_costs": "Fixed costs",
           "savings_anchor_amount": "Savings on a date",
@@ -752,33 +749,13 @@
           "tight_threshold": "Tight below"
         },
         "data_description": {
+          "goal_amount": "Savings you want on the goal date. 0 turns the goal off.",
+          "goal_date": "A payday on this date still counts.",
           "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
           "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional).",
           "savings_anchor_amount": "Only without a linked savings account: its balance on the date below. Transfers to and from savings after that date are added.",
           "savings_anchor_date": "The day of that balance, after that day's transfers.",
           "tight_threshold": "A day budget under this is marked tight."
-        }
-      },
-      "goal": {
-        "title": "Savings goal",
-        "description": "With a goal, the wallets spread what may be spent until the goal date over the days left. Without one they use the plan's budgets until the next payday.",
-        "data": {
-          "goal_amount": "Goal",
-          "goal_date": "Goal date",
-          "savings_balance_entity": "Savings balance helper",
-          "household_income": "Household income per period",
-          "fixed_categories": "Fixed categories",
-          "plan_entity": "Budget plan",
-          "budget_pattern": "Budget helpers"
-        },
-        "data_description": {
-          "goal_amount": "Savings you want on the goal date. 0 turns the goal off.",
-          "goal_date": "A payday on this date still counts.",
-          "savings_balance_entity": "Only for a savings account that isn't linked: where its balance comes from.",
-          "household_income": "Per payday, everything that comes in. Empty: the average salary and extra income of the last 6 complete periods.",
-          "fixed_categories": "Paid every period whatever you do. Everything else is variable spending.",
-          "plan_entity": "The input_select with the current plan.",
-          "budget_pattern": "Entity id of a category's budget per period; {category} and {plan} are filled in."
         }
       }
     },
@@ -831,9 +808,6 @@
       "extra_income": {
         "name": "Extra income"
       },
-      "savings": {
-        "name": "Savings account"
-      },
       "balance": {
         "name": "{account} balance"
       },
@@ -845,15 +819,6 @@
       },
       "next_payday": {
         "name": "Next payday"
-      },
-      "wallet_today": {
-        "name": "Wallet today"
-      },
-      "wallet_week": {
-        "name": "Wallet this week"
-      },
-      "savings_goal": {
-        "name": "Savings goal"
       },
       "household_savings": {
         "name": "Savings"
@@ -879,6 +844,10 @@
     "key_rejected": {
       "title": "Enable Banking refuses the key for {bank}",
       "description": "Enable Banking no longer accepts this application or its private key, so a new bank consent can't help. Check the application in the Enable Banking Control Panel, then remove this bank and add it again with a valid key."
+    },
+    "entities_replaced": {
+      "title": "Fibbers Bridge sensors were replaced",
+      "description": "These sensors no longer exist: {old}. Their numbers are now in {new}, for the whole household. Change the dashboards, automations and helpers that use them, then remove the old sensors under **Settings → Devices & services → Entities**. This message goes away when they're gone."
     }
   }
 }

@@ -753,12 +753,12 @@ bank_query:
 bank_budget:
   name: Bank budget
   description: >-
-    The pay period, the wallets for today and this week and the savings goal,
-    optionally for another goal or plan, with what-if projections.
+    The household's pay period and savings goal, optionally for another goal
+    amount or date, with what-if projections per daily amount.
   fields:
     entry_id:
       name: Bank
-      description: This bank entry (default the first).
+      description: Has no effect; the budget is the household's.
       required: false
       selector:
         config_entry:
@@ -778,12 +778,6 @@ bank_budget:
       required: false
       selector:
         date:
-    plan:
-      name: Plan
-      description: Use this plan's budget helpers instead of the current plan.
-      required: false
-      selector:
-        text:
     per_day:
       name: What-if per day
       description: Daily spending amounts to project to the goal date (up to 10).
@@ -795,12 +789,12 @@ bank_budget:
 bank_periods:
   name: Bank periods
   description: >-
-    Income, fixed and variable spending, savings and categories per salary period,
-    oldest first.
+    Income, fixed costs, variable spending, savings and categories per household
+    pay period, oldest first.
   fields:
     entry_id:
       name: Bank
-      description: This bank entry (default the first).
+      description: Only this bank entry's accounts (default all).
       required: false
       selector:
         config_entry:
