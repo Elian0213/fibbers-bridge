@@ -26,7 +26,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
     Context,
@@ -37,10 +37,15 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryError,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .ambilight import (
     AmbilightSource,
@@ -60,6 +65,8 @@ from .const import (
     APPLE_TV_DOMAIN,
     ATV_ACTION_KEYS,
     ATV_KEYS,
+    CONF_KIND,
+    KIND_BANK,
     DEFAULT_KEY_DELAY_MS,
     DEFAULT_MODE,
     DEFAULT_RATE_HZ,
@@ -173,6 +180,14 @@ _PROBE_PROMOTE_FIELDS = {
     vol.Optional("args"): dict,
 }
 
+# --- Enable Banking ---
+_BANK_REFRESH_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_TRANSACTIONS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("start_date"): cv.date,
+    vol.Optional("end_date"): cv.date,
+}
+
 _LOGGER = logging.getLogger(__name__)
 
 # Companion touch coordinates are 0–1000 on both axes (normalised, not pixels).
@@ -222,7 +237,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """A Philips entry (one with a host) becomes a colour source with a sensor."""
+    """A bank entry syncs its accounts; a Philips entry (one with a host) becomes a colour source."""
+    if entry.data.get(CONF_KIND) == KIND_BANK:
+        return await _async_setup_bank(hass, entry)
+
     if entry.data.get(CONF_HOST):
         store = hass.data[DOMAIN]
         store["sources"][entry.entry_id] = AmbilightSource(
@@ -235,7 +253,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Tear down a Philips source; keep the global services across reloads."""
+    """Tear down a Philips source or bank; keep the global services across reloads."""
+    if entry.data.get(CONF_KIND) == KIND_BANK:
+        return await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
     if entry.data.get(CONF_HOST):
         await stop_all_syncs(hass, entry.entry_id)
         unloaded = await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
@@ -243,6 +263,60 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await source.async_close()
         return unloaded
     return True
+
+
+async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Start syncing one bank (see bank.py) and add its finance sensors."""
+    from .bank import BankCoordinator  # noqa: PLC0415
+    from .enablebanking import InvalidPrivateKey  # noqa: PLC0415
+
+    coordinator = BankCoordinator(hass, entry)
+    try:
+        await coordinator.async_setup()
+    except InvalidPrivateKey as err:
+        # Not a re-auth case: a new consent can't fix a broken key.
+        raise ConfigEntryError(
+            f"The stored Enable Banking key is unusable ({err}); remove the bank and add it again"
+        ) from err
+    entry.async_on_unload(coordinator.async_shutdown_listeners)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
+    await hass.config_entries.async_forward_entry_setups(entry, _PLATFORMS)
+    return True
+
+
+async def _async_reload_on_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload when the options change (a re-auth reloads by itself)."""
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None or dict(entry.options) != coordinator.options_snapshot:
+        await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """A bank entry was deleted: drop its stored transactions and close the
+    Enable Banking session, which revokes the bank consent where the bank allows."""
+    if entry.data.get(CONF_KIND) != KIND_BANK:
+        return
+    from .bank import async_remove_bank  # noqa: PLC0415
+
+    await async_remove_bank(hass, entry)
+
+
+def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[Any]:
+    """Loaded bank coordinators, or the one for `entry_id`; raise if none."""
+    found = [
+        entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+        and entry.data.get(CONF_KIND) == KIND_BANK
+        and (entry_id is None or entry.entry_id == entry_id)
+    ]
+    if not found:
+        raise ServiceValidationError(
+            f"No loaded bank entry {entry_id}" if entry_id else "No bank is set up in Fibbers Bridge."
+        )
+    return found
 
 
 # --- Apple TV ------------------------------------------------------------------
@@ -517,6 +591,33 @@ async def _probe_promote(hass: HomeAssistant, data: dict[str, Any], context: Con
     )
 
 
+# --- bank ----------------------------------------------------------------------
+
+
+async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    coordinators = _bank_coordinators(hass, data.get("entry_id"))
+    refused: list[ServiceValidationError] = []
+    for coordinator in coordinators:
+        try:
+            await coordinator.async_force_refresh()
+        except ServiceValidationError as err:  # read too recently; the others still go
+            refused.append(err)
+    if len(refused) == len(coordinators):
+        raise refused[0]
+
+
+async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    out: list[dict[str, Any]] = []
+    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
+        start = data.get("start_date") or coordinator.data.period_start
+        end = data.get("end_date") or dt_util.now().date()
+        if end < start:
+            raise ServiceValidationError("end_date is before start_date")
+        out.extend(coordinator.transactions(start, end))
+    out.sort(key=lambda t: t["date"], reverse=True)
+    return {"transactions": out}
+
+
 # --- registration --------------------------------------------------------------
 
 _NONE, _ONLY, _OPTIONAL = SupportsResponse.NONE, SupportsResponse.ONLY, SupportsResponse.OPTIONAL
@@ -546,6 +647,8 @@ _SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
     ("probe_note", _probe_note, _PROBE_NOTE_FIELDS, _ONLY, False),
     ("probe_export", _probe_export, _PROBE_EXPORT_FIELDS, _ONLY, False),
     ("probe_promote", _probe_promote, _PROBE_PROMOTE_FIELDS, _ONLY, True),
+    ("bank_refresh", _bank_refresh, _BANK_REFRESH_FIELDS, _NONE, True),
+    ("bank_transactions", _bank_transactions, _BANK_TRANSACTIONS_FIELDS, _ONLY, True),
 )
 
 

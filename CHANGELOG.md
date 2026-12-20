@@ -3,6 +3,55 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] — 2026-12-20
+
+Your bank on the Fibbers finance page. Pairs with Fibbers' `packages/finance.yaml`.
+
+### Added
+
+- **Bank import through [Enable Banking](https://enablebanking.com)** (PSD2,
+  read-only, free for your own accounts in restricted mode). *Add integration →
+  Fibbers Bridge → Bank*: upload the application's `.pem` key, pick the bank,
+  approve there. Guide: [docs/BANKING.md](docs/BANKING.md).
+- **The Fibbers finance sensors**: `sensor.bank_<category>_periode` (with
+  `transactions`), `sensor.spaarrekening`, `sensor.bank_extra_inkomen`, a booked
+  balance per account, and *Last sync* / *Bank access ends* diagnostics.
+- **Options**: savings account, payday helper, read interval (default 8 h),
+  `category: keywords` rules (Dutch defaults, MCC fallback), salary keywords, own
+  IBANs at other banks. Changing them re-sorts the cache without a bank read.
+- **Consent renewal**: a week before the bank consent ends, a Repairs entry and a
+  re-authentication; history, settings and entity ids are kept. A consent the bank
+  drops early starts the same, with the last values left on screen.
+- **`bank_refresh`** (read now, at most once an hour) and **`bank_transactions`**
+  (every stored transaction with its `kind` and `category`). Both admin only.
+
+### Behaviour worth knowing
+
+- Transactions are matched on `entry_reference`, never `transaction_id` (which
+  Enable Banking may change between reads), so re-reads and re-authorisations
+  don't count anything twice. Cancelled bookings are dropped.
+- Reads stay inside PSD2's 4-a-day budget: transactions are cached in `.storage`,
+  the next read is due an interval after the last one (also across restarts), a
+  failed first read retries hourly, and a rate-limited read stops for that round.
+  An account that fails for a while catches up from its own last good read.
+- A refused key or application is a Repairs entry, not a re-authentication that
+  can't fix it.
+
+### Security
+
+- The key must be an unencrypted RSA key of 2048–4096 bits. Only the key itself is
+  stored (PKCS8), never logged, shown or in diagnostics; it signs one-hour JWTs.
+- The bank redirect must be HTTPS and carries Home Assistant's signed OAuth state
+  plus a per-flow nonce. Error text from the bank never reaches a dialog as-is.
+- Account holder names and addresses aren't stored, entity ids hash IBANs,
+  transaction lists stay out of the recorder, and diagnostics redact the key,
+  session, application id and every account identifier. Removing the bank deletes
+  its data and closes the consent.
+
+### Changed
+
+- `manifest.json` depends on `file_upload` (for the key upload).
+
 ## [0.8.1] — 2026-12-20
 
 The 0.8.0 follow-ups and a cleanup pass: less code, fewer requests to the TV, and a

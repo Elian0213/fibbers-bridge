@@ -590,3 +590,44 @@ probe_promote:
       name: Arguments spec
       selector:
         object:
+
+bank_refresh:
+  name: Bank refresh
+  description: >-
+    Read balances and transactions from the bank now, outside the schedule. Admin
+    only, at most once an hour: banks may refuse more than 4 automatic reads a day
+    per account (PSD2).
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+
+bank_transactions:
+  name: Bank transactions
+  description: >-
+    Return the stored transactions with their category and kind (spend, refund,
+    own, salary, extra_income). Reads the local copy only; never calls the bank.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    start_date:
+      name: From
+      description: First day (default the start of the current pay period).
+      required: false
+      selector:
+        date:
+    end_date:
+      name: To
+      description: Last day (default today).
+      required: false
+      selector:
+        date:

@@ -8,6 +8,8 @@ Rough and subject to change — the point is the direction, not the dates.
   Companion HID (`atv_key`).
 - Philips TV: Ambilight sync, settings read/write, key sequences + macros, the probe
   journal. Brand assets in-repo.
+- Bank import through Enable Banking (PSD2): the sensors behind the Fibbers finance
+  cards, with categorisation rules, savings tracking and consent renewal.
 
 ## Next
 - **Zero-touch setup (YAML import).** Add a `fibbers_bridge:` config-schema + import
@@ -32,3 +34,4 @@ Rough and subject to change — the point is the direction, not the dates.
 - Not a frontend. No cards live here — those are in
   [fibbers-home-assistant](https://github.com/Elian0213/fibbers-home-assistant).
 - Not an Apple-TV-only project. Apple TV is just the first capability.
+- Not a payments tool. The bank import is read-only, and stays that way.
