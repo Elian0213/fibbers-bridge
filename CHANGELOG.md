@@ -3,6 +3,96 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] — 2026-12-20
+
+Two partners' banks as one household: a day budget, money health and savings
+history, worked out from a local transaction database. Pairs with Fibbers 2.5.
+
+### Breaking
+
+- **BREAKING:** `sensor.bank_wallet_today` and `sensor.bank_wallet_week` are gone.
+  Use `sensor.household_day_budget` (`today`, `tomorrow`, `week_from_tomorrow`).
+- **BREAKING:** `sensor.spaarrekening` and `sensor.bank_savings_goal` are gone. Use
+  `sensor.household_savings`.
+- **BREAKING:** plan mode is gone: the *Budget plan* and *Budget helpers* options
+  and `bank_budget`'s `plan` field. The day budget spreads what's on the accounts
+  instead.
+- **BREAKING:** `bank_budget` no longer returns `mode`, `wallet_today` and
+  `wallet_week`; it returns the household's `period`, `goal` and `what_if`. The
+  day budget is `bank_day_budget`.
+- **BREAKING:** `bank_query` and `bank_periods` use the household's periods (from
+  the main earner's salary), and `bank_periods` counts the detected fixed costs as
+  `fixed`, not the *Fixed categories*.
+- The old sensors stay registered, unavailable, with a Repairs warning naming
+  their replacements until you remove them. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
+### Added
+
+- **The household.** Every linked account of every bank entry, plus each entry's
+  other own IBANs, is the household's own: transfers between partners, to the
+  joint account the other one linked, or to savings are internal on both sides.
+  Each account is a personal current account, the joint account or a savings
+  account, set on a new *Person, accounts and income* page with the person's
+  name. The bank entry added first hosts the household; removing it hands over to
+  the next.
+- **Income per person**: the salary from keywords and the payday rule, the days
+  between two salaries, the last or the median amount, and an optional allowance
+  on its own day. The household's pay period starts on the main earner's salary.
+- **Fixed costs** found in the transactions (three debits 26–35 days apart for
+  about the same amount), with whose account paid them, the day they fall due and
+  whether they're paid this period. The *Household* page corrects them.
+- **`sensor.household_day_budget`**: what's left to spend today. The current
+  accounts' money, less the fixed costs due before the next income, spread over
+  the days until it; each income in the period after that; what today leaves moves
+  on. With tomorrow, the seven days from tomorrow with a note per day, last week
+  against the budgets that applied, the period, the next income, an explanation
+  key, the incomes and the fixed costs.
+- **`sensor.household_money_health`**: `good`, `almost` or `attention`, with
+  signals and two or three pieces of advice as keys with parameters.
+- **`sensor.household_savings`**: the linked savings accounts' balance, or a
+  balance on a date plus the transfers since; twelve months of in, out, net and
+  balance; the goal, what each payday must add, where the pace ends and the
+  shortfall.
+- **`bank_day_budget`** (the day budget for another date) and **`bank_savings`**
+  (months and withdrawals with what each was probably for), with websocket twins.
+- **The transaction database** `fibbers_bridge.db` in the configuration directory
+  (SQLite), shared by every bank entry. History isn't pruned any more, and each
+  day's budget is kept for last week's view.
+- `bank_accounts` gives each account's `role` and `person`.
+- Dutch translations.
+
+### Changed
+
+- Options: the payday, salary and allowance options move to the *Person* page;
+  the goal moves to the new *Household* page (on the bank added first), with the
+  main earner, fixed-cost corrections, savings on a date and the tight threshold.
+- Anyone's salary or allowance is kind `salary` on every bank; an allowance no
+  longer counts as extra income.
+- Transactions move out of `.storage/fibbers_bridge.bank.<entry>` into the
+  database once, on the first start, without a bank read. The `.storage` file
+  keeps read stamps, balances and the extra-income tally.
+- Config entries move to minor version 2.
+- Diagnostics show how the household was worked out (counts and flags), redact
+  the new options, and leave the database out.
+- The five-minute re-derivation is gone; midnight, a sync and the payday helper
+  still re-derive.
+
+### Removed
+
+| Removed | Replaced by |
+| --- | --- |
+| `sensor.bank_wallet_today`, `sensor.bank_wallet_week` | `sensor.household_day_budget` |
+| `sensor.spaarrekening`, `sensor.bank_savings_goal` | `sensor.household_savings` |
+| `bank_budget` fields `plan`, `mode`, `wallet_today`, `wallet_week` | `bank_day_budget`; `bank_budget`'s `goal` and `what_if` |
+| Option `own_ibans` | `extra_own_ibans`, household-wide (migrated) |
+| Option `salary_keywords` | `income_match` (migrated) |
+| Option `household_income` | the incomes found per person |
+| Option `fixed_categories` | the fixed costs found, with the *Fixed costs* corrections |
+| Option `savings_balance_entity` | `savings_anchor_amount` and `savings_anchor_date` |
+| Options `plan_entity`, `budget_pattern` | the day budget |
+| The *Savings goal* options page | the *Household* page |
+| Pruning transactions older than 400 days | the database keeps them |
+
 ## [0.10.0] — 2026-12-20
 
 Pay periods from the salary, a savings goal with daily and weekly wallets, and a
