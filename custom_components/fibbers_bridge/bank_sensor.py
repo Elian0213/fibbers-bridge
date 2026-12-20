@@ -9,13 +9,12 @@ up without any templates:
 * `sensor.bank_extra_inkomen` — running total of income that isn't salary
 
 plus a balance per account and two diagnostic timestamps (last sync, access end).
-The transaction lists are kept out of the recorder: they're bulky, they change on
-every sync, and the history database is no place for a copy of your bank statement.
+Transaction lists are kept out of the recorder.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -27,18 +26,19 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .bank import BankCoordinator, BankData, account_key, account_label
 from .const import CONF_ASPSP, DOMAIN
 
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator: BankCoordinator = entry.runtime_data
-    _remove_dropped_categories(hass, entry, coordinator.categories)
     entities: list[SensorEntity] = [
         CategorySensor(coordinator, category) for category in coordinator.categories
     ]
@@ -48,18 +48,15 @@ async def async_setup_entry(
     entities.extend(BalanceSensor(coordinator, account) for account in coordinator.accounts)
     entities.append(LastSyncSensor(coordinator))
     entities.append(AccessEndsSensor(coordinator))
+    _remove_stale(hass, entry, {e.unique_id for e in entities})
     async_add_entities(entities)
 
 
-def _remove_dropped_categories(
-    hass: HomeAssistant, entry: ConfigEntry, categories: list[str]
-) -> None:
-    """A category taken out of the rules shouldn't linger as an unavailable sensor."""
+def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, keep: set[str | None]) -> None:
+    """A dropped category, account or savings choice shouldn't linger as unavailable."""
     registry = er.async_get(hass)
-    keep = {f"{entry.entry_id}_category_{c}" for c in categories}
-    prefix = f"{entry.entry_id}_category_"
     for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if reg_entry.unique_id.startswith(prefix) and reg_entry.unique_id not in keep:
+        if reg_entry.unique_id not in keep:
             registry.async_remove(reg_entry.entity_id)
 
 
@@ -102,7 +99,10 @@ class CategorySensor(_MoneySensor):
     def __init__(self, coordinator: BankCoordinator, category: str) -> None:
         super().__init__(coordinator, f"category_{category}")
         self._category = category
-        self._attr_name = f"{category.replace('_', ' ').capitalize()} this period"
+        self._attr_translation_key = "category"
+        self._attr_translation_placeholders = {
+            "category": category.replace("_", " ").capitalize()
+        }
         # The Fibbers contract name, so the finance package finds it as-is.
         self.entity_id = f"sensor.bank_{category}_periode"
 
@@ -127,7 +127,7 @@ class ExtraIncomeSensor(_MoneySensor):
     # Monetary sensors only allow TOTAL; it only goes up and never resets.
     _attr_state_class = SensorStateClass.TOTAL
     _attr_last_reset = None
-    _attr_name = "Extra income"
+    _attr_translation_key = "extra_income"
 
     def __init__(self, coordinator: BankCoordinator) -> None:
         super().__init__(coordinator, "extra_income")
@@ -142,7 +142,7 @@ class SavingsSensor(_MoneySensor):
     """The savings account: balance plus what Fibbers' savings card reads."""
 
     _attr_icon = "mdi:piggy-bank-outline"
-    _attr_name = "Savings account"
+    _attr_translation_key = "savings"
     _attr_state_class = SensorStateClass.TOTAL
     _unrecorded_attributes = frozenset({"months"})
 
@@ -171,7 +171,8 @@ class BalanceSensor(_MoneySensor):
     def __init__(self, coordinator: BankCoordinator, account: dict[str, Any]) -> None:
         self._key = account_key(account)
         super().__init__(coordinator, f"balance_{self._key}")
-        self._attr_name = f"{account_label(account)} balance"
+        self._attr_translation_key = "balance"
+        self._attr_translation_placeholders = {"account": account_label(account)}
         self._account_type = account.get("cash_account_type")
 
     @property
@@ -194,7 +195,7 @@ class LastSyncSensor(_BankEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_name = "Last sync"
+    _attr_translation_key = "last_sync"
     _attr_icon = "mdi:bank-transfer"
 
     def __init__(self, coordinator: BankCoordinator) -> None:
@@ -214,7 +215,7 @@ class AccessEndsSensor(_BankEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_name = "Bank access ends"
+    _attr_translation_key = "valid_until"
     _attr_icon = "mdi:shield-key-outline"
 
     def __init__(self, coordinator: BankCoordinator) -> None:

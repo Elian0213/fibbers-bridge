@@ -594,9 +594,9 @@ probe_promote:
 bank_refresh:
   name: Bank refresh
   description: >-
-    Read balances and transactions from the bank now, outside the schedule. Banks
-    may refuse more than 4 automatic reads a day per account (PSD2), so use this
-    sparingly.
+    Read balances and transactions from the bank now, outside the schedule. Admin
+    only, at most once an hour: banks may refuse more than 4 automatic reads a day
+    per account (PSD2).
   fields:
     entry_id:
       name: Bank

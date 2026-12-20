@@ -17,22 +17,26 @@ The flow, as the user sees it:
 Re-authorisation (a bank consent lasts at most 90-180 days) runs steps 4-5 again
 from the stored key and bank, then reloads the entry.
 
-Security: the private key is read once from the upload (the temporary file is
-deleted by Home Assistant right after), validated, and kept only in the config
-entry. It's never shown in a form, logged, or included in diagnostics. The
-`state` sent to the bank is Home Assistant's own signed JWT, so a forged callback
-can't resume (or hijack) a flow.
+Security: the key is read once from the upload (Home Assistant deletes the temp
+file), validated, re-serialised on its own and kept only in the config entry;
+never in a form, a log or diagnostics. The `state` sent to the bank is Home
+Assistant's signed JWT plus a per-flow nonce, so a callback only resumes the flow
+that started it.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
+import hashlib
 import logging
+import re
+import secrets
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     EntitySelector,
@@ -87,8 +91,10 @@ from .enablebanking import (
     EnableBankingAuthError,
     EnableBankingClient,
     EnableBankingError,
+    EnableBankingKeyRejected,
     InvalidPrivateKey,
     load_private_key,
+    private_key_pem,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -128,13 +134,30 @@ def _read_key_upload(hass: Any, file_id: str) -> str:
         return path.read_text(encoding="utf-8", errors="strict")
 
 
-def _encode_state(hass: Any, flow_id: str, redirect_url: str) -> str:
+def _encode_state(hass: Any, flow_id: str, redirect_url: str, nonce: str) -> str:
     """Home Assistant's signed OAuth state, which /auth/external/callback expects."""
     from homeassistant.helpers.config_entry_oauth2_flow import (  # noqa: PLC0415
         _encode_jwt,
     )
 
-    return _encode_jwt(hass, {"flow_id": flow_id, "redirect_uri": redirect_url})
+    return _encode_jwt(hass, {"flow_id": flow_id, "redirect_uri": redirect_url, "nonce": nonce})
+
+
+def _redirect_allowed(url: str) -> bool:
+    """My Home Assistant, or this instance's own callback over HTTPS: the code is a credential."""
+    if url == MY_REDIRECT_URL:
+        return True
+    parts = urlsplit(url)
+    return parts.scheme == "https" and bool(parts.netloc) and parts.path == "/auth/external/callback"
+
+
+_REASON = re.compile(r"[A-Za-z0-9_]{1,64}")
+
+
+def _reason(value: Any) -> str:
+    """An error code fit for an abort message; free text from outside never is."""
+    text = value.code if isinstance(value, EnableBankingError) else value
+    return text if isinstance(text, str) and _REASON.fullmatch(text) else "unknown"
 
 
 def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
@@ -144,6 +167,11 @@ def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
             k: v for k, v in slim["account_id"].items() if k in ("iban", "other")
         }
     return slim
+
+
+def _accounts_id(accounts: list[dict[str, Any]]) -> str:
+    keys = ",".join(sorted(account_key(a) for a in accounts))
+    return f"enablebanking_{hashlib.sha256(keys.encode()).hexdigest()[:24]}"
 
 
 class BankFlowMixin:
@@ -156,6 +184,7 @@ class BankFlowMixin:
         self._bank_app: dict[str, Any] = {}
         self._aspsps: dict[str, dict[str, Any]] = {}
         self._bank_external: dict[str, Any] = {}
+        self._bank_nonce = ""
 
     def _bank_client(self) -> EnableBankingClient:
         return EnableBankingClient(
@@ -172,38 +201,13 @@ class BankFlowMixin:
             "docs_url": DOCS_URL,
         }
         if user_input is not None:
-            app_id = user_input[CONF_APPLICATION_ID].strip()
             redirect = user_input.get(CONF_REDIRECT_URL, MY_REDIRECT_URL).strip()
             placeholders["redirect_url"] = redirect
-            try:
-                pem = await self.hass.async_add_executor_job(
-                    _read_key_upload, self.hass, user_input[CONF_KEY_FILE]
-                )
-                self._bank_key = await self.hass.async_add_executor_job(load_private_key, pem)
-            except (InvalidPrivateKey, ValueError, UnicodeDecodeError) as err:
-                _LOGGER.debug("Rejected Enable Banking key upload: %s", err)
-                errors[CONF_KEY_FILE] = "invalid_key"
-            else:
-                self._bank = {
-                    CONF_APPLICATION_ID: app_id,
-                    CONF_PRIVATE_KEY: pem,
-                    CONF_REDIRECT_URL: redirect,
-                }
-                try:
-                    self._bank_app = await self._bank_client().get_application()
-                except EnableBankingAuthError:
-                    errors["base"] = "invalid_auth"
-                except EnableBankingError as err:
-                    _LOGGER.debug("Enable Banking /application failed: %s", err)
-                    errors["base"] = "cannot_connect"
-                else:
-                    allowed = self._bank_app.get("redirect_urls") or []
-                    if allowed and redirect not in allowed:
-                        errors[CONF_REDIRECT_URL] = "redirect_not_allowed"
-                    elif self._bank_app.get("active") is False:
-                        errors["base"] = "app_inactive"
-                    else:
-                        return await self.async_step_bank_country()
+            errors = await self._check_application(
+                user_input[CONF_APPLICATION_ID].strip(), user_input[CONF_KEY_FILE], redirect
+            )
+            if not errors:
+                return await self.async_step_bank_country()
 
         return self.async_show_form(
             step_id="bank",
@@ -226,6 +230,36 @@ class BankFlowMixin:
             description_placeholders=placeholders,
         )
 
+    async def _check_application(self, app_id: str, file_id: str, redirect: str) -> dict[str, str]:
+        """Load the key and ask the API which application it signs for; errors by field."""
+        try:
+            # Read first, whatever else is wrong: HA deletes the upload only once it's read.
+            pem = await self.hass.async_add_executor_job(_read_key_upload, self.hass, file_id)
+            self._bank_key = await self.hass.async_add_executor_job(load_private_key, pem)
+        except (InvalidPrivateKey, ValueError, UnicodeDecodeError) as err:
+            _LOGGER.debug("Rejected Enable Banking key upload: %s", err)
+            return {CONF_KEY_FILE: "invalid_key"}
+        if not _redirect_allowed(redirect):
+            return {CONF_REDIRECT_URL: "redirect_invalid"}
+        self._bank = {
+            CONF_APPLICATION_ID: app_id,
+            CONF_PRIVATE_KEY: private_key_pem(self._bank_key),
+            CONF_REDIRECT_URL: redirect,
+        }
+        try:
+            self._bank_app = await self._bank_client().get_application()
+        except (EnableBankingAuthError, EnableBankingKeyRejected):
+            return {"base": "invalid_auth"}
+        except EnableBankingError as err:
+            _LOGGER.debug("Enable Banking /application failed: %s", err)
+            return {"base": "bank_cannot_connect"}
+        allowed = self._bank_app.get("redirect_urls") or []
+        if allowed and redirect not in allowed:
+            return {CONF_REDIRECT_URL: "redirect_not_allowed"}
+        if self._bank_app.get("active") is False:
+            return {"base": "app_inactive"}
+        return {}
+
     # --- 2. country --------------------------------------------------------------------
 
     async def async_step_bank_country(
@@ -241,7 +275,7 @@ class BankFlowMixin:
                 )
             except EnableBankingError as err:
                 _LOGGER.debug("Enable Banking /aspsps failed: %s", err)
-                errors["base"] = "cannot_connect"
+                errors["base"] = "bank_cannot_connect"
             else:
                 self._aspsps = {a["name"]: a for a in aspsps}
                 if self._aspsps:
@@ -275,11 +309,6 @@ class BankFlowMixin:
     ) -> ConfigFlowResult:
         if user_input is not None and user_input[CONF_ASPSP] in self._aspsps:
             self._bank[CONF_ASPSP] = user_input[CONF_ASPSP]
-            await self.async_set_unique_id(
-                f"enablebanking_{self._bank[CONF_APPLICATION_ID]}_{self._bank[CONF_COUNTRY]}_"
-                f"{self._bank[CONF_ASPSP]}_{self._bank.get(CONF_PSU_TYPE, 'personal')}".lower()
-            )
-            self._abort_if_unique_id_configured()
             return await self.async_step_bank_auth()
 
         options = [
@@ -310,16 +339,28 @@ class BankFlowMixin:
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            # Resumed by /auth/external/callback, which already verified `state`.
-            state = user_input.get("state") or {}
-            if state.get("flow_id") != self.flow_id:
+            # Resumed by /auth/external/callback, which checked the signature. The
+            # nonce ties it to this flow's own authorisation: the external step has
+            # no schema, so anything posted to the flow ends up here too.
+            state = user_input.get("state")
+            nonce = state.get("nonce") if isinstance(state, dict) else None
+            if not (
+                self._bank_nonce
+                and isinstance(nonce, str)
+                and secrets.compare_digest(nonce, self._bank_nonce)
+                and state.get("flow_id") == self.flow_id
+            ):
+                self._bank_external = {"error": "invalid_state"}
                 return self.async_external_step_done(next_step_id="bank_rejected")
             self._bank_external = user_input
             next_step = "bank_session" if user_input.get("code") else "bank_rejected"
             return self.async_external_step_done(next_step_id=next_step)
 
+        self._bank_nonce = secrets.token_urlsafe(24)
         try:
-            state = _encode_state(self.hass, self.flow_id, self._bank[CONF_REDIRECT_URL])
+            state = _encode_state(
+                self.hass, self.flow_id, self._bank[CONF_REDIRECT_URL], self._bank_nonce
+            )
         except ImportError:
             return self.async_abort(reason="oauth_unsupported")
         try:
@@ -334,14 +375,14 @@ class BankFlowMixin:
         except EnableBankingError as err:
             _LOGGER.warning("Could not start the bank authorisation: %s", err)
             return self.async_abort(
-                reason="auth_start_failed", description_placeholders={"error": str(err)[:200]}
+                reason="auth_start_failed", description_placeholders={"error": _reason(err)}
             )
         return self.async_external_step(step_id="bank_auth", url=url)
 
     async def async_step_bank_rejected(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        error = str(self._bank_external.get("error") or "unknown")[:100]
+        error = _reason(self._bank_external.get("error"))
         return self.async_abort(reason="bank_rejected", description_placeholders={"error": error})
 
     # --- 5. session ------------------------------------------------------------------------
@@ -354,9 +395,10 @@ class BankFlowMixin:
         except EnableBankingError as err:
             _LOGGER.warning("Could not create the bank session: %s", err)
             return self.async_abort(
-                reason="session_failed", description_placeholders={"error": str(err)[:200]}
+                reason="session_failed", description_placeholders={"error": _reason(err)}
             )
         if not session.accounts:
+            await self._close_session(session.session_id)
             return self.async_abort(reason="no_accounts")
 
         data = {
@@ -367,19 +409,36 @@ class BankFlowMixin:
             CONF_ACCOUNTS: [_slim_account(a) for a in session.accounts],
         }
 
-        if self.source == "reauth":
+        if self.source == SOURCE_REAUTH:
             entry = self._get_reauth_entry()
+            old = {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []}
+            if old and not old & {account_key(a) for a in data[CONF_ACCOUNTS]}:
+                # Someone else's login: it would silently replace this bank's history.
+                await self._close_session(session.session_id)
+                return self.async_abort(reason="reauth_wrong_accounts")
             old_session = entry.data.get(CONF_SESSION_ID)
             if old_session and old_session != session.session_id:
-                try:
-                    await self._bank_client().delete_session(old_session)
-                except EnableBankingError:
-                    pass  # it expires on its own
-            return self.async_update_reload_and_abort(entry, data=data)
+                await self._close_session(old_session)
+            return self.async_update_reload_and_abort(
+                entry, unique_id=_accounts_id(data[CONF_ACCOUNTS]), data_updates=data
+            )
+
+        # One entry per set of accounts: the same login twice is refused, a second
+        # login at the same bank (a partner's) is not.
+        await self.async_set_unique_id(_accounts_id(data[CONF_ACCOUNTS]))
+        if self.unique_id in self._async_current_ids(include_ignore=False):
+            await self._close_session(session.session_id)
+            return self.async_abort(reason="already_configured")
 
         options = {OPT_SAVINGS_ACCOUNT: default_savings_account(data[CONF_ACCOUNTS])}
         title = f"{self._bank[CONF_ASPSP]} ({self._bank[CONF_COUNTRY]})"
         return self.async_create_entry(title=title, data=data, options=options)
+
+    async def _close_session(self, session_id: str) -> None:
+        try:
+            await self._bank_client().delete_session(session_id)
+        except EnableBankingError:
+            pass  # it expires on its own
 
     # --- re-authorisation ------------------------------------------------------------------
 
@@ -415,13 +474,11 @@ class BankFlowMixin:
             aspsps = await self._bank_client().get_aspsps(
                 self._bank[CONF_COUNTRY], self._bank.get(CONF_PSU_TYPE, "personal")
             )
-        except (InvalidPrivateKey, KeyError):
-            return self.async_abort(reason="reauth_key_invalid")
-        except EnableBankingAuthError:
+        except (InvalidPrivateKey, KeyError, EnableBankingKeyRejected):
             return self.async_abort(reason="reauth_key_invalid")
         except EnableBankingError as err:
             return self.async_abort(
-                reason="auth_start_failed", description_placeholders={"error": str(err)[:200]}
+                reason="auth_start_failed", description_placeholders={"error": _reason(err)}
             )
         self._aspsps = {a["name"]: a for a in aspsps}
         return await self.async_step_bank_auth()

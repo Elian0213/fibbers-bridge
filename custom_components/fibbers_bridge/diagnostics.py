@@ -15,13 +15,15 @@ from homeassistant.core import HomeAssistant
 
 from .const import (
     CONF_ACCOUNTS,
+    CONF_APPLICATION_ID,
     CONF_KIND,
     CONF_PRIVATE_KEY,
+    CONF_REDIRECT_URL,
     CONF_SESSION_ID,
     DOMAIN,
-    CONF_REDIRECT_URL,
     KIND_BANK,
     OPT_OWN_IBANS,
+    OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
 )
 
@@ -40,7 +42,11 @@ TO_REDACT = {
 BANK_TO_REDACT = {
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
+    CONF_APPLICATION_ID,  # the JWT kid
     "account_id",
+    "details",  # some banks put the holder's name here
+    "product",
+    "name",  # the holder, on entries that kept it
     "uid",
     "identification_hash",
     OPT_OWN_IBANS,
@@ -97,9 +103,9 @@ def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
     return {
         "entry_data": redact(dict(entry.data), BANK_TO_REDACT),
         "options": redact(
-            {k: v for k, v in entry.options.items() if k != "rules"}, BANK_TO_REDACT
+            {k: v for k, v in entry.options.items() if k != OPT_RULES}, BANK_TO_REDACT
         ),
-        "rules_lines": len((entry.options.get("rules") or "").splitlines()),
+        "rules_lines": len((entry.options.get(OPT_RULES) or "").splitlines()),
         "accounts": [
             {"type": a.get("cash_account_type"), "currency": a.get("currency")}
             for a in entry.data.get(CONF_ACCOUNTS) or []

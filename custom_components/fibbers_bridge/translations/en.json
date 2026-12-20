@@ -69,7 +69,8 @@
       "redirect_not_allowed": "This redirect URL isn't in the application's allowed redirect URLs. Add it in the Control Panel (Edit application), then try again.",
       "app_inactive": "The application isn't active yet. In the Control Panel, use \"Activate by linking accounts\" and link your own accounts first.",
       "no_banks": "Enable Banking offers no banks for this country and account type.",
-      "unknown": "Unexpected error, see the log."
+      "redirect_invalid": "Use the My Home Assistant redirect (the default), or your own Home Assistant's /auth/external/callback over HTTPS. The bank sends a one-time code to this address.",
+      "bank_cannot_connect": "Couldn't reach Enable Banking. Try again later."
     },
     "abort": {
       "already_configured": "Already set up.",
@@ -81,7 +82,8 @@
       "oauth_unsupported": "This Home Assistant version doesn't provide the OAuth callback this flow needs.",
       "reauth_unsupported": "Only bank entries can be re-authorised.",
       "reauth_key_invalid": "The stored application key is no longer accepted. Remove this bank and add it again with a valid key.",
-      "reauth_successful": "Bank access renewed."
+      "reauth_successful": "Bank access renewed.",
+      "reauth_wrong_accounts": "The bank returned none of this entry's accounts: that looks like a different login. Re-authorise with the login you set the bank up with, or add the other login as a new bank."
     },
     "progress": {
       "bank_auth": "Approve access in the tab that just opened, at your bank. This dialog continues by itself when you're sent back to Home Assistant."
@@ -490,7 +492,7 @@
     },
     "bank_refresh": {
       "name": "Bank refresh",
-      "description": "Read balances and transactions from the bank now, outside the schedule. Banks may refuse more than 4 automatic reads a day.",
+      "description": "Read balances and transactions from the bank now, outside the schedule. Admin only, at most once an hour: banks may refuse more than 4 automatic reads a day per account (PSD2).",
       "fields": {
         "entry_id": {
           "name": "Bank",
@@ -535,7 +537,7 @@
           "savings_account": "Feeds sensor.spaarrekening. Its transactions don't count as spending.",
           "payday_entity": "The day of the month the pay period starts; Fibbers' package uses input_datetime.salarisdag.",
           "payday_day": "Used when the helper is empty or missing.",
-          "update_hours": "Banks may refuse more than 4 automatic reads a day per account, so 6 hours is the safe minimum for most.",
+          "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum.",
           "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
           "salary_keywords": "Incoming payments whose description contains one of these are salary, not extra income.",
           "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income."
@@ -552,6 +554,38 @@
         "personal": "Personal",
         "business": "Business"
       }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "category": {
+        "name": "{category} this period"
+      },
+      "extra_income": {
+        "name": "Extra income"
+      },
+      "savings": {
+        "name": "Savings account"
+      },
+      "balance": {
+        "name": "{account} balance"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      },
+      "valid_until": {
+        "name": "Bank access ends"
+      }
+    }
+  },
+  "issues": {
+    "consent_expiring": {
+      "title": "Bank access for {bank} ends on {date}",
+      "description": "The consent you gave at your bank ends on {date}. Open **Settings → Devices & services**, find the Fibbers Bridge entry that asks to re-authenticate, and approve at your bank again. History and settings are kept."
+    },
+    "key_rejected": {
+      "title": "Enable Banking refuses the key for {bank}",
+      "description": "Enable Banking no longer accepts this application or its private key, so a new bank consent can't help. Check the application in the Enable Banking Control Panel, then remove this bank and add it again with a valid key."
     }
   }
 }
