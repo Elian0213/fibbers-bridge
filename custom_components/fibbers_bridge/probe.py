@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, ulid as ulid_util
@@ -239,6 +239,7 @@ async def fire(
     entry_id: str | None = None,
     target: str | None = None,
     stimulus: dict[str, Any] | None = None,
+    context: Context | None = None,
 ) -> dict[str, Any]:
     """Send a stimulus and record the entry in one action."""
     journal_ = get_journal(hass)
@@ -261,7 +262,9 @@ async def fire(
         stimulus = {"keys": list(keys)}
     elif kind == "service":
         await hass.services.async_call(
-            stimulus["domain"], stimulus["service"], stimulus.get("data") or {}, blocking=True
+            stimulus["domain"], stimulus["service"], stimulus.get("data") or {},
+            blocking=True,
+            context=context,
         )
         elapsed = round((time.monotonic() - began) * 1000)
         target = target or f"{stimulus['domain']}.{stimulus['service']}"

@@ -36,6 +36,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.service import async_register_admin_service
 
 from .ambilight import (
     AmbilightSource,
@@ -329,6 +330,7 @@ def _register_global(hass: HomeAssistant) -> None:
             entry_id=call.data.get("entry_id"),
             target=call.data.get("target"),
             stimulus=call.data["stimulus"],
+            context=call.context,
         )
 
     async def _svc_probe_annotate(call: ServiceCall) -> ServiceResponse:
@@ -414,7 +416,8 @@ def _register_global(hass: HomeAssistant) -> None:
         schema=vol.Schema(_TV_SETTINGS_SET_FIELDS),
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         "tv_settings_sweep",
         _svc_tv_settings_sweep,
@@ -450,12 +453,12 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN, "probe_notebook_list", _svc_probe_list,
         schema=vol.Schema({}), supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
-        DOMAIN, "probe_notebook_delete", _svc_probe_delete,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_notebook_delete", _svc_probe_delete,
         schema=vol.Schema(_PROBE_DELETE_FIELDS),
     )
-    hass.services.async_register(
-        DOMAIN, "probe_fire", _svc_probe_fire,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_fire", _svc_probe_fire,
         schema=vol.Schema(_PROBE_FIRE_FIELDS), supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
@@ -470,8 +473,8 @@ def _register_global(hass: HomeAssistant) -> None:
         DOMAIN, "probe_export", _svc_probe_export,
         schema=vol.Schema(_PROBE_EXPORT_FIELDS), supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
-        DOMAIN, "probe_promote", _svc_probe_promote,
+    async_register_admin_service(
+        hass, DOMAIN, "probe_promote", _svc_probe_promote,
         schema=vol.Schema(_PROBE_PROMOTE_FIELDS), supports_response=SupportsResponse.ONLY,
     )
 
@@ -882,6 +885,7 @@ async def _ws_probe_subscribe(
         vol.Optional("stimulus", default=dict): dict,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_probe_fire(
     hass: HomeAssistant,
@@ -898,6 +902,7 @@ async def _ws_probe_fire(
             entry_id=msg.get("entry_id"),
             target=msg.get("target"),
             stimulus=msg["stimulus"],
+            context=connection.context(msg),
         )
     except (HomeAssistantError, JointSpaceError) as err:
         connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
@@ -916,6 +921,7 @@ async def _ws_probe_fire(
         vol.Optional("tags"): [cv.string],
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_probe_annotate(
     hass: HomeAssistant,
