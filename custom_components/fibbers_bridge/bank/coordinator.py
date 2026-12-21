@@ -273,6 +273,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         self._view: _View | None = None
         self.keys_by_id: dict[str, str] = {}  # transaction item id → namespaced key
+        self._names = txview.Names()
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
 
     # --- the household's settings ---------------------------------------------------
@@ -759,7 +760,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         currency = next((c for _, c in balances.values()), "EUR")
         store = settings(self.hass)
-        names = txview.names(household(self.hass), self.savings_pattern, store.labels(), store.savings_names())
+        names = self._names = txview.names(
+            household(self.hass), self.savings_pattern, store.labels(), store.savings_names()
+        )
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))
@@ -822,21 +825,26 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if account and not known.matches(account):
                 continue
             acc = self._by_key.get(acc_key) or {}
+            counterparty, note = txview.parties(item.tx, self._names)
             out.append(
                 {
+                    "id": txview.item_id(item.key),
                     "date": item.tx["d"],
                     "time": item.tx.get("t"),
                     "amount": item.tx["a"],
                     "shop": redact(item.tx["shop"], self.savings_pattern),
                     "name": merchants.clean_name(redact(item.tx["shop"])),
                     "description": redact(item.tx["text"], self.savings_pattern),
+                    "counterparty": counterparty,
+                    "title": merchants.title(counterparty),
+                    "note": note,
                     "kind": item.kind,
                     "category": item.category,
                     "account": account_tail(acc) or None,
                     "account_name": acc.get("product"),
                 }
             )
-        out.sort(key=lambda t: (t["date"], t["time"] or ""), reverse=True)
+        out.sort(key=lambda t: (t["date"], t["time"] or "", t["id"]), reverse=True)
         return out[:limit] if limit else out
 
 

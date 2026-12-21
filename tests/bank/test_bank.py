@@ -1409,10 +1409,26 @@ async def test_transactions_with_time_account_and_limit(
     assert (first["shop"], first["time"], first["account"]) == ("Jumbo 77", "14:32", "···4567")
     assert first["account_name"] == "Betaalrekening"
     assert first["name"] == "Jumbo"
+    assert first["id"] and first["title"] == first["counterparty"] == "Jumbo"
+    assert result["has_more"] is True
+    # The next page starts after the last row of this one.
+    older = await hass.services.async_call(
+        DOMAIN,
+        "bank_transactions",
+        {"account": "4567", "limit": 2, "before": result["transactions"][-1]["id"]},
+        blocking=True,
+        return_response=True,
+    )
+    seen = {t["id"] for t in result["transactions"]}
+    assert older["transactions"] and not seen & {t["id"] for t in older["transactions"]}
+    with pytest.raises(ServiceValidationError, match="No transaction"):
+        await hass.services.async_call(
+            DOMAIN, "bank_transactions", {"limit": 2, "before": "nope"}, blocking=True, return_response=True
+        )
     none = await hass.services.async_call(
         DOMAIN, "bank_transactions", {"account": "9999"}, blocking=True, return_response=True
     )
-    assert none["transactions"] == []
+    assert none == {"transactions": [], "has_more": False}
 
 
 async def _ws_call(client, message: dict) -> dict:

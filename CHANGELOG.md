@@ -115,6 +115,10 @@ All notable changes to this project are documented here. This project adheres to
   them (name, masked number, linked), and `bank_rename_savings_account` /
   `fibbers_bridge/rename_savings_account` renames one everywhere.
   *Migration:* a stored copy of the old default pattern becomes the new one.
+- **`bank_transactions` paging.** The defaults are documented (current period;
+  with only `limit`, the newest of all history), `before` (a date or an id)
+  pages back, every row has `id`, `counterparty`, `title` and `note`, and the
+  result has `has_more`.
 
 ## [0.12.2] — 2026-12-21
 

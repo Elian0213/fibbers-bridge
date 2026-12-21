@@ -39,6 +39,7 @@ _BANK_TRANSACTIONS_FIELDS = {
     vol.Optional("end_date"): cv.date,
     vol.Optional("account"): cv.string,
     vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
+    vol.Optional("before"): cv.string,
 }
 _STRINGS = vol.All(cv.ensure_list, [cv.string])
 _BANK_RANGE = vol.Any(
@@ -153,7 +154,8 @@ async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Cont
 
 async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """From start_date (default: the pay period's start, or all history with a
-    limit) to end_date (default today), newest first."""
+    limit) to end_date (default today), newest first; `before` (a date or an id)
+    pages back, `has_more` says whether there's more."""
     out: list[dict[str, Any]] = []
     limit = data.get("limit")
     for coordinator in _bank_coordinators(hass, data.get("entry_id")):
@@ -163,9 +165,13 @@ async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context:
         end = data.get("end_date") or dt_util.now().date()
         if start is not None and end < start:
             raise ServiceValidationError("end_date is before start_date")
-        out.extend(coordinator.transactions(start, end, account=data.get("account"), limit=limit))
-    out.sort(key=lambda t: (t["date"], t["time"] or ""), reverse=True)
-    return {"transactions": out[:limit] if limit else out}
+        out.extend(coordinator.transactions(start, end, account=data.get("account")))
+    out.sort(key=lambda t: (t["date"], t["time"] or "", t["id"]), reverse=True)
+    try:
+        rows, more = txview.page(out, limit or len(out) or 1, data.get("before"))
+    except KeyError as err:
+        raise ServiceValidationError(f"No transaction {data['before']}") from err
+    return {"transactions": rows, "has_more": more}
 
 
 async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:

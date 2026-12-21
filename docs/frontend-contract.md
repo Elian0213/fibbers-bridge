@@ -454,6 +454,24 @@ await hass.callWS({
 - `fill: true` gives every day, week, month or period of the range a row, even
   when there was nothing (total 0, count 0).
 
+## `bank_transactions` (0.13)
+
+The admin service and websocket twin keep their shape and add:
+- `id` on every row (the same id as the transaction items),
+- `counterparty`, `title` and `note` (as on the items),
+- `before` (a date or an id) to page back, and `has_more` in the result.
+
+Without `limit` and `start_date` it returns the current pay period; with only
+`limit`, the newest rows of all history (at most 2000 a page). `shop`, `name` and
+`description` are masked like everywhere else.
+
+```js
+const first = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100 });
+const next = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100,
+                                 before: first.transactions.at(-1).id });
+// → { transactions: [...], has_more: false }
+```
+
 ## Savings accounts (0.13)
 
 `fibbers_bridge/savings_accounts` (websocket, any logged-in user) lists every own

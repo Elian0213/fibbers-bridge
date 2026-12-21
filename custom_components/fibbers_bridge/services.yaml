@@ -649,6 +649,12 @@ bank_transactions:
           min: 1
           max: 2000
           mode: box
+    before:
+      name: Before
+      description: Only transactions older than this date, or after the transaction with this id (paging).
+      required: false
+      selector:
+        text:
 
 bank_query:
   name: Bank query

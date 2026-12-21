@@ -375,9 +375,14 @@ within an hour of the last read.
 | `start_date` | date | the pay period's start; all history when `limit` is set |
 | `end_date` | date | today |
 | `account` | string | all; an account key, uid or the last digits of its IBAN |
-| `limit` | int 1–2000 | all, newest first |
+| `limit` | int 1–2000 | none: every row of the range, newest first |
+| `before` | date or id | — (0.13): only rows older than that date, or after that row's `id` |
 
-→ `{ transactions: [{ date, time, amount, shop, name, description, kind, category, account, account_name }] }`.
+Without `limit` and `start_date` it returns the current pay period. With only a
+`limit`, it returns the newest `limit` rows of all history. Page back by passing
+the last row's `id` as `before`; `has_more` says whether older rows exist.
+
+→ `{ transactions: [{ id, date, time, amount, shop, name, description, counterparty, title, note, kind, category, account, account_name }], has_more }`.
 `amount` is negative for money out. `time` is `HH:MM` when the bank or the
 description gives one. `name` is the cleaned counterparty name. `kind` is `spend`,
 `refund`, `own` (between the household's own accounts), `savings` (to or from a
