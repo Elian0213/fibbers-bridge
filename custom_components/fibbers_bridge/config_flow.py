@@ -12,7 +12,7 @@ Three kinds of entry share this flow:
 * a **bank** read through Enable Banking (carries the application id, its private
   key and the bank session) — feeds the Fibbers finance cards. Upload the key the
   Enable Banking Control Panel gave you → pick country and bank → approve at the
-  bank → back in Home Assistant. See docs/BANKING.md and `bank_flow.py`.
+  bank → back in Home Assistant. See docs/BANKING.md and `bank/config_flow.py`.
 """
 
 from __future__ import annotations

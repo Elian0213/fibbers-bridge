@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 import jwt
 import pytest
 
-from custom_components.fibbers_bridge.bank import api as enablebanking
+from custom_components.fibbers_bridge.bank import api
 from custom_components.fibbers_bridge.bank.api import (
     API_BASE,
     EnableBankingAuthError,
@@ -56,7 +56,7 @@ def test_load_private_key(rsa_key) -> None:
 
 
 def test_oversized_key_is_refused(rsa_key, monkeypatch) -> None:
-    monkeypatch.setattr(enablebanking, "MAX_KEY_BITS", 1024)
+    monkeypatch.setattr(api, "MAX_KEY_BITS", 1024)
     with pytest.raises(InvalidPrivateKey, match="longer"):
         load_private_key(_pem(rsa_key))
 
@@ -134,7 +134,7 @@ async def test_transactions_follow_continuation(hass, aioclient_mock, rsa_key) -
 
 
 async def test_transactions_stop_at_the_page_cap(hass, aioclient_mock, rsa_key, monkeypatch) -> None:
-    monkeypatch.setattr(enablebanking, "MAX_TRANSACTION_PAGES", 3)
+    monkeypatch.setattr(api, "MAX_TRANSACTION_PAGES", 3)
     aioclient_mock.get(
         f"{API_BASE}/accounts/u1/transactions",
         json={"transactions": [{"entry_reference": "x"}], "continuation_key": "again"},

@@ -27,13 +27,13 @@ the Fibbers cards. This is the "generic API" part: anyone's dashboard can use it
         fibbers_bridge.atv_swipe     fibbers_bridge/atv_swipe
                     └───────────┬────────────┘
                                 ▼
-                    _resolve_atv(device_id)
+                    resolve_atv(device_id)
                                 ▼
         device_registry → apple_tv config entry
                                 ▼
              entry.runtime_data.atv                  ← live pyatv object
                                 ▼
-            TouchLane (touch.py): in order, time-boxed
+            TouchLane (appletv/touch.py): in order, time-boxed
                                 ▼
     atv.touch.action / click, Companion remote_control  ← Companion protocol → Apple TV
 ```
@@ -48,7 +48,7 @@ Rather than pair a second Companion session, Fibbers Bridge **borrows** it:
 That is **internal API** of another integration — the `runtime_data` object is not a
 public contract and can change between HA releases. So:
 
-- every access goes through `_resolve_atv()` and is wrapped;
+- every access goes through `resolve_atv()` (`appletv/services.py`) and is wrapped;
 - capabilities are **feature-detected**: a call is refused only when pyatv reports the
   feature `Unsupported` or `Unavailable` (`atv.features.in_state(...)`);
 - failures raise `ServiceValidationError` / send a ws error with a clear message —
@@ -65,10 +65,58 @@ internal API proves fragile.
 ## Growing into a capability registry
 
 Today there are two device families (Apple TV touch; Philips TV Ambilight, settings,
-key sequences and the probe journal). The shape is meant to scale: each new
-capability is a small module of handlers `(hass, data, context)`; one table in
-`__init__.py` registers each as a service and, where a card needs it, a ws command. The bridge stays a thin host;
-`docs/API.md` stays the single source of truth for the contract.
+key sequences and the probe journal). The shape is meant to scale: each
+area is a package with its own `services.py`, a table of handlers
+`(hass, data, context)` registered as services and, where a card needs it, a ws
+command. The root `services.py` registers every area's from `async_setup`. The
+bridge stays a thin host; `docs/API.md` stays the single source of truth for the
+contract.
+
+## Code layout
+
+Home Assistant's entry points (`__init__.py`, `config_flow.py`, `sensor.py`,
+`diagnostics.py`, `repairs.py`, `services.py`) sit at the root, as the integration
+file-structure guidelines expect; everything else lives in a package per area:
+
+```
+custom_components/fibbers_bridge/
+  __init__.py      setup per entry kind; async_setup registers every action
+  services.py      registers each area's services and websocket commands
+  actions.py       the handler shape, the service table and the websocket twin
+  config_flow.py   the entry menu: Apple TV, Philips TV or a bank
+  sensor.py        the sensor platform: picks the bank's or the TV's sensors
+  diagnostics.py   repairs.py   const.py
+  bank/            Enable Banking entries and the household they share
+    api.py                    the signed Enable Banking client (protocol code only)
+    coordinator.py            BankCoordinator: one per bank entry, sync and re-auth
+    household_coordinator.py  the shared database, the household and its coordinator
+    entity.py  sensor.py      base entities and the sensors
+    config_flow.py            key upload → bank → OAuth, re-auth, options
+    entry.py  services.py     entry setup; the bank_* actions and fibbers_bridge/transactions
+    store.py                  the SQLite transaction database
+    logic/                    pure: no Home Assistant imports, unit-tested directly
+      classify.py   rules, normalising, classifying, totals
+      merchants.py  payday.py  income.py  fixed_costs.py  savings.py  day_budget.py
+      health.py  periods.py  household.py  transactions.py  query.py
+  philips/         Philips TVs: ambilight.py, jointspace.py (API), tvprobe.py,
+                   tvsettings.py, remote.py, keyseq.py, macros.py (+ macros/),
+                   sensor.py, entry.py, services.py
+  appletv/         touch.py (TouchLane), services.py (resolve_atv, swipe/touch/click/key)
+  probe/           notebook.py (the journal), export.py (markdown, macros), services.py
+tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, tests/probe
+```
+
+The rules that keep it maintainable:
+
+- **Pure logic is separate.** `bank/logic/` has no Home Assistant imports: plain
+  data in, plain data out, a unit test per rule.
+- **Protocol code stays in its client.** `bank/api.py` and `philips/jointspace.py`
+  are the only modules that talk to a remote API, the way core keeps protocol code
+  in a library.
+- **Coordinators hold state, entities and actions read it.** `coordinator.py` per
+  area, base entities in `entity.py`, actions in `services.py`, registered in
+  `async_setup`.
+- **Tests mirror the code** (`tests/bank/…`), with made-up data only.
 
 ## The bank
 
@@ -77,22 +125,22 @@ The bank import is the one part that holds data, so it's split into pure modules
 into Home Assistant.
 
 ```
-  Enable Banking ──► BankCoordinator (bank.py), one per bank entry
+  Enable Banking ──► BankCoordinator (bank/coordinator.py), one per bank entry
                        │  reads at most every update_hours; a sync writes what it read
                        ▼
-               fibbers_bridge.db (store.py) ◄──── budget_history
+               fibbers_bridge.db (bank/store.py) ◄──── budget_history
                        │  loaded once per entry, kept in memory
                        ▼
-               classify through the Household (household.py)
+               classify through the Household (bank/logic/household.py)
                        │  category sensors, balances, next payday per entry
                        ▼
-           HouseholdCoordinator (bank_household.py), on the oldest bank entry
-             income.py ─ fixed_costs.py ─ savings.py ─ day_budget.py ─ health.py
+           HouseholdCoordinator (bank/household_coordinator.py), on the oldest bank entry
+             bank/logic: income ─ fixed_costs ─ savings ─ day_budget ─ health
                        ▼
      sensor.household_day_budget / _money_health / _savings, bank_* services
 ```
 
-- **Store.** `store.py` keeps every bank entry's transactions in one SQLite file in
+- **Store.** `bank/store.py` keeps every bank entry's transactions in one SQLite file in
   the config directory, `fibbers_bridge.db`: stdlib `sqlite3` on its own
   single-thread executor with one connection (so no two calls touch it at once),
   WAL, and `PRAGMA user_version` migrations. Rows are keyed by (account,
@@ -100,7 +148,7 @@ into Home Assistant.
   once. It opens with the first bank entry and closes with the last, or when Home
   Assistant stops. Each entry's small `.storage` file keeps only read stamps,
   balances and the extra-income tally.
-- **Household.** `household.py` builds one `Household` from every loaded bank
+- **Household.** `bank/logic/household.py` builds one `Household` from every loaded bank
   entry: the own IBANs (all linked accounts plus each entry's extra ones), each
   account's role (`person`, `joint`, `savings`) and the persons. It lives in
   `hass.data[DOMAIN]["household"]`, is rebuilt when an entry loads or unloads, and
@@ -111,7 +159,7 @@ into Home Assistant.
   interval: it recomputes whenever a bank coordinator updates (a sync, midnight, a
   payday helper change), and never reads a bank. When the host is removed or
   disabled, the next entry reloads and takes over.
-- **Pure rules.** `income.py` finds each person's salary and allowance and the
+- **Pure rules.** In `bank/logic/`, `income.py` finds each person's salary and allowance and the
   next ones; `fixed_costs.py` finds recurring debits and applies the household's
   edits; `savings.py` gives the balance, months and pace; `day_budget.py` spreads
   the money over the days to each income; `health.py` turns all that into signals

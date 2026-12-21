@@ -42,7 +42,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     ),
 )
 
-# {transaction key: compact transaction}, the shape banklogic.normalize gives.
+# {transaction key: compact transaction}, the shape logic.classify.normalize gives.
 Rows = dict[str, dict[str, Any]]
 
 _T = TypeVar("_T")

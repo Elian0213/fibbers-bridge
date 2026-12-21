@@ -8,7 +8,7 @@ import pytest
 
 from custom_components.fibbers_bridge.philips import remote
 from custom_components.fibbers_bridge.philips.macros import _validate_args
-from custom_components.fibbers_bridge.probe import notebook as probe
+from custom_components.fibbers_bridge.probe import notebook
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
@@ -36,7 +36,7 @@ def test_macro_int_arg_not_a_number() -> None:
 
 async def _notebook(hass: HomeAssistant) -> str:
     hass.data.setdefault("fibbers_bridge", {})
-    journal = probe.get_journal(hass)
+    journal = notebook.get_journal(hass)
     await journal.ensure_loaded()
     journal._save = lambda: None
     return journal.create("n", None, None)["id"]
@@ -53,7 +53,7 @@ async def _notebook(hass: HomeAssistant) -> str:
 async def test_probe_fire_missing_stimulus_fields(hass: HomeAssistant, kind, stimulus) -> None:
     nb = await _notebook(hass)
     with pytest.raises(ServiceValidationError):
-        await probe.fire(hass, nb, kind=kind, entry_id="x", stimulus=stimulus)
+        await notebook.fire(hass, nb, kind=kind, entry_id="x", stimulus=stimulus)
 
 
 async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
@@ -66,6 +66,6 @@ async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
 
     hass.services.async_register("test", "strict", handler, schema=vol.Schema({vol.Required("x"): int}))
     with pytest.raises(ServiceValidationError, match="test.strict"):
-        await probe.fire(
+        await notebook.fire(
             hass, nb, kind="service", stimulus={"domain": "test", "service": "strict", "data": {}}
         )

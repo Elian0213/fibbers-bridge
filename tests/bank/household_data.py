@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from custom_components.fibbers_bridge.bank.logic import classify as banklogic
+from custom_components.fibbers_bridge.bank.logic import classify
 
 TODAY = date(2026, 12, 20)
 
@@ -127,7 +127,7 @@ def transactions() -> dict[str, list[dict[str, Any]]]:
 
 def rows(uid: str) -> dict[str, dict[str, Any]]:
     """One account's transactions as stored: {key: compact transaction}."""
-    return banklogic.read_batch(transactions()[uid])[0]
+    return classify.read_batch(transactions()[uid])[0]
 
 
 def balances(uid: str) -> list[dict[str, Any]]:

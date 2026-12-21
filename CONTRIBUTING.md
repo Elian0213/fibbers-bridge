@@ -7,57 +7,78 @@ that any card or automation can call.
 
 ## Architecture at a glance
 
-- **`custom_components/fibbers_bridge/__init__.py`** — one handler per service; a table
-  registers them as services and websocket commands in `async_setup` (see `docs/API.md`).
-  Apple TV handlers resolve a `device_id` → the core `apple_tv` config entry →
-  `entry.runtime_data.atv` (the live pyatv object), then call `atv.touch.*` through
-  the device's `TouchLane` (`touch.py`: ordering, hold coalescing, timeouts, safety
-  release). That path is **internal API** of another integration, so every access is
-  wrapped and feature-detected — it must degrade to a clear error, never raise into
-  Home Assistant.
-- **Philips TV modules** — `ambilight.py` (colour sync), `jointspace.py` /
-  `tvprobe.py` / `tvsettings.py` (raw JointSpace API), `remote.py` / `keyseq.py` /
-  `macros.py` (key sequences), `probe.py` / `journal.py` (the probe journal).
-- **Bank modules** — `enablebanking.py` (signed API client); the pure ones,
-  unit-tested without HA: `banklogic.py` (categorising, totals), `payday.py` (pay
-  periods and the payday rule), `merchants.py` (shop names, store brands, savings
-  accounts), `household.py` (own accounts, roles, persons), `income.py`,
-  `fixed_costs.py`, `savings.py`, `day_budget.py`, `health.py`, `periods.py`
-  (per-period history), `bankquery.py` (`bank_query`) and `store.py` (the SQLite
-  transaction database); `bank.py` (one coordinator per bank: sync, re-auth),
-  `bank_household.py` (the shared database, the household and its coordinator),
-  `bank_sensor.py` (the sensors) and `bank_flow.py` (key upload → bank → external
-  OAuth step, re-auth, options). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-bank).
-- **`config_flow.py`** — an input-less Apple TV entry, a Philips TV paired by PIN, or a
-  bank (steps in `bank_flow.py`).
-- **`services.yaml` / `strings.json` / `translations/en.json`** — the service
-  schemas + UI copy (Developer Tools → Actions).
-- **`manifest.json`** — `pyatv` and `ha-philipsjs` as minimum versions (`>=`), so they
-  follow Home Assistant core's `apple_tv` / `philips_js` (hassfest rejects exact pins), and `after_dependencies: ["apple_tv"]` so it
-  loads after it.
+One package per area, Home Assistant's entry points at the root:
+
+```
+custom_components/fibbers_bridge/
+  __init__.py      setup per entry kind; async_setup registers every action
+  services.py      registers each area's services and websocket commands
+  actions.py       the handler shape, the service table and the websocket twin
+  config_flow.py   the entry menu: Apple TV, Philips TV or a bank
+  sensor.py        the sensor platform: picks the bank's or the TV's sensors
+  diagnostics.py   repairs.py   const.py
+  bank/            Enable Banking entries and the household they share
+    api.py                    the signed Enable Banking client (protocol code only)
+    coordinator.py            BankCoordinator: one per bank entry, sync and re-auth
+    household_coordinator.py  the shared database, the household and its coordinator
+    entity.py  sensor.py      base entities and the sensors
+    config_flow.py            key upload → bank → OAuth, re-auth, options
+    entry.py  services.py     entry setup; the bank_* actions and fibbers_bridge/transactions
+    store.py                  the SQLite transaction database
+    logic/                    pure: no Home Assistant imports, unit-tested directly
+      classify.py   rules, normalising, classifying, totals
+      merchants.py  payday.py  income.py  fixed_costs.py  savings.py  day_budget.py
+      health.py  periods.py  household.py  transactions.py  query.py
+  philips/         Philips TVs: ambilight.py, jointspace.py (API), tvprobe.py,
+                   tvsettings.py, remote.py, keyseq.py, macros.py (+ macros/),
+                   sensor.py, entry.py, services.py
+  appletv/         touch.py (TouchLane), services.py (resolve_atv, swipe/touch/click/key)
+  probe/           notebook.py (the journal), export.py (markdown, macros), services.py
+tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, tests/probe
+```
+
+- **Layers.** Pure logic (`bank/logic/`, `philips/keyseq.py`, `appletv/touch.py`)
+  takes and returns plain data. Coordinators load and sync; entities and actions
+  only read what the coordinators worked out. Protocol code stays in its client
+  (`bank/api.py`, `philips/jointspace.py`), as if it were a library.
+- **Actions.** Each area lists its `SERVICES` and `WS_COMMANDS` in its
+  `services.py`; `services.py` at the root registers them all from `async_setup`,
+  so they exist without any entry. A handler is `(hass, data, context)`, and
+  `actions.ws_twin` gives a service a websocket command with the same handler.
+- **Apple TV** borrows the core `apple_tv` entry's live pyatv object
+  (`entry.runtime_data.atv`). That's internal API of another integration, so every
+  access is wrapped and feature-detected: it degrades to a clear error, never a
+  traceback.
+- **`services.yaml` / `strings.json` / `translations/`**: the action schemas and UI
+  copy. `en.json` is a copy of `strings.json`; `nl.json` covers the bank.
+- **`manifest.json`**: `pyatv` and `ha-philipsjs` as minimum versions (`>=`), so they
+  follow core's `apple_tv` / `philips_js` (hassfest rejects exact pins), and
+  `after_dependencies: ["apple_tv"]`.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the why.
 
 ## Build & test
 
 There's no build step (pure Python + YAML/JSON).
 
 ```bash
-python -m py_compile custom_components/fibbers_bridge/*.py   # syntax
+python -m compileall -q custom_components/fibbers_bridge    # syntax
 
 pip install -r requirements-test.txt                        # test deps
 pytest -q                                                    # unit tests
 pip install ruff mypy
-ruff check                                                   # lint, whole repo
+ruff check                                                   # lint and import order
 mypy                                                         # types, the bank modules
 ```
 
-Mypy checks the bank modules listed in `pyproject.toml`. The TV modules, the flows
+Mypy checks the bank modules listed in `pyproject.toml` (`bank/logic/` whole). The TV modules, the flows
 and the service table type against Home Assistant's own schema library, which
 voluptuous doesn't satisfy statically, so they're left out.
 
-Bank tests use made-up data only: `tests/household_data.py` is a household of two
+Bank tests use made-up data only: `tests/bank/household_data.py` is a household of two
 partners (Person A, Person B), Employer A and B, a supermarket, a landlord and
-`NL00TEST…` IBANs. Keep real names, IBANs, amounts and shops out of fixtures,
-commits and logs.
+`NL00TEST…` IBANs. Keep real names, IBANs, account numbers, amounts and shops
+out of fixtures, docs, examples, commits and logs: the repository is public.
 
 The tests use `pytest-homeassistant-custom-component`, which pulls a matching Home
 Assistant. HA is Linux-first (its runner imports `fcntl`) and 2026.3+ needs Python

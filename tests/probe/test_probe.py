@@ -96,7 +96,7 @@ async def test_concurrent_first_load_keeps_one_store(hass: HomeAssistant) -> Non
 
 
 async def test_fire_checks_the_notebook_before_sending(hass: HomeAssistant) -> None:
-    from custom_components.fibbers_bridge.probe import notebook as probe
+    from custom_components.fibbers_bridge.probe import notebook
     from homeassistant.core import ServiceCall
 
     hass.data.setdefault("fibbers_bridge", {})
@@ -107,7 +107,7 @@ async def test_fire_checks_the_notebook_before_sending(hass: HomeAssistant) -> N
 
     hass.services.async_register("test", "record", record)
     with pytest.raises(ServiceValidationError, match="Unknown notebook"):
-        await probe.fire(
+        await notebook.fire(
             hass, "missing", kind="service", stimulus={"domain": "test", "service": "record"}
         )
     assert calls == []
