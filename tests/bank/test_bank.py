@@ -25,6 +25,7 @@ from custom_components.fibbers_bridge.bank.api import (
     Session,
 )
 from custom_components.fibbers_bridge.bank.config_flow import _accounts_id
+from custom_components.fibbers_bridge.bank.settings import settings
 from custom_components.fibbers_bridge.const import DOMAIN
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
@@ -1000,34 +1001,41 @@ async def test_bank_services_without_a_bank(hass: HomeAssistant) -> None:
         )
 
 
-async def test_options_flow_validates_rules_and_reloads(
+async def test_categories_page_validates_rules_and_adds_sensors(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     await _setup(hass, entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
-    assert result["menu_options"] == ["general", "person", "household"]
+    assert result["menu_options"] == ["general", "person", "household", "categories"]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "general"}
+        result["flow_id"], {"next_step_id": "categories"}
     )
     assert result["type"] == FlowResultType.FORM
-    base = {"savings_account": "hash-savings", "update_hours": 12}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**base, "rules": "boodschappen lidl"}
+        result["flow_id"], {**CATEGORIES, "rules": "boodschappen lidl"}
     )
     assert result["errors"] == {"rules": "invalid_rules"}
     calls = len(FakeClient.calls)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**base, "rules": "boodschappen: lidl\nhuisdieren: dierenarts"}
+        result["flow_id"], {**CATEGORIES, "rules": "boodschappen: lidl\nhuisdieren: dierenarts"}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
+    # Kept for the household, not in the entry's options.
+    assert "huisdieren" in settings(hass).data["rules"] and "rules" not in entry.options
     assert hass.states.get("sensor.bank_huisdieren_periode") is not None
     # Categories dropped from the rules are removed, not left unavailable.
     assert hass.states.get("sensor.bank_kleding_periode") is None
     assert er.async_get(hass).async_get("sensor.bank_kleding_periode") is None
-    assert entry.runtime_data._interval == timedelta(hours=12)
     assert len(FakeClient.calls) == calls  # re-sorted from the cache
+
+    result = await _general_page(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**GENERAL, "update_hours": 12}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data._interval == timedelta(hours=12)
 
 
 async def test_options_flow_only_for_banks(hass: HomeAssistant) -> None:
@@ -1712,7 +1720,8 @@ async def test_add_rule_service(
         blocking=True,
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert "thuisbezorgd.nl" in entry.options["rules"].splitlines()[2]
+    assert "thuisbezorgd.nl" in settings(hass).data["rules"].splitlines()[2]
+    assert "rules" not in entry.options
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN, "bank_add_rule", {"category": "nope", "keyword": "x"}, blocking=True
@@ -1813,10 +1822,11 @@ async def _general_page(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
     return await _options_page(hass, entry, "general")
 
 
-GENERAL = {
-    "savings_account": "hash-savings",
-    "update_hours": 8,
+GENERAL = {"savings_account": "hash-savings", "update_hours": 8}
+CATEGORIES = {
     "rules": "boodschappen: albert heijn, jumbo, lidl\nwonen: huur",
+    "store_brands": "jumbo: Jumbo",
+    "savings_pattern": "oranje spaarrekening\\s+([a-z])\\s?(\\d{5,10})\\b",
 }
 PERSON = {
     "Betaalrekening ···4567": "person",
@@ -1832,7 +1842,7 @@ PERSON = {
 }
 
 
-async def test_general_options_validate_brands_and_pattern(
+async def test_categories_page_validates_brands_and_pattern(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     await _setup(hass, entry)
@@ -1840,12 +1850,15 @@ async def test_general_options_validate_brands_and_pattern(
     schema = result["data_schema"].schema
     defaults = {str(key): key.default() for key in schema if callable(key.default)}
     assert defaults["holiday_country"] == "NL"
+    result = await _options_page(hass, entry, "categories")
+    schema = result["data_schema"].schema
+    defaults = {str(key): key.default() for key in schema if callable(key.default)}
     assert defaults["store_brands"].startswith("albert heijn: Albert Heijn\n")
     assert "oranje spaarrekening" in defaults["savings_pattern"]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {**GENERAL, "store_brands": "jumbo Jumbo", "savings_pattern": "spaar(\\d+"},
+        {**CATEGORIES, "store_brands": "jumbo Jumbo", "savings_pattern": "spaar(\\d+"},
     )
     assert result["errors"] == {
         "store_brands": "invalid_store_brands",
@@ -1853,10 +1866,10 @@ async def test_general_options_validate_brands_and_pattern(
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {**GENERAL, "store_brands": "jumbo: Jumbo", "savings_pattern": "spaarrekening \\d+"},
+        {**CATEGORIES, "store_brands": "jumbo: Jumbo", "savings_pattern": "spaarrekening \\d+"},
     )
     assert result["errors"] == {"savings_pattern": "invalid_savings_pattern"}  # no group
-    assert entry.options.get("store_brands") is None
+    assert settings(hass).data["store_brands"].startswith("albert heijn")
 
 
 async def test_general_options_keep_a_savings_account_no_transfer_names(
@@ -1918,14 +1931,22 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
             **GENERAL,
             "savings_account": goal_entry.options["savings_account"],
             "holiday_country": "BE",
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    result = await _options_page(hass, goal_entry, "categories")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "rules": settings(hass).data["rules"],
             "store_brands": "jumbo: Supermarkt J\n",
             "savings_pattern": " oranje spaarrekening\\s+([a-z]\\d+) ",
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
-    options = goal_entry.options
-    assert options["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"
+    assert settings(hass).data["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"
     assert goal_entry.options["goal_amount"] == 20_000  # the goal page's options stay
 
     coordinator = goal_entry.runtime_data

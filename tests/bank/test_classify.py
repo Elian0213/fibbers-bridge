@@ -274,3 +274,19 @@ def test_fetch_window() -> None:
     today = date(2026, 12, 20)
     assert bl.fetch_window(today, None, 400) == (date(2025, 11, 15), True)
     assert bl.fetch_window(today, date(2026, 12, 19), 400) == (date(2026, 12, 12), False)
+
+
+def test_merge_rules_adds_what_the_other_has() -> None:
+    base = "boodschappen: lidl\nhobby: example shop  # mine\n"
+    other = "boodschappen: lidl, jumbo\nhuisdieren: dierenarts\n"
+    merged = bl.merge_rules(base, other)
+    rules, categories = bl.parse_rules(merged)
+    assert categories == ["boodschappen", "hobby", "huisdieren", "overig"]
+    assert [(r.category, r.keyword) for r in rules] == [
+        ("boodschappen", "lidl"),
+        ("boodschappen", "jumbo"),
+        ("hobby", "example shop"),
+        ("huisdieren", "dierenarts"),
+    ]
+    assert "# mine" in merged
+    assert bl.merge_rules(merged, other) == merged

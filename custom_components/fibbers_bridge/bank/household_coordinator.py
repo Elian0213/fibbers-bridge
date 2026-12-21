@@ -49,6 +49,7 @@ from .logic import day_budget, fixed_costs, health, income, merchants, payday, s
 from .logic.classify import Classified, matches_any
 from .logic.fixed_costs import Due
 from .logic.household import account_key, build
+from .settings import OWN_IBANS, async_load_settings, settings
 from .store import FILENAME, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ class Banks:
     coordinators: dict[str, BankCoordinator] = field(default_factory=dict)
     host: HouseholdCoordinator | None = None  # on the oldest enabled bank entry
     unsub_stop: CALLBACK_TYPE | None = None
+    unsub_settings: CALLBACK_TYPE | None = None
 
 
 async def async_banks(hass: HomeAssistant) -> Banks:
@@ -80,8 +82,24 @@ async def async_banks(hass: HomeAssistant) -> Banks:
         await _async_close(hass, banks)
 
     banks.unsub_stop = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
+    store = await async_load_settings(hass)
+    banks.unsub_settings = store.async_listen(lambda changed: _settings_changed(hass, changed))
     await banks.db.async_open()
     return banks
+
+
+@callback
+def _settings_changed(hass: HomeAssistant, changed: set[str]) -> None:
+    """The household's settings changed: re-sort every entry. An entry whose
+    category sensors no longer match the categories reloads to add or drop them."""
+    if (banks := hass.data.get(DOMAIN, {}).get(BANKS)) is None:
+        return
+    categories = settings(hass).categories
+    stale = [c for c in banks.coordinators.values() if c.sensor_categories != categories]
+    for coordinator in stale:
+        hass.config_entries.async_schedule_reload(coordinator.config_entry.entry_id)
+    if len(stale) < len(banks.coordinators):
+        async_rebuild_household(hass)
 
 
 @callback
@@ -96,6 +114,7 @@ def async_rebuild_household(hass: HomeAssistant) -> None:
         (c.member for c in coordinators),
         str(host.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
         str(host.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
+        str(settings(hass).data[OWN_IBANS]),
     )
     for coordinator in coordinators:
         coordinator.rederive()
@@ -120,6 +139,8 @@ async def async_release(hass: HomeAssistant, entry_id: str | None) -> None:
 async def _async_close(hass: HomeAssistant, banks: Banks) -> None:
     if hass.data.get(DOMAIN, {}).get(BANKS) is banks:
         hass.data[DOMAIN].pop(BANKS)
+        if banks.unsub_settings is not None:
+            banks.unsub_settings()
         await banks.db.async_close()
 
 

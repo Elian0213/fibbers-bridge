@@ -94,7 +94,6 @@ from ..const import (
     OPT_ALLOWANCE_PERSON,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
-    OPT_EXTRA_OWN_IBANS,
     OPT_FIXED_COSTS,
     OPT_GOAL_AMOUNT,
     OPT_GOAL_DATE,
@@ -108,13 +107,10 @@ from ..const import (
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
-    OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
     OPT_SAVINGS_NAME,
-    OPT_SAVINGS_PATTERN,
-    OPT_STORE_BRANDS,
     OPT_TIGHT_THRESHOLD,
     OPT_UPDATE_HOURS,
 )
@@ -129,8 +125,16 @@ from .api import (
 )
 from .coordinator import household as household_of
 from .household_coordinator import host_entry_id
-from .logic import classify, fixed_costs, household, income, merchants, payday
+from .logic import classify, fixed_costs, household, income, payday
 from .logic.household import Member, account_key, account_label, default_savings_account
+from .settings import (
+    OWN_IBANS,
+    RULES,
+    SAVINGS_PATTERN,
+    STORE_BRANDS,
+    errors as settings_errors,
+    settings,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -201,25 +205,6 @@ def _holiday_countries() -> list[str]:
     import holidays  # noqa: PLC0415
 
     return sorted(holidays.list_supported_countries())
-
-
-def _general_errors(values: dict[str, Any]) -> dict[str, str]:
-    """Field errors for the rules, the store brands and the savings pattern."""
-    errors: dict[str, str] = {}
-    try:
-        classify.parse_rules(values.get(OPT_RULES, ""))
-    except classify.RulesError as err:
-        errors[OPT_RULES] = "invalid_rules"
-        _LOGGER.debug("Invalid rules: %s", err)
-    try:
-        merchants.parse_brands(values.get(OPT_STORE_BRANDS, ""))
-    except merchants.BrandsError:
-        errors[OPT_STORE_BRANDS] = "invalid_store_brands"
-    try:
-        merchants.compile_savings_pattern(values.get(OPT_SAVINGS_PATTERN, ""))
-    except (re.error, ValueError):
-        errors[OPT_SAVINGS_PATTERN] = "invalid_savings_pattern"
-    return errors
 
 
 def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
@@ -564,8 +549,43 @@ class BankOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         pages = ["general", "person"]
         if host_entry_id(self.hass) == self.config_entry.entry_id:
-            pages.append("household")
+            pages += ["household", "categories"]
         return self.async_show_menu(step_id="init", menu_options=pages)
+
+    async def async_step_categories(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The household's rules, store brands, own accounts and savings pattern:
+        kept once for every bank entry, applied without a reload."""
+        store = settings(self.hass)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            values = {
+                RULES: user_input.get(RULES) or "",
+                OWN_IBANS: user_input.get(OWN_IBANS) or "",
+                STORE_BRANDS: user_input.get(STORE_BRANDS) or "",
+                SAVINGS_PATTERN: (user_input.get(SAVINGS_PATTERN) or "").strip(),
+            }
+            errors = settings_errors(values)
+            if not errors:
+                await store.async_update(values)
+                return self.async_create_entry(data=dict(self.config_entry.options))
+        current = {**store.data, **(user_input or {})}
+        schema = vol.Schema(
+            {
+                vol.Required(RULES, default=current[RULES]): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
+                vol.Optional(OWN_IBANS, description={"suggested_value": current[OWN_IBANS]}): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
+                vol.Required(STORE_BRANDS, default=current[STORE_BRANDS]): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
+                vol.Required(SAVINGS_PATTERN, default=current[SAVINGS_PATTERN]): TextSelector(),
+            }
+        )
+        return self.async_show_form(step_id="categories", data_schema=schema, errors=errors)
 
     async def async_step_household(
         self, user_input: dict[str, Any] | None = None
@@ -660,14 +680,10 @@ class BankOptionsFlow(OptionsFlow):
         entry = self.config_entry
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _general_errors(user_input)
-            if not errors:
-                cleaned = dict(user_input)
-                cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
-                cleaned[OPT_SAVINGS_PATTERN] = cleaned[OPT_SAVINGS_PATTERN].strip()
-                cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
-                cleaned.setdefault(OPT_EXTRA_OWN_IBANS, "")
-                return self._save(cleaned)
+            cleaned = dict(user_input)
+            cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
+            cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
+            return self._save(cleaned)
 
         opts = {**entry.options, **(user_input or {})}
         accounts = entry.data.get(CONF_ACCOUNTS) or []
@@ -698,20 +714,6 @@ class BankOptionsFlow(OptionsFlow):
                         mode=NumberSelectorMode.SLIDER,
                     )
                 ),
-                vol.Required(
-                    OPT_RULES, default=opts.get(OPT_RULES, classify.DEFAULT_RULES)
-                ): TextSelector(TextSelectorConfig(multiline=True)),
-                vol.Optional(
-                    OPT_EXTRA_OWN_IBANS, description={"suggested_value": opts.get(OPT_EXTRA_OWN_IBANS, "")}
-                ): TextSelector(TextSelectorConfig(multiline=True)),
-                vol.Required(
-                    OPT_STORE_BRANDS,
-                    default=opts.get(OPT_STORE_BRANDS, merchants.DEFAULT_STORE_BRANDS),
-                ): TextSelector(TextSelectorConfig(multiline=True)),
-                vol.Required(
-                    OPT_SAVINGS_PATTERN,
-                    default=opts.get(OPT_SAVINGS_PATTERN, merchants.DEFAULT_SAVINGS_PATTERN),
-                ): TextSelector(),
             }
         )
         return self.async_show_form(step_id="general", data_schema=schema, errors=errors)

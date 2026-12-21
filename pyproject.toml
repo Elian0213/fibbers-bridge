@@ -34,6 +34,7 @@ files = [
     "custom_components/fibbers_bridge/bank/coordinator.py",
     "custom_components/fibbers_bridge/bank/household_coordinator.py",
     "custom_components/fibbers_bridge/bank/sensor.py",
+    "custom_components/fibbers_bridge/bank/settings.py",
     "custom_components/fibbers_bridge/bank/store.py",
     "custom_components/fibbers_bridge/diagnostics.py",
 ]

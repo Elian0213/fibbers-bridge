@@ -51,6 +51,18 @@ All notable changes to this project are documented here. This project adheres to
   they were for, and `bank_query` takes `month_basis: paid|due` (default `paid`)
   to group by it.
 
+### C. Categories
+
+- **Rules belong to the household.** Category rules, store brands, other own
+  IBANs and the savings-account pattern are kept once
+  (`.storage/fibbers_bridge.household`) and edited on the new *Categories &
+  rules* page of the bank you added first. Saving them re-sorts every bank
+  without a reload. *Migration:* on first start the bank entries' values are
+  taken over: rules merged, the first bank's brands and pattern, every bank's
+  own IBANs. The old per-bank options stay but are no longer read, and the
+  *Bank* page no longer shows them. `bank_add_rule` now edits the household's
+  rules instead of every entry's options, so it no longer reloads.
+
 ## [0.12.2] — 2026-12-21
 
 ### Added

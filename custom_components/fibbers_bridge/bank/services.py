@@ -22,11 +22,11 @@ from ..const import (
     CONF_KIND,
     DOMAIN,
     KIND_BANK,
-    OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
 )
 from .logic import classify, query, savings, transactions as txview
 from .logic.periods import comparison, periods_table
+from .settings import RULES, settings
 
 DAY_BUDGET_AHEAD_DAYS = 62
 
@@ -233,18 +233,14 @@ async def _bank_set_savings_account(
 
 
 async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    """Add a keyword to a category's rule line; the entry reloads with it."""
-    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
-        entry = coordinator.config_entry
-        try:
-            rules = classify.add_keyword(
-                entry.options.get(OPT_RULES, classify.DEFAULT_RULES),
-                data["category"],
-                data["keyword"],
-            )
-        except classify.RulesError as err:
-            raise ServiceValidationError(str(err)) from err
-        hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_RULES: rules})
+    """Add a keyword to a category's rule line in the household's rules."""
+    _bank_coordinators(hass, data.get("entry_id"))
+    store = settings(hass)
+    try:
+        rules = classify.add_keyword(store.data[RULES], data["category"], data["keyword"])
+    except classify.RulesError as err:
+        raise ServiceValidationError(str(err)) from err
+    await store.async_update({RULES: rules})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_TRANSACTIONS_FIELDS})

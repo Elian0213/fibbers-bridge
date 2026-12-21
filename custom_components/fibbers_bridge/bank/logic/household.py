@@ -128,10 +128,12 @@ def build(
     members: Iterable[Member],
     joint_name: str = DEFAULT_JOINT_NAME,
     savings_name: str = DEFAULT_SAVINGS_NAME,
+    extra_ibans: str = "",
 ) -> Household:
-    """The household of these entries, oldest first."""
+    """The household of these entries, oldest first; `extra_ibans` are own
+    accounts at other banks."""
     accounts: dict[str, Account] = {}
-    extra: set[str] = set()
+    extra: set[str] = {n for text in parse_keywords(extra_ibans) if (n := iban(text))}
     savings_keys: set[str] = set()
     persons: list[str] = []
     keywords: list[str] = []

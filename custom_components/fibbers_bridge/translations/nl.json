@@ -95,9 +95,10 @@
         "title": "Bankinstellingen",
         "description": "Wijzigingen gelden meteen, zonder de bank opnieuw te lezen.",
         "menu_options": {
-          "general": "Bank, regels en ophalen",
+          "general": "Bank en ophalen",
           "person": "Persoon, rekeningen en inkomen",
-          "household": "Huishouden"
+          "household": "Huishouden",
+          "categories": "Categorieën en regels"
         }
       },
       "general": {
@@ -107,21 +108,13 @@
           "savings_account": "Spaarrekening",
           "payday_entity": "Salarisdag-helper",
           "holiday_country": "Feestdagen van",
-          "update_hours": "Lees de bank elke",
-          "rules": "Categorieregels",
-          "extra_own_ibans": "Andere eigen IBAN's",
-          "store_brands": "Winkelketens",
-          "savings_pattern": "Patroon voor spaarrekeningen"
+          "update_hours": "Lees de bank elke"
         },
         "data_description": {
           "savings_account": "Een eigen spaarrekening die niet gekoppeld is, gevonden in overboekingen (of een gekoppelde). Overboekingen van en naar die rekening zijn sparen, nooit uitgaven of inkomen. Gekoppelde spaarrekeningen stel je in op de pagina Persoon.",
           "payday_entity": "Een datum in deze helper die minstens 12 dagen na het laatste salaris ligt en niet in het verleden, gaat voor de voorspelde volgende salarisdag van deze bank. Zolang er nog geen salaris is gezien, begint de periode op de dag van de maand van deze helper.",
           "holiday_country": "Welke feestdagen een salarisdag verschuiven.",
-          "update_hours": "Banken mogen meer dan 4 automatische leesacties per dag per rekening weigeren. 8 uur (3 per dag) laat ruimte voor één bank_refresh; 6 uur is het minimum.",
-          "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
-          "extra_own_ibans": "IBAN's van je eigen rekeningen bij andere banken (één per regel of met komma's). Overboekingen van en naar die rekeningen zijn geen uitgaven of inkomen.",
-          "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
-          "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`."
+          "update_hours": "Banken mogen meer dan 4 automatische leesacties per dag per rekening weigeren. 8 uur (3 per dag) laat ruimte voor één bank_refresh; 6 uur is het minimum."
         }
       },
       "person": {
@@ -178,6 +171,22 @@
           "tight_threshold": "Een dagbudget hieronder heet krap.",
           "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
           "savings_account_name": "Komt voor de letter van een spaarrekening: `Spaarrekening X`."
+        }
+      },
+      "categories": {
+        "title": "Categorieën en regels",
+        "description": "De regels van het huishouden, één keer voor alle banken. Wijzigingen gelden meteen, zonder herladen of nieuwe bankuitlezing.",
+        "data": {
+          "rules": "Categorieregels",
+          "own_ibans": "Andere eigen IBAN's",
+          "store_brands": "Winkelketens",
+          "savings_pattern": "Patroon voor spaarrekeningen"
+        },
+        "data_description": {
+          "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
+          "own_ibans": "IBAN's van je eigen rekeningen bij andere banken (één per regel of met komma's). Overboekingen van en naar die rekeningen zijn geen uitgaven of inkomen.",
+          "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
+          "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`."
         }
       }
     },

@@ -74,10 +74,11 @@ It's stored in your browser only.
 ### 4. Tune it (optional)
 
 **Settings → Devices & services → Fibbers Bridge → your bank → Configure** has
-three pages. Changing options re-sorts the stored transactions right away,
-without reading the bank again.
+three pages, and on the bank you added first two more for the whole household.
+Changing options re-sorts the stored transactions right away, without reading
+the bank again.
 
-*Bank, rules and sync*
+*Bank and sync*
 
 | Option | Default | |
 | --- | --- | --- |
@@ -85,10 +86,6 @@ without reading the bank again.
 | Payday helper | `input_datetime.salarisdag` | A date here overrides this bank's predicted next payday. Before a salary is seen, its day of the month starts the period. An `input_number` (1–31) or date sensor works too. |
 | Public holidays of | Home Assistant's country, else NL | Which holidays move a payday. |
 | Read the bank every | 8 h | 6–24 h. See [rate limits](#rate-limits). |
-| Category rules | Dutch merchants | See below. |
-| Other own IBANs | — | Your accounts at banks that aren't linked, so transfers to them aren't spending. They count for the whole household. |
-| Store brands | Dutch supermarkets | `needle: Brand` lines, for [queries](#queries) grouped by store. |
-| Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. |
 
 *Person, accounts and income*
 
@@ -116,6 +113,25 @@ without reading the bank again.
 | Tight below | 10 | A day budget under this is marked *tight*. |
 | Joint account name | Joint | What transactions and incomes call the joint account (`transfer_account`, `account`, an allowance's `person`). |
 | Savings account name | Savings | Put before a savings account's letter: `Savings X`. |
+
+*Categories & rules* (only on the bank you added first; kept once for every bank)
+
+| Option | Default | |
+| --- | --- | --- |
+| Category rules | Dutch merchants | See below. |
+| Other own IBANs | — | Your accounts at banks that aren't linked, so transfers to them aren't spending. |
+| Store brands | Dutch supermarkets | `needle: Brand` lines, for [queries](#queries) grouped by store. |
+| Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. |
+
+These live in `.storage/fibbers_bridge.household`, not in a bank's options, so
+every bank uses the same rules and saving them reloads nothing (a category that
+appears or goes reloads the banks once, to add or drop its sensor). Until 0.12
+each bank had its own copy on its *Bank* page: 0.13 takes them over on its first
+start. The rules are merged (the first bank's lines first, then any category or
+keyword another bank had on top), the first bank's store brands and savings
+pattern are kept, and every bank's own IBANs are combined. The old per-bank
+values stay in the options but aren't read any more. `bank_add_rule` edits the
+household's rules.
 
 ## Category rules
 

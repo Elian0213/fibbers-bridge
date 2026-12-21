@@ -118,6 +118,8 @@ async def async_get_config_entry_diagnostics(
 
 def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> dict[str, Any]:
     """Shape of the data, not its contents: counts, dates, flags and errors only."""
+    from .bank.settings import RULES, settings  # noqa: PLC0415
+
     coordinator = getattr(entry, "runtime_data", None)
     data = getattr(coordinator, "data", None)
     return {
@@ -125,7 +127,7 @@ def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> d
         "options": redact(
             {k: v for k, v in entry.options.items() if k != OPT_RULES}, BANK_TO_REDACT
         ),
-        "rules_lines": len((entry.options.get(OPT_RULES) or "").splitlines()),
+        "rules_lines": len(str(settings(hass).data[RULES]).splitlines()),
         "accounts": [
             {"type": a.get("cash_account_type"), "currency": a.get("currency")}
             for a in entry.data.get(CONF_ACCOUNTS) or []

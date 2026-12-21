@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.fibbers_bridge.bank.coordinator import HOUSEHOLD
 from custom_components.fibbers_bridge.bank.household_coordinator import BANKS
 from custom_components.fibbers_bridge.bank.logic import household as hh
+from custom_components.fibbers_bridge.bank.settings import settings
 from custom_components.fibbers_bridge.const import DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -234,7 +235,7 @@ async def test_person_options_set_the_name_and_roles(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     result = await hass.config_entries.options.async_init("entry-a")
-    assert result["menu_options"] == ["general", "person", "household"]
+    assert result["menu_options"] == ["general", "person", "household", "categories"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "person"}
     )
@@ -686,3 +687,22 @@ async def test_budget_projects_the_household_to_the_goal_date(
     # fixed costs (8,880).
     assert goal["base_at_goal"] == 32_400
     assert result["what_if"] == [{"per_day": 30, "projected": 26_790, "difference": 18_790}]
+
+
+async def test_settings_are_taken_over_once_from_every_entry(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    """Both entries' rules are merged and B's own IBAN counts for the household;
+    the entries' old options stay, unused."""
+    a, b = entries
+    hass.config_entries.async_update_entry(a, options={**a.options, "rules": "hobby: example shop\n"})
+    hass.config_entries.async_update_entry(b, options={**b.options, "rules": "hobby: club\nboodschappen: lidl\n"})
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    store = settings(hass)
+    assert store.categories == ["hobby", "boodschappen", "overig"]
+    assert [r.keyword for r in store.rules] == ["example shop", "club", "lidl"]
+    assert data.IBAN_ELSEWHERE in store.data["own_ibans"]
+    assert data.IBAN_ELSEWHERE in hass.data[DOMAIN][HOUSEHOLD].own_ibans
+    assert b.options["extra_own_ibans"] == data.IBAN_ELSEWHERE
+    assert {e.runtime_data.categories == store.categories for e in entries} == {True}

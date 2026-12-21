@@ -58,7 +58,6 @@ from ..const import (
     OPT_ALLOWANCE_PERSON,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
-    OPT_EXTRA_OWN_IBANS,
     OPT_HOLIDAY_COUNTRY,
     OPT_INCOME_AMOUNT,
     OPT_INCOME_MATCH,
@@ -67,10 +66,7 @@ from ..const import (
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
-    OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
-    OPT_SAVINGS_PATTERN,
-    OPT_STORE_BRANDS,
     OPT_UPDATE_HOURS,
     REAUTH_BEFORE_DAYS,
 )
@@ -93,6 +89,7 @@ from .logic.household import (
     default_savings_account,
 )
 from .logic.redact import redact
+from .settings import settings
 from .store import FILENAME, Rows, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -239,9 +236,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
         options = entry.options
         self.options_snapshot = dict(options)
-        self.rules, self.categories = classify.parse_rules(
-            options.get(OPT_RULES, classify.DEFAULT_RULES)
-        )
+        self.sensor_categories = list(settings(hass).categories)  # the category sensors it set up
         self.salary_keywords = classify.parse_keywords(
             options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS)
         )
@@ -258,7 +253,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             person=self.person,
             accounts=tuple(self.accounts),
             roles=dict(options.get(OPT_ACCOUNT_ROLES) or {}),
-            extra_ibans=str(options.get(OPT_EXTRA_OWN_IBANS) or ""),
             savings_account=self.savings_key,
             income_keywords=tuple(k for rule in self.income_rules for k in rule.keywords),
         )
@@ -267,21 +261,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             options.get(OPT_HOLIDAY_COUNTRY) or hass.config.country or DEFAULT_HOLIDAY_COUNTRY
         )
         self.holiday_name: Callable[[date], str | None] = lambda _: None
-        # The options flow checks both; a broken value from elsewhere falls back.
-        try:
-            self.brands = merchants.parse_brands(
-                options.get(OPT_STORE_BRANDS, merchants.DEFAULT_STORE_BRANDS)
-            )
-        except merchants.BrandsError as err:
-            _LOGGER.warning("Store brands ignored: %s", err)
-            self.brands = merchants.STORE_BRANDS
-        try:
-            self.savings_pattern = merchants.compile_savings_pattern(
-                options.get(OPT_SAVINGS_PATTERN) or merchants.DEFAULT_SAVINGS_PATTERN
-            )
-        except (re.error, ValueError) as err:
-            _LOGGER.warning("Savings account pattern ignored: %s", err)
-            self.savings_pattern = merchants.SAVINGS_RE
         self.query_accounts = {
             key: query.Account(
                 key,
@@ -293,6 +272,24 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         self._view: _View | None = None
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
+
+    # --- the household's settings ---------------------------------------------------
+
+    @property
+    def rules(self) -> list[classify.Rule]:
+        return settings(self.hass).rules
+
+    @property
+    def categories(self) -> list[str]:
+        return settings(self.hass).categories
+
+    @property
+    def brands(self) -> merchants.Brands:
+        return settings(self.hass).brands
+
+    @property
+    def savings_pattern(self) -> re.Pattern[str]:
+        return settings(self.hass).savings_pattern
 
     # --- lifecycle ---------------------------------------------------------------
 

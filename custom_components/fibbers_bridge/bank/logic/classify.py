@@ -167,6 +167,20 @@ def add_keyword(text: str, category: str, keyword: str) -> str:
     return "\n".join([*lines, f"{category}: {keyword}"]) + "\n"
 
 
+def merge_rules(base: str, other: str) -> str:
+    """`base` with the categories and keywords of `other` it doesn't have yet."""
+    rules, categories = parse_rules(other)
+    _, have = parse_rules(base)
+    text = base
+    for category in categories:
+        if category not in have and category != FALLBACK_CATEGORY:
+            text = text.rstrip("\n") + f"\n{category}:\n"
+            have.append(category)
+    for rule in rules:
+        text = add_keyword(text, rule.category, rule.keyword)
+    return text
+
+
 def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str]) -> str:
     """First matching keyword wins; then the MCC code; then `overig`."""
     haystack = _haystack(tx)
