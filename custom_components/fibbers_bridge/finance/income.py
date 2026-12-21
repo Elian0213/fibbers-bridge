@@ -211,7 +211,7 @@ def allowance_name(tx: Mapping[str, Any]) -> str | None:
     """`zorgtoeslag`, `toeslag` for another Belastingdienst payment, None otherwise."""
     if tx["a"] <= 0 or not matches_any(tx, list(ALLOWANCE_SOURCES)):
         return None
-    return next((n for n in ALLOWANCE_NAMES if matches_any(tx, [n])), "toeslag")
+    return next((n.replace(" ", "_") for n in ALLOWANCE_NAMES if matches_any(tx, [n])), "toeslag")
 
 
 def detect_allowances(

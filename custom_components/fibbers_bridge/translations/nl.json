@@ -249,8 +249,8 @@
         "zorgtoeslag": "Zorgtoeslag",
         "huurtoeslag": "Huurtoeslag",
         "kinderopvangtoeslag": "Kinderopvangtoeslag",
-        "kindgebonden budget": "Kindgebonden budget",
-        "voorlopige teruggaaf": "Voorlopige teruggaaf",
+        "kindgebonden_budget": "Kindgebonden budget",
+        "voorlopige_teruggaaf": "Voorlopige teruggaaf",
         "toeslag": "Toeslag"
       }
     }
@@ -395,16 +395,16 @@
       "message": "{target} kan geen RGB-kleur aannemen — kies een lamp met een kleurmodus (rgb / rgbw / hs)."
     },
     "macro_arg_missing": {
-      "message": "Macro mist argument '{name}'."
+      "message": "Macro mist argument {name}."
     },
     "macro_arg_not_int": {
-      "message": "Argument '{name}' moet een geheel getal zijn, kreeg {value}."
+      "message": "Argument {name} moet een geheel getal zijn, kreeg {value}."
     },
     "macro_arg_out_of_range": {
-      "message": "Argument '{name}' moet tussen {low} en {high} liggen, kreeg {value}."
+      "message": "Argument {name} moet tussen {low} en {high} liggen, kreeg {value}."
     },
     "macro_not_found": {
-      "message": "Geen macro '{name}' voor deze tv."
+      "message": "Geen macro {name} voor deze tv."
     },
     "bad_key_step": {
       "message": "Ongeldige toetsstap: {error}"

@@ -875,8 +875,8 @@
         "zorgtoeslag": "Healthcare allowance",
         "huurtoeslag": "Rent allowance",
         "kinderopvangtoeslag": "Childcare allowance",
-        "kindgebonden budget": "Child budget",
-        "voorlopige teruggaaf": "Provisional tax refund",
+        "kindgebonden_budget": "Child budget",
+        "voorlopige_teruggaaf": "Provisional tax refund",
         "toeslag": "Allowance"
       }
     }
@@ -953,16 +953,16 @@
       "message": "{target} can't accept an RGB colour — pick a light with a colour mode (rgb / rgbw / hs)."
     },
     "macro_arg_missing": {
-      "message": "Macro needs argument '{name}'."
+      "message": "Macro needs argument {name}."
     },
     "macro_arg_not_int": {
-      "message": "Argument '{name}' must be an integer, got {value}."
+      "message": "Argument {name} must be an integer, got {value}."
     },
     "macro_arg_out_of_range": {
-      "message": "Argument '{name}' must be {low}..{high}, got {value}."
+      "message": "Argument {name} must be {low}..{high}, got {value}."
     },
     "macro_not_found": {
-      "message": "No macro '{name}' for this TV."
+      "message": "No macro {name} for this TV."
     },
     "bad_key_step": {
       "message": "Bad key step: {error}"
