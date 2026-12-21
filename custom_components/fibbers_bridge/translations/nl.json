@@ -102,36 +102,6 @@
         "menu_options": {
           "general": "Bank en ophalen",
           "person": "Persoon, rekeningen en inkomen"
-        },
-        "data": {
-          "goal_amount": "Spaardoel",
-          "goal_date": "Doeldatum",
-          "savings_account": "Spaarrekening van het doel",
-          "main_earner": "Hoofdverdiener",
-          "holiday_country": "Feestdagen van",
-          "savings_anchor_amount": "Spaargeld op een datum",
-          "savings_anchor_date": "Die datum",
-          "tight_threshold": "Krap onder",
-          "joint_account_name": "Naam gezamenlijke rekening",
-          "savings_account_name": "Naam spaarrekening",
-          "savings_pattern": "Patroon voor spaarrekeningen",
-          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
-          "table_threshold_min": "Uitgaventabel: en minstens"
-        },
-        "data_description": {
-          "goal_amount": "Het spaargeld dat je op de doeldatum wilt hebben. 0 zet het doel uit.",
-          "goal_date": "Wanneer je het wilt hebben.",
-          "savings_account": "Overboekingen van en naar deze rekening zijn sparen, nooit uitgaven of inkomen.",
-          "main_earner": "Wiens salaris de periode van het huishouden begint. Leeg: het grootste salaris.",
-          "holiday_country": "Welke feestdagen een salarisdag verschuiven en in het dagbudget staan.",
-          "savings_anchor_amount": "Alleen zonder gekoppelde spaarrekening: het saldo op een datum.",
-          "savings_anchor_date": "De datum van dat saldo.",
-          "tight_threshold": "Een dagbudget hieronder heet krap.",
-          "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
-          "savings_account_name": "Komt voor de letter van een spaarrekening: Sparen X.",
-          "savings_pattern": "Reguliere expressie die eigen spaarrekeningen in overboekingen vindt; de capture groups zijn het rekeningnummer.",
-          "table_threshold_pct": "Een maand die zoveel procent van het gemiddelde van de categorie afwijkt, wordt gemarkeerd.",
-          "table_threshold_min": "…en minstens dit bedrag, zodat kleine categorieën niet oplichten."
         }
       },
       "general": {
@@ -179,14 +149,44 @@
           "allowance_day": "Dag van de maand waarop die komt; hij schuift niet bij een weekend.",
           "allowance_person": "Van wie die is, zoals getoond. Leeg: deze persoon."
         }
+      },
+      "household": {
+        "title": "Huishouden",
+        "description": "Het doel, de namen en de geldinstellingen van het huishouden. De lijsten (categorieën, bedragregels, winkels, eigen rekeningen, namen van spaarrekeningen, vaste lasten) staan op de pagina van het huishouden.",
+        "data": {
+          "goal_amount": "Spaardoel",
+          "goal_date": "Doeldatum",
+          "savings_account": "Spaarrekening van het doel",
+          "main_earner": "Hoofdverdiener",
+          "holiday_country": "Feestdagen van",
+          "savings_anchor_amount": "Spaargeld op een datum",
+          "savings_anchor_date": "Die datum",
+          "tight_threshold": "Krap onder",
+          "joint_account_name": "Naam gezamenlijke rekening",
+          "savings_account_name": "Naam spaarrekening",
+          "savings_pattern": "Patroon voor spaarrekeningen",
+          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
+          "table_threshold_min": "Uitgaventabel: en minstens"
+        },
+        "data_description": {
+          "goal_amount": "Het spaargeld dat je op de doeldatum wilt hebben. 0 zet het doel uit.",
+          "goal_date": "Wanneer je het wilt hebben.",
+          "savings_account": "Overboekingen van en naar deze rekening zijn sparen, nooit uitgaven of inkomen.",
+          "main_earner": "Wiens salaris de periode van het huishouden begint. Leeg: het grootste salaris.",
+          "holiday_country": "Welke feestdagen een salarisdag verschuiven en in het dagbudget staan.",
+          "savings_anchor_amount": "Alleen zonder gekoppelde spaarrekening: het saldo op een datum.",
+          "savings_anchor_date": "De datum van dat saldo.",
+          "tight_threshold": "Een dagbudget hieronder heet krap.",
+          "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
+          "savings_account_name": "Komt voor de letter van een spaarrekening: Sparen X.",
+          "savings_pattern": "Reguliere expressie die eigen spaarrekeningen in overboekingen vindt; de capture groups zijn het rekeningnummer.",
+          "table_threshold_pct": "Een maand die zoveel procent van het gemiddelde van de categorie afwijkt, wordt gemarkeerd.",
+          "table_threshold_min": "…en minstens dit bedrag, zodat kleine categorieën niet oplichten."
+        }
       }
     },
     "error": {
-      "invalid_rules": "Elke niet-lege regel moet de vorm `categorie: trefwoord, trefwoord` hebben.",
-      "invalid_store_brands": "Elke niet-lege regel moet de vorm `zoekwoord: Keten` hebben.",
       "invalid_savings_pattern": "Geen geldige reguliere expressie, of zonder capture group voor het rekeningnummer.",
-      "invalid_fixed_costs": "Elke regel begint met - of +, of heeft de vorm `naam = nieuwe naam`; een toegevoegde heeft `+ naam, dag, bedrag` nodig.",
-      "invalid_categories": "Elke regel heeft de vorm `sleutel = Naam, mdi:icoon`.",
       "invalid_name": "Geef een naam.",
       "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
       "invalid_keywords": "Geef minstens één woord.",

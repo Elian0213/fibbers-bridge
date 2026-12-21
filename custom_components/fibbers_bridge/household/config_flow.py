@@ -120,6 +120,9 @@ class HouseholdOptionsFlow(OptionsFlow):
     stores, own accounts, savings names, fixed costs) are subentries."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.async_step_household(user_input)
+
+    async def async_step_household(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -161,7 +164,7 @@ class HouseholdOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(
-            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, opts), errors=errors
+            step_id="household", data_schema=self.add_suggested_values_to_schema(schema, opts), errors=errors
         )
 
     def _savings_options(self, current: str) -> list[SelectOptionDict]:

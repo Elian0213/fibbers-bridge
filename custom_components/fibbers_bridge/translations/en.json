@@ -728,36 +728,6 @@
         "menu_options": {
           "general": "Bank and sync",
           "person": "Person, accounts and income"
-        },
-        "data": {
-          "goal_amount": "Savings goal",
-          "goal_date": "Goal date",
-          "savings_account": "Savings account of the goal",
-          "main_earner": "Main earner",
-          "holiday_country": "Public holidays of",
-          "savings_anchor_amount": "Savings on a date",
-          "savings_anchor_date": "That date",
-          "tight_threshold": "Tight below",
-          "joint_account_name": "Joint account name",
-          "savings_account_name": "Savings account name",
-          "savings_pattern": "Savings account pattern",
-          "table_threshold_pct": "Spending table: flag from",
-          "table_threshold_min": "Spending table: and at least"
-        },
-        "data_description": {
-          "goal_amount": "The savings you want on the goal date. 0 turns the goal off.",
-          "goal_date": "When you want to have it.",
-          "savings_account": "Transfers to and from it are saving, never spending or income.",
-          "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
-          "holiday_country": "Which holidays move a payday and show in the day budget.",
-          "savings_anchor_amount": "Only without a linked savings account: its balance on a date.",
-          "savings_anchor_date": "The date of that balance.",
-          "tight_threshold": "A day budget under this is marked tight.",
-          "joint_account_name": "What transactions and incomes call the joint account.",
-          "savings_account_name": "Put before a savings account's letter: Savings X.",
-          "savings_pattern": "Regular expression that finds own savings accounts in transfers; its capture groups are the account number.",
-          "table_threshold_pct": "A month this many percent off its category's average is flagged.",
-          "table_threshold_min": "…and at least this amount off, so small categories don't light up."
         }
       },
       "general": {
@@ -805,14 +775,44 @@
           "allowance_day": "Day of the month it's due; it isn't moved off weekends.",
           "allowance_person": "Whose it is, as shown. Empty: this person."
         }
+      },
+      "household": {
+        "title": "Household",
+        "description": "The household's goal, names and money settings. Its lists (categories, amount rules, stores, own accounts, savings account names, fixed costs) are on the household's page.",
+        "data": {
+          "goal_amount": "Savings goal",
+          "goal_date": "Goal date",
+          "savings_account": "Savings account of the goal",
+          "main_earner": "Main earner",
+          "holiday_country": "Public holidays of",
+          "savings_anchor_amount": "Savings on a date",
+          "savings_anchor_date": "That date",
+          "tight_threshold": "Tight below",
+          "joint_account_name": "Joint account name",
+          "savings_account_name": "Savings account name",
+          "savings_pattern": "Savings account pattern",
+          "table_threshold_pct": "Spending table: flag from",
+          "table_threshold_min": "Spending table: and at least"
+        },
+        "data_description": {
+          "goal_amount": "The savings you want on the goal date. 0 turns the goal off.",
+          "goal_date": "When you want to have it.",
+          "savings_account": "Transfers to and from it are saving, never spending or income.",
+          "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
+          "holiday_country": "Which holidays move a payday and show in the day budget.",
+          "savings_anchor_amount": "Only without a linked savings account: its balance on a date.",
+          "savings_anchor_date": "The date of that balance.",
+          "tight_threshold": "A day budget under this is marked tight.",
+          "joint_account_name": "What transactions and incomes call the joint account.",
+          "savings_account_name": "Put before a savings account's letter: Savings X.",
+          "savings_pattern": "Regular expression that finds own savings accounts in transfers; its capture groups are the account number.",
+          "table_threshold_pct": "A month this many percent off its category's average is flagged.",
+          "table_threshold_min": "…and at least this amount off, so small categories don't light up."
+        }
       }
     },
     "error": {
-      "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`.",
-      "invalid_store_brands": "Every non-empty line needs the form `needle: Brand`.",
       "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number.",
-      "invalid_fixed_costs": "Every line starts with - or +, or has the form `name = new name`; an added one needs `+ name, day, amount`.",
-      "invalid_categories": "Every line needs the form `key = Label, mdi:icon`.",
       "invalid_name": "Give it a name.",
       "invalid_amounts": "Give exact amounts, or a From that's not above To.",
       "invalid_keywords": "Give at least one word.",
