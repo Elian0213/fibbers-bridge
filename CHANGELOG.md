@@ -3,10 +3,11 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.12.0] — 2026-12-21
 
 The data the new Fibbers cards read: transactions per account, how the savings
-projection is worked out, and the week budget. Shapes and examples:
+projection is worked out, and the week budget. Includes 0.11.0, which wasn't
+released on its own. Shapes and examples:
 [docs/frontend-contract.md](docs/frontend-contract.md).
 
 ### Added
