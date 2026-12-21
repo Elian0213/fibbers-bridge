@@ -2,8 +2,9 @@
 
 What the Fibbers cards can read from the bridge: attributes on the bank and
 household sensors, and the `fibbers_bridge/transactions` websocket command.
-Everything here is added on top of 0.11.0; no existing entity id, attribute or
-shape changed. Amounts are numbers in the account's currency, dates
+Everything here is added on top of 0.11.0; no entity id, attribute name or
+service was renamed or removed. Sections marked (0.13) are new in 0.13, and the
+behaviour changes are listed in the [changelog](../CHANGELOG.md). Amounts are numbers in the account's currency, dates
 `YYYY-MM-DD`, account numbers always masked (`NL..1234`, `X ···· 2222`). Every
 name, number and id in the examples is made up.
 

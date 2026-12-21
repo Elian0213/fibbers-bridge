@@ -396,7 +396,8 @@ the last row's `id` as `before`; `has_more` says whether older rows exist.
 → `{ transactions: [{ id, date, time, amount, shop, name, description, counterparty, title, note, kind, category, account, account_name }], has_more }`.
 `amount` is negative for money out. `time` is `HH:MM` when the bank or the
 description gives one. `name` is the cleaned counterparty name. `kind` is `spend`,
-`refund`, `own` (between the household's own accounts), `savings` (to or from a
+`refund`, `reimbursement` (money in that matches a category but isn't a refund,
+0.13), `own` (between the household's own accounts), `savings` (to or from a
 savings account), `salary` (anyone's salary or allowance) or `extra_income`;
 `category` is set for `spend` and `refund`. `account` is `···1234`, never the
 whole IBAN.

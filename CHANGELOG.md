@@ -3,7 +3,11 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.13.0] — unreleased
+## [0.13.0] — 2026-12-21
+
+Fixes from a day of real use. No entity id, unique id, attribute name, service or
+websocket command was renamed or removed; behaviour changes are marked
+*Changed*, and options that moved are marked *Migration*.
 
 ### A. Privacy
 
