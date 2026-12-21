@@ -44,6 +44,11 @@ from ..const import (
     OPT_SAVINGS_NAME,
     OPT_TIGHT_THRESHOLD,
 )
+from ..finance import day_budget, fixed_costs, health, income, merchants, payday, savings
+from ..finance.classify import Classified, matches_any
+from ..finance.fixed_costs import Due
+from ..finance.household import account_key, build
+from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS
 from .coordinator import (
     HOUSEHOLD,
     HOUSEHOLD_PERIOD,
@@ -52,16 +57,11 @@ from .coordinator import (
     household,
     period_view,
 )
-from .logic import day_budget, fixed_costs, health, income, merchants, payday, savings
-from .logic.classify import Classified, matches_any
-from .logic.fixed_costs import Due
-from .logic.household import account_key, build
 from .settings import LANGUAGE, async_load_settings, settings
 from .store import FILENAME, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
 
-INCOME_KINDS = ("salary", "extra_income")
 
 BANKS = "banks"  # hass.data[DOMAIN] key
 
@@ -358,7 +358,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         pairs: dict[str, tuple[str, Classified]] = {}
         incomes: list[income.Income] = []
         balances: dict[str, float] = {}
-        currency = "EUR"
+        currency = DEFAULT_CURRENCY
         for member in members:
             view, data = member.view, member.data
             assert view is not None
@@ -392,14 +392,14 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 _LOGGER.warning("Fixed-cost edits ignored: %s", err)
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
-        period_end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
+        period_end = period.last_day(today)
         dues = fixed_costs.schedule(costs, debits, period.start, period_end, today)
         flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
         saved = self._savings(flows, balances, period, main, today)
         fixed_keys = {key for cost in costs for key in cost.keys}
         spent: dict[date, float] = {}
         for _, item in pairs.values():
-            if item.kind in ("spend", "refund") and item.key not in fixed_keys:
+            if item.kind in SPEND_KINDS and item.key not in fixed_keys:
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
         plan = self._plan(today, period, main, incomes, costs, dues, balances, saved, spent)
@@ -459,7 +459,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         host = self._host
         home = household(self.hass)
         # A late salary still ends the period: tomorrow, at the earliest.
-        end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
+        end = period.last_day(today)
         rule = main.payday if main else payday.PaydayRule(day=host.fallback_payday())
         after_end = payday.next_payday_after(end + timedelta(days=1), rule, host.is_holiday)
         per_period = sum(i.amount or 0.0 for i in incomes)

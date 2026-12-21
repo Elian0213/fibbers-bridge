@@ -15,6 +15,7 @@ import hashlib
 import re
 from typing import Any
 
+from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
 from .merchants import SAVINGS_RE, clean_name, parse_time, savings_key, savings_number
 from .redact import redact
 
@@ -125,7 +126,7 @@ class Rule:
     def matches(self, haystack: str, amount: float) -> bool:
         if not self.pattern.search(haystack):
             return False
-        size = round(abs(amount), 2)
+        size = money(abs(amount))
         if self.amounts:
             return size in self.amounts
         if self.low is not None and self.high is not None:
@@ -183,7 +184,7 @@ def _amounts(spec: str, lineno: int) -> tuple[tuple[float, ...], float | None, f
     parts = [p.strip() for p in spec.split("|")]
     if not parts or not all(_AMOUNT_RE.match(p) for p in parts):
         raise RulesError(f"line {lineno}: amounts look like @12.50 or @12.50|13.00")
-    return tuple(round(float(p), 2) for p in parts), None, None
+    return tuple(money(float(p)) for p in parts), None, None
 
 
 def _group_pattern(keywords: Iterable[str]) -> re.Pattern[str]:
@@ -389,7 +390,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
         shop = text[:60]
     tx = {
         "d": day[:10],
-        "a": round(amount, 2),
+        "a": money(amount),
         "shop": shop[:80],
         "text": text[:200],
         "iban": counter_iban,
@@ -476,7 +477,7 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
         if item.kind == "spend":
             day = date.fromisoformat(item.tx["d"])
             paid.setdefault(_counterparty(item.tx), []).append(day)
-            amounts.setdefault(round(-item.tx["a"], 2), []).append(day)
+            amounts.setdefault(money(-item.tx["a"]), []).append(day)
     out = []
     for item in items:
         if item.kind != "refund":
@@ -484,7 +485,7 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
             continue
         day = date.fromisoformat(item.tx["d"])
         same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(_counterparty(item.tx), ()))
-        reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(round(item.tx["a"], 2), ()))
+        reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
         out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
     return out
 
@@ -560,7 +561,7 @@ def category_totals(
     lo, hi = start.isoformat(), end.isoformat()
     result: dict[str, dict[str, Any]] = {c: {"total": 0.0, "transactions": []} for c in categories}
     for item in sorted(classified, key=lambda c: (c.tx["d"], c.key)):
-        if item.kind not in ("spend", "refund") or not lo <= item.tx["d"] < hi:
+        if item.kind not in SPEND_KINDS or not lo <= item.tx["d"] < hi:
             continue
         bucket = result.setdefault(item.category or FALLBACK_CATEGORY, {"total": 0.0, "transactions": []})
         amount = -item.tx["a"]  # spending positive, refunds negative
@@ -568,14 +569,14 @@ def category_totals(
         bucket["transactions"].append(
             {
                 "date": item.tx["d"],
-                "amount": round(amount, 2),
+                "amount": money(amount),
                 "shop": redact(item.tx["shop"]),
                 "kind": "expense",
                 "account": (accounts or {}).get(item.key),
             }
         )
     for bucket in result.values():
-        bucket["total"] = round(bucket["total"], 2)
+        bucket["total"] = money(bucket["total"])
     return result
 
 
@@ -589,7 +590,7 @@ def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
     for balance in ranked:
         amount = balance.get("balance_amount") or {}
         try:
-            return float(amount["amount"]), str(amount.get("currency") or "EUR")
+            return float(amount["amount"]), str(amount.get("currency") or DEFAULT_CURRENCY)
         except (KeyError, TypeError, ValueError):
             continue
     return None

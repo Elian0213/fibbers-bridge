@@ -108,7 +108,7 @@ tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, 
 
 The rules that keep it maintainable:
 
-- **Pure logic is separate.** `bank/logic/` has no Home Assistant imports: plain
+- **Pure logic is separate.** `finance/` has no Home Assistant imports: plain
   data in, plain data out, a unit test per rule.
 - **Protocol code stays in its client.** `bank/api.py` and `philips/jointspace.py`
   are the only modules that talk to a remote API, the way core keeps protocol code
@@ -131,11 +131,11 @@ into Home Assistant.
                fibbers_bridge.db (bank/store.py) ◄──── budget_history
                        │  loaded once per entry, kept in memory
                        ▼
-               classify through the Household (bank/logic/household.py)
+               classify through the Household (finance/household.py)
                        │  category sensors, balances, next payday per entry
                        ▼
            HouseholdCoordinator (bank/household_coordinator.py), on the oldest bank entry
-             bank/logic: income ─ fixed_costs ─ savings ─ day_budget ─ health
+             finance: income ─ fixed_costs ─ savings ─ day_budget ─ health
                        ▼
      sensor.household_day_budget / _money_health / _savings, bank_* services
 ```
@@ -148,7 +148,7 @@ into Home Assistant.
   once. It opens with the first bank entry and closes with the last, or when Home
   Assistant stops. Each entry's small `.storage` file keeps only read stamps,
   balances and the extra-income tally.
-- **Household.** `bank/logic/household.py` builds one `Household` from every loaded bank
+- **Household.** `finance/household.py` builds one `Household` from every loaded bank
   entry: the own IBANs (all linked accounts plus each entry's extra ones), each
   account's role (`person`, `joint`, `savings`) and the persons. It lives in
   `hass.data[DOMAIN]["household"]`, is rebuilt when an entry loads or unloads, and
@@ -159,7 +159,7 @@ into Home Assistant.
   interval: it recomputes whenever a bank coordinator updates (a sync, midnight, a
   payday helper change), and never reads a bank. When the host is removed or
   disabled, the next entry reloads and takes over.
-- **Pure rules.** In `bank/logic/`, `income.py` finds each person's salary and allowance and the
+- **Pure rules.** In `finance/`, `income.py` finds each person's salary and allowance and the
   next ones; `fixed_costs.py` finds recurring debits and applies the household's
   edits; `savings.py` gives the balance, months and pace; `day_budget.py` spreads
   the money over the days to each income; `health.py` turns all that into signals

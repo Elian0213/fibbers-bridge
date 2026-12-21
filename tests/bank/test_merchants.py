@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import merchants as m
+from custom_components.fibbers_bridge.finance import merchants as m
 
 
 @pytest.mark.parametrize(

@@ -18,9 +18,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.fibbers_bridge.bank.coordinator import HOUSEHOLD
 from custom_components.fibbers_bridge.bank.household_coordinator import BANKS
-from custom_components.fibbers_bridge.bank.logic import household as hh
 from custom_components.fibbers_bridge.bank.settings import settings
 from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.finance import household as hh
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError

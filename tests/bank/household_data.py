@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from custom_components.fibbers_bridge.bank.logic import classify
+from custom_components.fibbers_bridge.finance import classify
 
 TODAY = date(2026, 12, 20)
 

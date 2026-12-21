@@ -70,6 +70,17 @@ from ..const import (
     OPT_UPDATE_HOURS,
     REAUTH_BEFORE_DAYS,
 )
+from ..finance import categories, classify, income, merchants, payday, query, transactions as txview
+from ..finance.household import (
+    Household,
+    Member,
+    account_key,
+    account_label,
+    account_tail,
+    default_savings_account,
+)
+from ..finance.kinds import DEFAULT_CURRENCY
+from ..finance.redact import redact
 from .api import (
     MAX_TRANSACTION_PAGES,
     EnableBankingAuthError,
@@ -79,16 +90,6 @@ from .api import (
     EnableBankingRateLimited,
     load_private_key,
 )
-from .logic import categories, classify, income, merchants, payday, query, transactions as txview
-from .logic.household import (
-    Household,
-    Member,
-    account_key,
-    account_label,
-    account_tail,
-    default_savings_account,
-)
-from .logic.redact import redact
 from .settings import settings
 from .store import FILENAME, Rows, TransactionStore
 
@@ -785,14 +786,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         # The household's period when it's known, else this entry's own; a late
         # salary keeps it open past the predicted payday.
         shared: payday.Period = self.hass.data.get(DOMAIN, {}).get(HOUSEHOLD_PERIOD) or period
-        start, end = shared.start, max(shared.next_payday, today + timedelta(days=1))
+        start, end = shared.start, shared.last_day(today) + timedelta(days=1)
         accounts = self._cache.get("accounts", {})
         balances = {
-            key: (entry["balance"], entry.get("currency", "EUR"))
+            key: (entry["balance"], entry.get("currency", DEFAULT_CURRENCY))
             for key, entry in accounts.items()
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
-        currency = next((c for _, c in balances.values()), "EUR")
+        currency = next((c for _, c in balances.values()), DEFAULT_CURRENCY)
         store = settings(self.hass)
         names = self._names = txview.names(
             household(self.hass), self.savings_pattern, store.labels(), store.savings_names()

@@ -27,6 +27,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .fixed_costs import Due, FixedCost, open_total, unpaid_total
+from .kinds import money
 
 WEEK = 7
 CARRY_NOTICE = 0.1  # what yesterday's leftover or overspend moves the budget per day, of it
@@ -133,21 +134,21 @@ def plan(
     segments: list[Segment] = []
     carry = 0.0  # what today leaves when an income comes tomorrow
     for index, (start, stop) in enumerate(zip(starts, ends)):
-        money = (inputs.available if index == 0 else arrivals[start] + carry) - (
+        cash = (inputs.available if index == 0 else arrivals[start] + carry) - (
             unpaid_total(inputs.dues, start, stop, today)
             if inputs.dues is not None
             else open_total(inputs.fixed_costs, start, stop, today)
         )
         if index == (1 if arrivals else 0):
-            money -= inputs.savings_needed
+            cash -= inputs.savings_needed
         days = (stop - start).days + 1
         if index > 0:
-            segments.append(Segment(start, stop, _share(money, days)))
+            segments.append(Segment(start, stop, _share(cash, days)))
             carry = 0.0
             continue
         # Today gets its share; from tomorrow on, what today leaves.
-        segments.append(Segment(today, today, _share(money, days)))
-        rest = money - inputs.spent_today
+        segments.append(Segment(today, today, _share(cash, days)))
+        rest = cash - inputs.spent_today
         if days > 1:
             segments.append(Segment(today + timedelta(days=1), stop, _share(rest, days - 1)))
         else:
@@ -159,8 +160,8 @@ def plan(
     return Plan(inputs, tuple(segments), ends[0], {**extra, **kept}, frozenset(extra))
 
 
-def _share(money: float, days: int) -> float:
-    return round(max(0.0, money) / days, 2) if days > 0 else 0.0
+def _share(cash: float, days: int) -> float:
+    return money(max(0.0, cash) / days) if days > 0 else 0.0
 
 
 # --- the attributes -----------------------------------------------------------------
@@ -205,13 +206,13 @@ def explanation(
         tomorrow = plan.budget(today + timedelta(days=1))
         return "over_budget", {
             **base,
-            "over": round(spent_today - per_day, 2),
+            "over": money(spent_today - per_day),
             "per_day_from_tomorrow": tomorrow,
         }
     yesterday = today - timedelta(days=1)
     if (before := plan.history.get(yesterday)) is not None:
-        leftover = round(before - spent.get(yesterday, 0.0), 2)
-        change = round(leftover / days, 2)
+        leftover = money(before - spent.get(yesterday, 0.0))
+        change = money(leftover / days)
         if abs(change) >= max(0.5, CARRY_NOTICE * per_day):
             return "carried_over", {**base, "amount": leftover, "per_day_change": change}
     if (name := inputs.holiday(today)) is not None:
@@ -225,22 +226,22 @@ def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
     """Monday to Sunday of the week before `day`'s, against the budgets then."""
     monday = day - timedelta(days=day.weekday() + WEEK)
     days = [monday + timedelta(days=n) for n in range(WEEK)]
-    amounts = [round(spent.get(d, 0.0), 2) for d in days]
+    amounts = [money(spent.get(d, 0.0)) for d in days]
     budgets = [plan.history.get(d) for d in days]
     known = [b for b in budgets if b is not None]
     budgeted = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
-    total = round(sum(amounts), 2)
-    with_budget = round(sum(a for a, _ in budgeted), 2)
+    total = money(sum(amounts))
+    with_budget = money(sum(a for a, _ in budgeted))
     return {
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "spent": total,
-        "budget": round(sum(b for _, b in budgeted), 2) if known else None,
-        "avg_per_day": round(total / WEEK, 2),
+        "budget": money(sum(b for _, b in budgeted)) if known else None,
+        "avg_per_day": money(total / WEEK),
         "days_over": sum(1 for a, b in budgeted if a > b),
         "spent_budgeted": with_budget,
         "days_without_budget": WEEK - len(budgeted),
-        "spent_without_budget": round(total - with_budget, 2),
+        "spent_without_budget": money(total - with_budget),
         "days": [
             {
                 "date": d.isoformat(),
@@ -268,18 +269,18 @@ def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
     for n in range(WEEK):
         current = monday + timedelta(days=n)
         entry = _day(plan, current)
-        entry["spent"] = round(spent.get(current, 0.0), 2) if current <= day else None
+        entry["spent"] = money(spent.get(current, 0.0)) if current <= day else None
         entry["budget_source"] = plan.source(current)
         days.append(entry)
-    total = round(sum(d["budget"] or 0.0 for d in days), 2)
-    used = round(sum(d["spent"] or 0.0 for d in days), 2)
+    total = money(sum(d["budget"] or 0.0 for d in days))
+    used = money(sum(d["spent"] or 0.0 for d in days))
     over = [d for d in days if d["spent"] is not None and has_budget(d["budget"])]
     return {
         "start": days[0]["date"],
         "end": days[-1]["date"],
         "total": total,
         "spent": used,
-        "left": round(total - used, 2),
+        "left": money(total - used),
         "days_over": sum(1 for d in over if d["spent"] > d["budget"]),
         "days": days,
     }
@@ -290,7 +291,7 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
     the week before, and how the budget is worked out now."""
     inputs = plan.inputs
     budget = plan.budget(day)
-    spent_then = round(spent.get(day, 0.0), 2)
+    spent_then = money(spent.get(day, 0.0))
     tomorrow = day + timedelta(days=1)
     week = [_day(plan, tomorrow + timedelta(days=n)) for n in range(WEEK)]
     key, params = explanation(plan, spent)
@@ -300,13 +301,13 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
             "date": day.isoformat(),
             "budget": budget,
             "spent": spent_then,
-            "left": None if budget is None else round(budget - spent_then, 2),
+            "left": None if budget is None else money(budget - spent_then),
         },
         "tomorrow": week[0],
         "week_from_tomorrow": {
             "start": week[0]["date"],
             "end": week[-1]["date"],
-            "total": round(sum(d["budget"] or 0.0 for d in week), 2),
+            "total": money(sum(d["budget"] or 0.0 for d in week)),
             "days": week,
         },
         "this_week": this_week(plan, day, spent),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic.redact import redact
+from custom_components.fibbers_bridge.finance.redact import redact
 
 
 @pytest.mark.parametrize(

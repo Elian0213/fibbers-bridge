@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from .kinds import money
+
 VERDICTS = ("good", "almost", "attention")
 OVER_BAD = 0.25  # last week this far over its budget is bad, not a warning
 SHORTFALL_BAD = 0.25  # of the goal
@@ -57,9 +59,6 @@ Signal = dict[str, Any]  # {level, key, params}
 Advice = tuple[float, str, dict[str, Any]]  # (impact, key, params)
 
 
-def _money(amount: float) -> float:
-    return round(amount, 2)
-
 
 def _signal(level: str, key: str, **params: Any) -> Signal:
     return {"level": level, "key": key, "params": params}
@@ -80,15 +79,15 @@ def last_week(i: Inputs) -> Signal | None:
     if (over := _over_last_week(i)) is None:
         return None
     if over <= 0:
-        return _signal("ok", "last_week_under", amount=_money(-over))
+        return _signal("ok", "last_week_under", amount=money(-over))
     level = "bad" if over > OVER_BAD * (i.last_week_budget or 0.0) else "warn"
-    return _signal(level, "last_week_over", amount=_money(over), days=i.last_week_days_over)
+    return _signal(level, "last_week_over", amount=money(over), days=i.last_week_days_over)
 
 
 def today(i: Inputs) -> Signal | None:
     if i.today_left is None or i.today_left >= 0:
         return None
-    return _signal("warn", "today_over", amount=_money(-i.today_left))
+    return _signal("warn", "today_over", amount=money(-i.today_left))
 
 
 def savings(i: Inputs) -> Signal | None:
@@ -97,13 +96,13 @@ def savings(i: Inputs) -> Signal | None:
     if i.shortfall <= 0:
         return _signal("ok", "savings_on_track")
     level = "bad" if i.shortfall > SHORTFALL_BAD * i.goal else "warn"
-    return _signal(level, "savings_behind", shortfall=_money(i.shortfall))
+    return _signal(level, "savings_behind", shortfall=money(i.shortfall))
 
 
 def fixed_costs(i: Inputs) -> Signal:
     if i.fixed_open <= i.current:
-        return _signal("ok", "fixed_costs_covered", amount=_money(i.fixed_open))
-    return _signal("bad", "fixed_costs_open", amount=_money(i.fixed_open), count=i.fixed_open_count)
+        return _signal("ok", "fixed_costs_covered", amount=money(i.fixed_open))
+    return _signal("bad", "fixed_costs_open", amount=money(i.fixed_open), count=i.fixed_open_count)
 
 
 def income(i: Inputs) -> list[Signal]:
@@ -142,14 +141,14 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     if i.fixed_open > i.current:
         missing = i.fixed_open - i.current
         candidates.append(
-            (missing, "cover_fixed_costs", {"amount": _money(missing), "to_keep": _money(i.fixed_open)})
+            (missing, "cover_fixed_costs", {"amount": money(missing), "to_keep": money(i.fixed_open)})
         )
     if overspent > 0:
         candidates.append((overspent, "max_per_day", keep_to))
     if i.goal is not None and i.shortfall:
         candidates.append((i.shortfall, "save_on_payday", save))
     if i.withdrawn > 0:
-        candidates.append((i.withdrawn, "stop_savings_withdrawals", {"amount": _money(i.withdrawn)}))
+        candidates.append((i.withdrawn, "stop_savings_withdrawals", {"amount": money(i.withdrawn)}))
     candidates.sort(key=lambda a: -a[0])
     chosen = [{"key": key, "params": params} for _, key, params in candidates[:MAX_ADVICE]]
     fillers = [("max_per_day", keep_to)]

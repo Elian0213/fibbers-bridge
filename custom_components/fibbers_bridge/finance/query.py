@@ -26,10 +26,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified, iban
+from .kinds import SPEND_KINDS, money
 from .merchants import STORE_BRANDS, Brands, clean_name, store_brand
 
-KINDS = ("spend", "refund", "reimbursement", "own", "savings", "salary", "extra_income")
-DEFAULT_KINDS = ("spend", "refund")
 DIMENSIONS = ("day", "week", "month", "period", "category", "shop", "store", "account", "kind")
 ORDERS = ("total", "key")
 MONTH_BASES = ("paid", "due")
@@ -101,7 +100,7 @@ def _as_date(value: date | str) -> date:
 
 def amount(item: Classified) -> float:
     """Spending positive, refunds negative; other kinds as booked."""
-    return -item.tx["a"] if item.kind in DEFAULT_KINDS else item.tx["a"]
+    return -item.tx["a"] if item.kind in SPEND_KINDS else item.tx["a"]
 
 
 def _period_of(day: date, periods: Bounds, starts: list[date]) -> str | None:
@@ -138,7 +137,7 @@ def _dimension(
 
 
 def _matcher(spec: Mapping[str, Any], rules: QueryRules, lo: str, hi: str):
-    kinds = set(spec.get("kinds") or DEFAULT_KINDS)
+    kinds = set(spec.get("kinds") or SPEND_KINDS)
     categories = set(spec.get("categories") or ())
     excluded = set(spec.get("exclude_categories") or ())
     wanted = list(spec.get("accounts") or ())
@@ -240,10 +239,10 @@ def run(
         ordered = ordered[: int(limit)]
     return {
         "range": {"start": start.isoformat(), "end": end.isoformat()},
-        "total": round(total, 2),
+        "total": money(total),
         "count": count,
         "rows": [
-            {"key": dict(zip(dims, key)), "total": round(value, 2), "count": int(n)}
+            {"key": dict(zip(dims, key)), "total": money(value), "count": int(n)}
             for key, (value, n) in ordered
         ],
     }

@@ -114,6 +114,8 @@ from ..const import (
     OPT_TIGHT_THRESHOLD,
     OPT_UPDATE_HOURS,
 )
+from ..finance import classify, fixed_costs, household, income, payday
+from ..finance.household import Member, account_key, account_label, default_savings_account
 from .api import (
     EnableBankingAuthError,
     EnableBankingClient,
@@ -125,8 +127,6 @@ from .api import (
 )
 from .coordinator import household as household_of
 from .household_coordinator import host_entry_id
-from .logic import classify, fixed_costs, household, income, payday
-from .logic.household import Member, account_key, account_label, default_savings_account
 from .settings import (
     CATEGORIES,
     LANGUAGE,

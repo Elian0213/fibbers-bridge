@@ -26,11 +26,12 @@ from ..const import (
     KIND_BANK,
     OPT_SAVINGS_ACCOUNT,
 )
+from ..finance import classify, query, savings, table, transactions as txview
+from ..finance.household import account_key, account_label
+from ..finance.kinds import KINDS
+from ..finance.merchants import masked_number
+from ..finance.periods import comparison, periods_table
 from .coordinator import OVERRIDES
-from .logic import classify, query, savings, table, transactions as txview
-from .logic.household import account_key, account_label
-from .logic.merchants import masked_number
-from .logic.periods import comparison, periods_table
 from .settings import RULES, SAVINGS_NAMES, TABLE_MIN, TABLE_PCT, settings
 
 DAY_BUDGET_AHEAD_DAYS = 62
@@ -54,7 +55,7 @@ _BANK_RANGE = vol.Any(
 _BANK_QUERY_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Optional("range"): _BANK_RANGE,
-    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(query.KINDS)]),
+    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(KINDS)]),
     vol.Optional("categories"): _STRINGS,
     vol.Optional("exclude_categories"): _STRINGS,
     vol.Optional("accounts"): _STRINGS,

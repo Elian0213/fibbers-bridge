@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from custom_components.fibbers_bridge.bank.logic import income as inc
-from custom_components.fibbers_bridge.bank.logic.payday import PaydayRule
+from custom_components.fibbers_bridge.finance import income as inc
+from custom_components.fibbers_bridge.finance.payday import PaydayRule
 
 from . import household_data as data
 

@@ -17,10 +17,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import FALLBACK_CATEGORY, Classified
+from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
 from .payday import clamped
 
-SPEND_KINDS = ("spend", "refund")
-SAVINGS_CATEGORY = "sparen"  # the old rule category for savings transfers: never spending
 DEFAULT_PCT = 25.0
 DEFAULT_MIN = 10.0
 
@@ -66,12 +65,12 @@ def _flag(value: float, average: float, pct: float, minimum: float) -> str:
 
 def _row(values: list[float], columns: Sequence[Column], pct: float, minimum: float) -> dict[str, Any]:
     complete = [v for v, c in zip(values, columns) if not c.partial]
-    total = round(sum(complete), 2)
-    average = round(total / len(complete), 2) if complete else None
+    total = money(sum(complete))
+    average = money(total / len(complete)) if complete else None
     return {
-        "values": [round(v, 2) for v in values],
+        "values": [money(v) for v in values],
         "total": total,
-        "total_with_partial": round(sum(values), 2),
+        "total_with_partial": money(sum(values)),
         "average": average,
         "flags": [
             None if c.partial or average is None else _flag(v, average, pct, minimum)
@@ -126,8 +125,8 @@ def spending_table(
             out_of[i] -= amount
     totals = [sum(values[i] for values in cells.values()) for i in range(len(columns))]
     savings = _row([a - b for a, b in zip(into, out_of)], columns, pct, minimum)
-    savings["in"] = [round(v, 2) for v in into]
-    savings["out"] = [round(v, 2) for v in out_of]
+    savings["in"] = [money(v) for v in into]
+    savings["out"] = [money(v) for v in out_of]
     return {
         "columns": [c.as_dict() for c in columns],
         "rows": [{"category": c, **_row(v, columns, pct, minimum)} for c, v in cells.items()],

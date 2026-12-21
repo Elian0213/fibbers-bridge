@@ -1206,7 +1206,7 @@ def _goal_month() -> None:
 
 @pytest.fixture
 def goal_entry(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry:
-    from custom_components.fibbers_bridge.bank.logic.merchants import savings_key
+    from custom_components.fibbers_bridge.finance.merchants import savings_key
 
     _goal_month()
     hass.config_entries.async_update_entry(
@@ -1692,7 +1692,7 @@ async def test_periods_without_a_salary_follow_the_payday_number(
 async def test_accounts_and_choosing_the_savings_account(
     hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
-    from custom_components.fibbers_bridge.bank.logic.merchants import savings_key
+    from custom_components.fibbers_bridge.finance.merchants import savings_key
 
     freezer.move_to(NOW)
     await _setup(hass, goal_entry)

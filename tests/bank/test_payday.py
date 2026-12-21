@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import payday as pd
+from custom_components.fibbers_bridge.finance import payday as pd
 
 # Dutch public holidays that can move a 25th, 2026–2028: Easter Monday, Ascension
 # Day, Whit Monday and Christmas. Kept literal so the pure tests need no library.

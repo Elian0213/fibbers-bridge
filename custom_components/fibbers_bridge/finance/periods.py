@@ -18,12 +18,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified
-
-SPEND_KINDS = ("spend", "refund")
-INCOME_KINDS = ("salary", "extra_income")
-# A rule category people used to keep savings transfers out of spending; never
-# counted as spending.
-SAVINGS_CATEGORY = "sparen"
+from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
 
 
 def _day(item: Classified) -> date:
@@ -44,10 +39,10 @@ class _Sums:
 
     def spending(self) -> dict[str, Any]:
         return {
-            "fixed": round(self.fixed, 2),
-            "variable": round(self.variable, 2),
-            "total": round(self.fixed + self.variable, 2),
-            "categories": {c: round(v, 2) for c, v in self.categories.items() if round(v, 2)},
+            "fixed": money(self.fixed),
+            "variable": money(self.variable),
+            "total": money(self.fixed + self.variable),
+            "categories": {c: money(v) for c, v in self.categories.items() if money(v)},
         }
 
 
@@ -88,12 +83,12 @@ def periods_table(
             "start": start.isoformat(),
             "end": end.isoformat(),
             "days": days,
-            "income": round(sums.income, 2),
-            "fixed": round(sums.fixed, 2),
-            "variable": round(sums.variable, 2),
-            "per_day": round(sums.variable / days, 2),
-            "savings_net": round(sum(a for d, a in savings_flows if start <= d <= end), 2),
-            "categories": {c: round(v, 2) for c, v in sums.categories.items() if round(v, 2)},
+            "income": money(sums.income),
+            "fixed": money(sums.fixed),
+            "variable": money(sums.variable),
+            "per_day": money(sums.variable / days),
+            "savings_net": money(sum(a for d, a in savings_flows if start <= d <= end)),
+            "categories": {c: money(v) for c, v in sums.categories.items() if money(v)},
         }
         if index < len(bounds) - 1:
             upto = min(end, start + timedelta(days=running - 1))
@@ -130,10 +125,10 @@ def comparison(
         "previous_to_date": {"start": prev_start.isoformat(), "end": upto.isoformat(), **to_date},
         "previous_full": {"start": prev_start.isoformat(), "end": prev_end.isoformat(), **full},
         "difference": {
-            "variable": round(current["variable"] - to_date["variable"], 2),
-            "total": round(current["total"] - to_date["total"], 2),
+            "variable": money(current["variable"] - to_date["variable"]),
+            "total": money(current["total"] - to_date["total"]),
             "categories": {
-                c: round(current["categories"].get(c, 0.0) - to_date["categories"].get(c, 0.0), 2)
+                c: money(current["categories"].get(c, 0.0) - to_date["categories"].get(c, 0.0))
                 for c in sorted({*current["categories"], *to_date["categories"]})
             },
         },

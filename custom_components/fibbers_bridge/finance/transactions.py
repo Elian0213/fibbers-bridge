@@ -12,7 +12,7 @@ import hashlib
 import re
 from typing import Any
 
-from ...const import DEFAULT_SAVINGS_NAME
+from ..const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .household import Household
 from .merchants import SAVINGS_RE, merchant, payment_request, savings_key, savings_number, title

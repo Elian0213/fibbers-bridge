@@ -129,6 +129,10 @@ class Period:
     def days(self) -> int:
         return (self.next_payday - self.start).days
 
+    def last_day(self, today: date) -> date:
+        """The period's last day; a late salary keeps it open through today."""
+        return max(self.next_payday, today + timedelta(days=1)) - timedelta(days=1)
+
     def day(self, today: date) -> int:
         """1-based day of the period."""
         return (today - self.start).days + 1

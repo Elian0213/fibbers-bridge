@@ -26,7 +26,7 @@ from ..const import (
     OPT_SAVINGS_PATTERN,
     OPT_STORE_BRANDS,
 )
-from .logic import categories, classify, merchants
+from ..finance import categories, classify, merchants
 
 _LOGGER = logging.getLogger(__name__)
 

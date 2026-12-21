@@ -6,9 +6,9 @@ from datetime import date
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import query as q
-from custom_components.fibbers_bridge.bank.logic.classify import Classified
-from custom_components.fibbers_bridge.bank.logic.merchants import parse_brands
+from custom_components.fibbers_bridge.finance import query as q
+from custom_components.fibbers_bridge.finance.classify import Classified
+from custom_components.fibbers_bridge.finance.merchants import parse_brands
 
 TODAY = date(2026, 12, 20)  # a Sunday
 PERIODS = [

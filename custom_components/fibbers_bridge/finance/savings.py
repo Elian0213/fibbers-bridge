@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from .kinds import money
 from .payday import clamped
 
 Flow = tuple[date, float]
@@ -46,10 +47,10 @@ class Goal:
 def balance(linked: float | None, flows: Iterable[Flow], anchor: Anchor | None) -> float | None:
     """The linked balance, else the anchor plus what moved since; None without either."""
     if linked is not None:
-        return round(linked, 2)
+        return money(linked)
     if anchor is None:
         return None
-    return round(anchor.amount + sum(a for d, a in flows if d > anchor.day), 2)
+    return money(anchor.amount + sum(a for d, a in flows if d > anchor.day))
 
 
 def _month(day: date) -> str:
@@ -71,10 +72,10 @@ def months(flows: Sequence[Flow], now: float, today: date, count: int = 12) -> l
         out.append(
             {
                 "month": key,
-                "in": round(money_in, 2),
-                "out": round(money_out, 2),
-                "net": round(money_in - money_out, 2),
-                "balance": round(now - after, 2),
+                "in": money(money_in),
+                "out": money(money_out),
+                "net": money(money_in - money_out),
+                "balance": money(now - after),
             }
         )
         after += money_in - money_out
@@ -87,22 +88,22 @@ def last_withdrawal(flows: Iterable[Flow]) -> date | None:
 
 def net_between(flows: Iterable[Flow], start: date, end: date) -> float:
     """Net into savings over [start, end]."""
-    return round(sum(a for d, a in flows if start <= d <= end), 2)
+    return money(sum(a for d, a in flows if start <= d <= end))
 
 
 def average_month(flows: Sequence[Flow], today: date) -> float:
     """Net saved in the last six complete calendar months, divided by six, to the cent."""
     history = months(flows, 0.0, today, AVERAGE_MONTHS + 1)[:-1]
-    return round(sum(m["net"] for m in history) / len(history), 2)
+    return money(sum(m["net"] for m in history) / len(history))
 
 
 def totals(flows: Sequence[Flow], today: date) -> dict[str, Any]:
     """Everything in and out, withdrawn this month and the first deposit."""
     month = _month(today)
     return {
-        "total_in": round(sum(a for _, a in flows if a > 0), 2),
-        "total_out": round(-sum(a for _, a in flows if a < 0), 2),
-        "withdrawn_this_month": round(-sum(a for d, a in flows if a < 0 and _month(d) == month), 2),
+        "total_in": money(sum(a for _, a in flows if a > 0)),
+        "total_out": money(-sum(a for _, a in flows if a < 0)),
+        "withdrawn_this_month": money(-sum(a for d, a in flows if a < 0 and _month(d) == month)),
         "first_deposit_date": next((d.isoformat() for d, a in sorted(flows) if a > 0), None),
     }
 
@@ -135,19 +136,19 @@ def pace(
         return empty
     left = max(0.0, goal.amount - balance_now)
     avg = average_month(flows, today)
-    projected = round(balance_now + avg * len(paydays), 2)
+    projected = money(balance_now + avg * len(paydays))
     saved = net_between(flows, period_start, today)
     # This period's payday counts too: what's left at its start, over it and the ones to come.
     at_start = max(0.0, goal.amount - (balance_now - saved))
     return {
-        "goal": round(goal.amount, 2),
+        "goal": money(goal.amount),
         "goal_date": goal.day.isoformat(),
         "progress_pct": round(100 * balance_now / goal.amount, 1) if goal.amount else None,
-        "needed_per_payday": round(left / max(1, len(paydays)), 2),
+        "needed_per_payday": money(left / max(1, len(paydays))),
         "paydays_left": len(paydays),
         "projected_at_goal_date": projected,
-        "shortfall": round(max(0.0, goal.amount - projected), 2),
-        "needed_this_period": round(max(0.0, at_start / (len(paydays) + 1) - saved), 2),
+        "shortfall": money(max(0.0, goal.amount - projected)),
+        "needed_this_period": money(max(0.0, at_start / (len(paydays) + 1) - saved)),
         "avg_per_payday": avg,
     }
 
@@ -162,9 +163,9 @@ def what_if(
         projected = base - per_day * days_left
         out.append(
             {
-                "per_day": round(per_day, 2),
-                "projected": round(projected, 2),
-                "difference": round(projected - goal, 2),
+                "per_day": money(per_day),
+                "projected": money(projected),
+                "difference": money(projected - goal),
             }
         )
     return out
@@ -184,10 +185,10 @@ def withdrawals(
         out.append(
             {
                 "date": day.isoformat(),
-                "amount": round(-amount, 2),
+                "amount": money(-amount),
                 "probably_for": None
                 if biggest is None
-                else {"name": biggest[2], "amount": round(biggest[1], 2), "date": biggest[0].isoformat()},
+                else {"name": biggest[2], "amount": money(biggest[1]), "date": biggest[0].isoformat()},
             }
         )
     return out

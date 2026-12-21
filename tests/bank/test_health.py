@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 
-from custom_components.fibbers_bridge.bank.logic import health as h
+from custom_components.fibbers_bridge.finance import health as h
 
 FINE = h.Inputs(
     last_week_spent=120,

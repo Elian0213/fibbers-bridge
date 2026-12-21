@@ -25,6 +25,7 @@ from statistics import median
 from typing import Any
 
 from .classify import matches_any
+from .kinds import money
 from .payday import (
     DEFAULT_RULE,
     MIN_PERIOD_DAYS,
@@ -146,7 +147,7 @@ def expected(
         starts = tuple(regular_starts(paid, max(rule.min_gap_days, SALARY_GAP_DAYS)))
     else:
         starts = tuple(salary_starts((d for d, _ in paid), rule.min_gap_days))
-    main = [round(amounts[d], 2) for d in starts]
+    main = [money(amounts[d]) for d in starts]
     if starts:
         next_date = next_payday_after(starts[-1], rule.payday, is_holiday, rule.min_gap_days)
     else:
@@ -159,7 +160,7 @@ def expected(
     if not main:
         amount = None
     elif rule.amount == "median":
-        amount = round(median(main[-MEDIAN_OF:]), 2)
+        amount = money(median(main[-MEDIAN_OF:]))
     else:
         amount = main[-1]
     return Income(
@@ -252,7 +253,7 @@ def detect_allowances(
         if not MONTHLY_GAP[0] <= (days[-1] - days[-2]).days <= MONTHLY_GAP[1]:
             continue
         rule = PaydayRule(day=int(median(d.day for d in days[-MEDIAN_OF:])))
-        amounts = [round(paid[d], 2) for d in days]
+        amounts = [money(paid[d]) for d in days]
         next_date = next_payday_after(days[-1], rule, is_holiday, MONTHLY_GAP[0])
         out.append(
             Income(
@@ -262,7 +263,7 @@ def detect_allowances(
                 starts=tuple(days),
                 last_amount=amounts[-1],
                 next_date=next_date,
-                amount=round(median(amounts[-MEDIAN_OF:]), 2),
+                amount=money(median(amounts[-MEDIAN_OF:])),
                 late=next_date < today,
                 name=name,
             )

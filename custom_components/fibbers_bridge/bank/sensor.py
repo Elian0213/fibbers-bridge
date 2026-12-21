@@ -30,12 +30,13 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
+from ..finance import fixed_costs
+from ..finance.health import VERDICTS
+from ..finance.household import account_key, account_label
+from ..finance.kinds import DEFAULT_CURRENCY
 from .coordinator import BankCoordinator, period_view
 from .entity import BankEntity, HouseholdEntity
 from .household_coordinator import BANKS
-from .logic import fixed_costs
-from .logic.health import VERDICTS
-from .logic.household import account_key, account_label
 from .settings import settings
 
 if TYPE_CHECKING:
@@ -128,7 +129,7 @@ class _MoneySensor(_BankEntity):
 
     @property
     def native_unit_of_measurement(self) -> str:
-        return self._data.currency if self.coordinator.data else "EUR"
+        return self._data.currency if self.coordinator.data else DEFAULT_CURRENCY
 
 
 class CategorySensor(_MoneySensor):
@@ -201,7 +202,7 @@ class BalanceSensor(_MoneySensor):
     @property
     def native_unit_of_measurement(self) -> str:
         balance = self.coordinator.data and self._data.balances.get(self._key)
-        return balance[1] if balance else "EUR"
+        return balance[1] if balance else DEFAULT_CURRENCY
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -312,7 +313,7 @@ class _HouseholdMoney(_HouseholdEntity):
 
     @property
     def native_unit_of_measurement(self) -> str:
-        return self._data.currency if self.coordinator.data else "EUR"
+        return self._data.currency if self.coordinator.data else DEFAULT_CURRENCY
 
 
 class HouseholdSavingsSensor(_HouseholdMoney):

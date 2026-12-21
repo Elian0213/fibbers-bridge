@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from custom_components.fibbers_bridge.bank.logic import savings as sv
+from custom_components.fibbers_bridge.finance import savings as sv
 
 from . import household_data as data
 

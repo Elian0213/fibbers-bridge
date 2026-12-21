@@ -25,6 +25,7 @@ from statistics import median
 from typing import Any
 
 from .classify import matches_any
+from .kinds import money
 from .payday import clamped
 
 OCCURRENCES = 3  # debits it takes to call a counterparty a fixed cost
@@ -85,7 +86,7 @@ class FixedCost:
             "name": self.name,
             "owner": self.owner,
             "day": self.day,
-            "amount": round(self.amount, 2),
+            "amount": money(self.amount),
             "status": self.status(period_start),
         }
 
@@ -117,7 +118,7 @@ def detect(debits: Iterable[Debit], today: date) -> list[FixedCost]:
                 name=last.name,
                 owner=last.owner,
                 day=last.day.day,
-                amount=round(typical, 2),
+                amount=money(typical),
                 last_paid=last.day,
                 keys=frozenset(d.key for d in items if _close(d.amount, typical)),
             )
@@ -225,7 +226,7 @@ class Due:
             "name": self.cost.name,
             "owner": self.cost.owner,
             "due_date": self.day.isoformat(),
-            "amount": round(self.amount, 2),
+            "amount": money(self.amount),
             "status": self.status,
             "paid_on": self.paid_on.isoformat() if self.paid_on else None,
             "days_late": self.days_late,
@@ -321,7 +322,7 @@ def schedule(
 
 def unpaid_total(dues: Iterable[Due], start: date, end: date, today: date) -> float:
     """What's still to pay with its day (an overdue one today) in [start, end]."""
-    return round(sum(d.amount for d in dues if d.unpaid and start <= max(d.day, today) <= end), 2)
+    return money(sum(d.amount for d in dues if d.unpaid and start <= max(d.day, today) <= end))
 
 
 def summary(dues: Iterable[Due]) -> dict[str, Any]:
@@ -331,8 +332,8 @@ def summary(dues: Iterable[Due]) -> dict[str, Any]:
         out[due.status]["count"] += 1
         out[due.status]["total"] += due.amount
     for bucket in out.values():
-        bucket["total"] = round(bucket["total"], 2)
-    out["to_keep"] = round(out["open"]["total"] + out["late"]["total"], 2)
+        bucket["total"] = money(bucket["total"])
+    out["to_keep"] = money(out["open"]["total"] + out["late"]["total"])
     return out
 
 
@@ -351,7 +352,7 @@ def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]
                 "name": cost.name,
                 "owner": cost.owner,
                 "day": cost.day,
-                "amount": round(cost.amount, 2),
+                "amount": money(cost.amount),
                 "status": pick.status if pick else "paid",
                 "due_date": pick.day.isoformat() if pick else None,
                 "paid_on": pick.paid_on.isoformat() if pick and pick.paid_on else None,
@@ -365,8 +366,8 @@ def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]
 
 def open_total(costs: Iterable[FixedCost], start: date, end: date, today: date) -> float:
     """What the costs still ask in [start, end], stepping on from the last payment."""
-    return round(sum(c.amount * len(c.due(start, end, today)) for c in costs), 2)
+    return money(sum(c.amount * len(c.due(start, end, today)) for c in costs))
 
 
 def per_month(costs: Iterable[FixedCost]) -> float:
-    return round(sum(c.amount for c in costs), 2)
+    return money(sum(c.amount for c in costs))

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from custom_components.fibbers_bridge.bank.logic import table as t
-from custom_components.fibbers_bridge.bank.logic.classify import Classified
+from custom_components.fibbers_bridge.finance import table as t
+from custom_components.fibbers_bridge.finance.classify import Classified
 
 
 def spend(key: str, day: str, amount: float, category: str, kind: str = "spend") -> tuple[str, Classified]:

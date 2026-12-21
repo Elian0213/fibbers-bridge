@@ -7,8 +7,8 @@ import sqlite3
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import classify as bl
 from custom_components.fibbers_bridge.bank.store import MIGRATIONS, TransactionStore, migrate
+from custom_components.fibbers_bridge.finance import classify as bl
 
 
 def tx(amount: float, day: str = "2026-12-01", shop: str = "Supermarket", **extra) -> dict:

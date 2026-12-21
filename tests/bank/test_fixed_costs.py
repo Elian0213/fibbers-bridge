@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import fixed_costs as fc
-from custom_components.fibbers_bridge.bank.logic.merchants import clean_name
+from custom_components.fibbers_bridge.finance import fixed_costs as fc
+from custom_components.fibbers_bridge.finance.merchants import clean_name
 
 from . import household_data as data
 

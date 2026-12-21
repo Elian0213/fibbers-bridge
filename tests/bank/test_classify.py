@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from custom_components.fibbers_bridge.bank.logic import classify as bl
+from custom_components.fibbers_bridge.finance import classify as bl
 
 
 def raw(
@@ -219,7 +219,7 @@ def test_classify_kinds() -> None:
 
 
 def test_transfers_to_the_goal_savings_account_are_savings() -> None:
-    from custom_components.fibbers_bridge.bank.logic.merchants import savings_key
+    from custom_components.fibbers_bridge.finance.merchants import savings_key
 
     rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
     txs = _rows(
@@ -305,7 +305,7 @@ def test_merge_rules_adds_what_the_other_has() -> None:
 
 
 def test_categories_have_labels_icons_and_order() -> None:
-    from custom_components.fibbers_bridge.bank.logic import categories as cat
+    from custom_components.fibbers_bridge.finance import categories as cat
 
     looks = cat.parse("hobby = Hobby, mdi:palette\nboodschappen = Food\nvervoer = mdi:bus\n")
     found = cat.describe(["boodschappen", "hobby", "vervoer", "overig"], "nl", looks)

@@ -37,7 +37,7 @@ custom_components/fibbers_bridge/
 tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, tests/probe
 ```
 
-- **Layers.** Pure logic (`bank/logic/`, `philips/keyseq.py`, `appletv/touch.py`)
+- **Layers.** Pure logic (`finance/`, `philips/keyseq.py`, `appletv/touch.py`)
   takes and returns plain data. Coordinators load and sync; entities and actions
   only read what the coordinators worked out. Protocol code stays in its client
   (`bank/api.py`, `philips/jointspace.py`), as if it were a library.
@@ -71,7 +71,7 @@ ruff check                                                   # lint and import o
 mypy                                                         # types, the bank modules
 ```
 
-Mypy checks the bank modules listed in `pyproject.toml` (`bank/logic/` whole). The TV modules, the flows
+Mypy checks the bank modules listed in `pyproject.toml` (`finance/` whole). The TV modules, the flows
 and the service table type against Home Assistant's own schema library, which
 voluptuous doesn't satisfy statically, so they're left out.
 
