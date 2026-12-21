@@ -282,9 +282,9 @@ yourself.
 {
   "fixed_costs_due": [
     {"name": "Phone Company", "owner": "Person A", "due_date": "2026-12-19", "amount": 25.0,
-     "status": "paid", "paid_on": "2026-12-19"},
+     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false},
     {"name": "Example Shop", "owner": null, "due_date": "2027-01-02", "amount": 10.0,
-     "status": "open", "paid_on": null}
+     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false}
   ],
   "fixed_costs_summary": {
     "paid": {"count": 1, "total": 25.0},
@@ -300,6 +300,12 @@ yourself.
   period, else its last paid one) and `last_paid`. Its `status` now comes from
   the same schedule. A cost due twice in a long period is `open` while the second
   payment is still to come.
+- `status` is `paid`, `open` or `late`. `late` means the expected day is more
+  than 3 days past without a payment, and `days_late` counts the days since it.
+  Before a payment is called late, a debit of the same counterparty up to 20 days
+  from the expected day, for an amount up to 30% off, pays it; then
+  `amount_changed` is true and `amount` is what was paid. `fixed_costs` rows
+  carry `days_late` too.
 - `to_keep` is what isn't paid yet: open plus late. The money-health signal
   `fixed_costs_open` / `fixed_costs_covered` uses the same number as `amount`,
   and its `count` is the open plus late payments. The advice `cover_fixed_costs`

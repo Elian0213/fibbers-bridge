@@ -34,6 +34,10 @@ All notable changes to this project are documented here. This project adheres to
   counts bills already paid, and `fixed_costs[].status` follows the same list
   (a cost due twice in a long period stays `open` until the second payment).
   `cover_fixed_costs` advice adds `to_keep`.
+- **Overdue bills.** A fixed cost more than 3 days past its day without a
+  payment is `late`, with `days_late`. Before that, a debit of the same
+  counterparty up to 20 days off with an amount up to 30% different counts as
+  paid (`amount_changed: true`).
 
 ## [0.12.2] — 2026-12-21
 

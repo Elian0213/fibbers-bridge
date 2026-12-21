@@ -236,8 +236,10 @@ three debits are 26–35 days apart, within 10 % (at least 2) of each other, and
 last is at most 45 days old. It falls due on the day of the month it was last paid,
 for the median amount. For the pay period the household makes one list of every
 expected payment: `paid` when one of its debits came within 10 days of the
-expected day, else `open`. A payment expected just before the period belongs to
-it while unpaid. The day budget, `fixed_costs_summary` and money health all read
+expected day. Failing that, a debit of the same counterparty up to 20 days off,
+for an amount up to 30% different (a price change), pays it too. Otherwise it's
+`open`, and `late` once the expected day is more than 3 days past. A payment
+expected just before the period belongs to it while unpaid. The day budget, `fixed_costs_summary` and money health all read
 that list.
 The weekly supermarket isn't one; rent, insurance and subscriptions are.
 

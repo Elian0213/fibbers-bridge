@@ -142,3 +142,45 @@ def test_a_bill_due_before_the_period_but_unpaid_belongs_to_it() -> None:
         (date(2026, 12, 15), "paid", date(2026, 12, 19)),
         (date(2027, 1, 15), "open", None),
     ]
+
+
+def _history(*paid: tuple[str, float]) -> list[fc.Debit]:
+    return [
+        fc.Debit(f"k{i}", date.fromisoformat(day), amount, "Example Shop", "example shop", None)
+        for i, (day, amount) in enumerate(paid)
+    ]
+
+
+def test_overdue_is_late_after_a_wider_match_failed() -> None:
+    found = _history(("2026-09-05", 10.0), ("2026-10-05", 10.0), ("2026-11-05", 10.0))
+    (cost,) = fc.detect(found, date(2026, 12, 1))
+    period = (date(2026, 11, 25), date(2026, 12, 24))
+    # The 5th passed three days ago: still open.
+    (due,) = fc.schedule([cost], found, *period, date(2026, 12, 8))
+    assert (due.day, due.status, due.days_late) == (date(2026, 12, 5), "open", 0)
+    # Four days: late.
+    (due,) = fc.schedule([cost], found, *period, date(2026, 12, 9))
+    assert (due.status, due.days_late) == ("late", 4)
+    assert fc.summary([due])["late"] == {"count": 1, "total": 10.0}
+    assert fc.summary([due])["to_keep"] == 10.0
+    assert fc.rows([cost], [due])[0]["days_late"] == 4
+
+
+def test_a_changed_amount_or_a_late_debit_still_pays_it() -> None:
+    found = _history(("2026-09-05", 10.0), ("2026-10-05", 10.0), ("2026-11-05", 10.0))
+    (cost,) = fc.detect(found, date(2026, 12, 1))
+    period = (date(2026, 11, 25), date(2026, 12, 24))
+    pricier = found + [
+        fc.Debit("new", date(2026, 12, 16), 12.5, "Example Shop", "example shop", None)
+    ]
+    (due,) = fc.schedule([cost], pricier, *period, date(2026, 12, 20))
+    assert (due.status, due.paid_on, due.paid_amount, due.amount_changed) == (
+        "paid",
+        date(2026, 12, 16),
+        12.5,
+        True,
+    )
+    # Twice the price is something else: late.
+    other = found + [fc.Debit("new", date(2026, 12, 16), 20.0, "Example Shop", "example shop", None)]
+    (due,) = fc.schedule([cost], other, *period, date(2026, 12, 20))
+    assert due.status == "late"

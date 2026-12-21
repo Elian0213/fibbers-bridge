@@ -357,7 +357,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
         period_end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
-        dues = fixed_costs.schedule(costs, debits, period.start, period_end)
+        dues = fixed_costs.schedule(costs, debits, period.start, period_end, today)
         flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
         saved = self._savings(flows, balances, period, main, today)
         fixed_keys = {key for cost in costs for key in cost.keys}

@@ -33,6 +33,11 @@ STALE_DAYS = 45  # no debit this long: it stopped
 TOLERANCE = 0.10
 MIN_TOLERANCE = 2.0
 WINDOW_DAYS = 10  # a debit this close to the expected day pays it
+# Before calling a payment late: a debit of the same counterparty this close, for
+# an amount that changed by up to this share, pays it too.
+WIDE_WINDOW_DAYS = 20
+CHANGED_AMOUNT = 0.30
+LATE_GRACE_DAYS = 3  # past the expected day before it's late
 
 
 @dataclass(slots=True, frozen=True)
@@ -201,9 +206,11 @@ class Due:
 
     cost: FixedCost
     day: date  # expected
-    status: str  # paid | open
+    status: str  # paid | open | late
     paid_on: date | None = None
     paid_amount: float | None = None
+    days_late: int = 0
+    amount_changed: bool = False
 
     @property
     def unpaid(self) -> bool:
@@ -221,6 +228,8 @@ class Due:
             "amount": round(self.amount, 2),
             "status": self.status,
             "paid_on": self.paid_on.isoformat() if self.paid_on else None,
+            "days_late": self.days_late,
+            "amount_changed": self.amount_changed,
         }
 
 
@@ -234,25 +243,57 @@ def expected_days(cost: FixedCost, start: date, end: date) -> list[date]:
     return out
 
 
+def _nearest(candidates: Iterable[Debit], day: date, window: int, used: set[str]) -> Debit | None:
+    near = [d for d in candidates if d.key not in used and abs((d.day - day).days) <= window]
+    return min(near, key=lambda d: (abs((d.day - day).days), d.day), default=None)
+
+
 def schedule(
-    costs: Iterable[FixedCost], debits: Iterable[Debit], start: date, end: date
+    costs: Iterable[FixedCost],
+    debits: Iterable[Debit],
+    start: date,
+    end: date,
+    today: date | None = None,
 ) -> list[Due]:
     """Every expected payment in the period [start, end], paid by the nearest of
     the cost's debits within `WINDOW_DAYS`. One expected just before the period
-    belongs to it while it isn't paid, or when it was paid inside the period."""
+    belongs to it while it isn't paid, or when it was paid inside the period.
+
+    Unpaid, it may still be paid by the same counterparty within
+    `WIDE_WINDOW_DAYS` for an amount up to `CHANGED_AMOUNT` off; else, more than
+    `LATE_GRACE_DAYS` past `today`, it's late."""
+    debits = list(debits)
     by_key = {d.key: d for d in debits}
+    costs = list(costs)
+    claimed = {k for cost in costs for k in cost.keys}
+    used: set[str] = set()
     out = []
     for cost in costs:
         paid = sorted((by_key[k] for k in cost.keys if k in by_key), key=lambda d: d.day)
-        used: set[str] = set()
+        groups = {d.group for d in paid}
+        name = cost.name.lower()
+        alike = [
+            d
+            for d in debits
+            if d.key not in claimed
+            and (d.group in groups or name in d.name.lower())
+            and abs(d.amount - cost.amount) <= CHANGED_AMOUNT * cost.amount
+        ]
         for day in expected_days(cost, start - timedelta(days=WINDOW_DAYS), end):
-            near = [d for d in paid if d.key not in used and abs((d.day - day).days) <= WINDOW_DAYS]
-            match = min(near, key=lambda d: (abs((d.day - day).days), d.day), default=None)
+            changed = False
+            match = _nearest(paid, day, WINDOW_DAYS, used)
+            if match is None:
+                match = _nearest(paid, day, WIDE_WINDOW_DAYS, used) or _nearest(
+                    alike, day, WIDE_WINDOW_DAYS, used
+                )
+                changed = match is not None and not _close(match.amount, cost.amount)
             if match is not None:
                 used.add(match.key)
                 if day < start and match.day < start:
                     continue
-                out.append(Due(cost, day, "paid", match.day, match.amount))
+                out.append(Due(cost, day, "paid", match.day, match.amount, amount_changed=changed))
+            elif today is not None and (late := (today - day).days) > LATE_GRACE_DAYS:
+                out.append(Due(cost, day, "late", days_late=late))
             else:
                 out.append(Due(cost, day, "open"))
     return sorted(out, key=lambda d: (d.day, d.cost.name.lower()))
@@ -294,6 +335,7 @@ def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]
                 "status": pick.status if pick else "paid",
                 "due_date": pick.day.isoformat() if pick else None,
                 "paid_on": pick.paid_on.isoformat() if pick and pick.paid_on else None,
+                "days_late": pick.days_late if pick else 0,
                 "last_paid": cost.last_paid.isoformat() if cost.last_paid else None,
             }
         )
