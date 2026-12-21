@@ -114,6 +114,8 @@ without reading the bank again.
 | Fixed costs | — | Corrections to the fixed costs found. See [fixed costs](#fixed-costs). |
 | Savings on a date / That date | — | Only without a linked savings account: its balance on a date. |
 | Tight below | 10 | A day budget under this is marked *tight*. |
+| Joint account name | Joint | What transactions and incomes call the joint account (`transfer_account`, `account`, an allowance's `person`). |
+| Savings account name | Savings | Put before a savings account's letter: `Savings X`. |
 
 ## Category rules
 
@@ -208,7 +210,7 @@ Allowances nobody configured are found by themselves: monthly payments from the
 Belastingdienst into a personal or the joint current account (zorgtoeslag,
 huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf; any
 other is `toeslag`). One allowance per account owner and kind, with `person` the
-partner or `Joint` for the joint account. It needs at least two payments
+partner or the *Joint account name* for the joint account. It needs at least two payments
 20 to 45 days apart, the last one within two months, so a yearly tax refund or a
 toeslag that stopped doesn't count. It's expected on the median day it came on
 (a weekend or holiday moves it to the working day before), at the median of the

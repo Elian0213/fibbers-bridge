@@ -24,7 +24,7 @@ import hashlib
 from typing import Any
 
 from .banklogic import iban, parse_keywords
-from .const import NO_SAVINGS_ACCOUNT
+from .const import DEFAULT_JOINT_NAME, DEFAULT_SAVINGS_NAME, NO_SAVINGS_ACCOUNT
 from .merchants import SAVINGS_PREFIX
 
 ROLES = ("person", "joint", "savings")
@@ -110,6 +110,8 @@ class Household:
     savings_keys: frozenset[str] = frozenset()  # unlinked savings accounts, from transfers
     persons: tuple[str, ...] = ()
     income_keywords: tuple[str, ...] = ()  # anyone's salary or allowance: regular income
+    joint_name: str = DEFAULT_JOINT_NAME  # what the cards call the joint account
+    savings_name: str = DEFAULT_SAVINGS_NAME  # and a savings account, before its letter
 
     def account(self, key: str) -> Account | None:
         return next((a for a in self.accounts if a.key == key), None)
@@ -122,7 +124,11 @@ class Household:
         return frozenset(a.iban for a in self.accounts if a.role == "savings" and a.iban)
 
 
-def build(members: Iterable[Member]) -> Household:
+def build(
+    members: Iterable[Member],
+    joint_name: str = DEFAULT_JOINT_NAME,
+    savings_name: str = DEFAULT_SAVINGS_NAME,
+) -> Household:
     """The household of these entries, oldest first."""
     accounts: dict[str, Account] = {}
     extra: set[str] = set()
@@ -156,4 +162,6 @@ def build(members: Iterable[Member]) -> Household:
         savings_keys=frozenset(savings_keys),
         persons=tuple(persons),
         income_keywords=tuple(keywords),
+        joint_name=joint_name or DEFAULT_JOINT_NAME,
+        savings_name=savings_name or DEFAULT_SAVINGS_NAME,
     )

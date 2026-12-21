@@ -236,3 +236,26 @@ def test_masking() -> None:
     assert tv.mask("Oranje Spaarrekening V 1234567") == "Oranje Spaarrekening V ···· 4567"
     assert tv.mask("Kassabon 2026 12 18 Albert Heijn") == "Kassabon 2026 12 18 Albert Heijn"
     assert tv.savings_name("X11112222") == "Savings X"
+
+
+async def test_account_names_follow_the_household_options(
+    hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    a = _entry(
+        "a",
+        "Bank A",
+        [data.ACCOUNT_A, data.ACCOUNT_JOINT],
+        pem,
+        person_name="Person A",
+        account_roles={"hash-joint": "joint"},
+        income_match="employer a",
+        joint_account_name="Shared",
+        savings_account_name="Pot",
+    )
+    a.add_to_hass(hass)
+    await hass.config_entries.async_setup("entry-a")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    assert {r["account"] for r in joint} == {"Shared"}
+    assert {r["transfer_account"] for r in joint} >= {"Pot X", "Pot Z", "Person A"}

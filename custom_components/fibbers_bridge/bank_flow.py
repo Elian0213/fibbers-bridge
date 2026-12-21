@@ -101,6 +101,10 @@ from .const import (
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
     OPT_TIGHT_THRESHOLD,
+    OPT_JOINT_NAME,
+    OPT_SAVINGS_NAME,
+    DEFAULT_JOINT_NAME,
+    DEFAULT_SAVINGS_NAME,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
     OPT_GOAL_AMOUNT,
@@ -590,6 +594,10 @@ class BankOptionsFlow(OptionsFlow):
                         OPT_TIGHT_THRESHOLD: float(
                             user_input.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)
                         ),
+                        OPT_JOINT_NAME: str(user_input.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME).strip(),
+                        OPT_SAVINGS_NAME: str(
+                            user_input.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME
+                        ).strip(),
                     }
                 )
 
@@ -621,6 +629,12 @@ class BankOptionsFlow(OptionsFlow):
                     OPT_TIGHT_THRESHOLD,
                     default=opts.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD),
                 ): NumberSelector(MONEY),
+                vol.Required(
+                    OPT_JOINT_NAME, default=opts.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME
+                ): TextSelector(),
+                vol.Required(
+                    OPT_SAVINGS_NAME, default=opts.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME
+                ): TextSelector(),
             }
         )
         return self.async_show_form(step_id="household", data_schema=schema, errors=errors)

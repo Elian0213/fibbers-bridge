@@ -164,7 +164,9 @@
           "fixed_costs": "Vaste lasten",
           "savings_anchor_amount": "Spaargeld op een datum",
           "savings_anchor_date": "Die datum",
-          "tight_threshold": "Krap onder"
+          "tight_threshold": "Krap onder",
+          "joint_account_name": "Naam gezamenlijke rekening",
+          "savings_account_name": "Naam spaarrekening"
         },
         "data_description": {
           "goal_amount": "Het spaargeld dat je op de doeldatum wilt hebben. 0 zet het doel uit.",
@@ -173,7 +175,9 @@
           "fixed_costs": "Correcties op de vaste lasten die in de transacties zijn gevonden, één per regel: `- naam` laat er een weg, `naam = nieuwe naam` geeft een andere naam, `+ naam, dag, bedrag, van wie` voegt er een toe (van wie is optioneel).",
           "savings_anchor_amount": "Alleen zonder gekoppelde spaarrekening: het saldo op de datum hieronder. Overboekingen van en naar sparen na die datum tellen erbij op.",
           "savings_anchor_date": "De dag van dat saldo, na de overboekingen van die dag.",
-          "tight_threshold": "Een dagbudget hieronder heet krap."
+          "tight_threshold": "Een dagbudget hieronder heet krap.",
+          "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
+          "savings_account_name": "Komt voor de letter van een spaarrekening: `Spaarrekening X`."
         }
       }
     },

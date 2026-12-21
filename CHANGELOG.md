@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.2] — 2026-12-21
+
+### Added
+
+- *Joint account name* and *Savings account name* on the *Household* options page:
+  what transactions, transfers and allowances call the joint account (default
+  `Joint`) and a savings account before its letter (default `Savings`).
+
+### Changed
+
+- The code is split into a package per area (`bank/`, `philips/`, `appletv/`,
+  `probe/`), with the bank's pure logic in `bank/logic/`. No behaviour changes:
+  entity ids, services and websocket commands stay the same.
+
 ## [0.12.1] — 2026-12-21
 
 ### Added

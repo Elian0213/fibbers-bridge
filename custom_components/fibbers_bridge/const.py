@@ -163,6 +163,8 @@ OPT_FIXED_COSTS = "fixed_costs"
 OPT_SAVINGS_ANCHOR_AMOUNT = "savings_anchor_amount"
 OPT_SAVINGS_ANCHOR_DATE = "savings_anchor_date"
 OPT_TIGHT_THRESHOLD = "tight_threshold"
+OPT_JOINT_NAME = "joint_account_name"
+OPT_SAVINGS_NAME = "savings_account_name"
 
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
@@ -173,6 +175,8 @@ DEFAULT_DECEMBER_DAY = 0  # 0: the same day as the other months
 DEFAULT_DECEMBER_WEEKDAY = "none"
 DEFAULT_ALLOWANCE_DAY = 20
 DEFAULT_INCOME_AMOUNT = "last"
+DEFAULT_JOINT_NAME = "Joint"
+DEFAULT_SAVINGS_NAME = "Savings"
 DEFAULT_TIGHT_THRESHOLD = 10  # a day budget below this is tight
 # PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
 # which leaves room for a manual bank_refresh; 6 h is the floor.

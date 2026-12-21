@@ -30,6 +30,8 @@ from .bank import HOUSEHOLD, BankCoordinator, household, period_view
 from .banklogic import Classified, matches_any
 from .const import (
     BANK_MAX_PERIODS,
+    DEFAULT_JOINT_NAME,
+    DEFAULT_SAVINGS_NAME,
     DEFAULT_TIGHT_THRESHOLD,
     CONF_ACCOUNTS,
     CONF_KIND,
@@ -38,14 +40,15 @@ from .const import (
     OPT_FIXED_COSTS,
     OPT_GOAL_AMOUNT,
     OPT_GOAL_DATE,
+    OPT_JOINT_NAME,
     OPT_MAIN_EARNER,
     OPT_SAVINGS_ANCHOR_AMOUNT,
     OPT_SAVINGS_ANCHOR_DATE,
+    OPT_SAVINGS_NAME,
     OPT_TIGHT_THRESHOLD,
 )
 from .household import account_key, build
 from .store import FILENAME, TransactionStore
-from .transactions import JOINT_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,7 +90,12 @@ def async_rebuild_household(hass: HomeAssistant) -> None:
         hass.data[DOMAIN][BANKS].coordinators.values(),
         key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id),
     )
-    hass.data[DOMAIN][HOUSEHOLD] = build(c.member for c in coordinators)
+    host = coordinators[0].config_entry.options if coordinators else {}
+    hass.data[DOMAIN][HOUSEHOLD] = build(
+        (c.member for c in coordinators),
+        str(host.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
+        str(host.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
+    )
     for coordinator in coordinators:
         coordinator.rederive()
 
@@ -549,7 +557,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 continue
             if keywords and matches_any(item.tx, keywords):
                 continue
-            owner = JOINT_NAME if known.role == "joint" else known.person or known.label
+            owner = home.joint_name if known.role == "joint" else known.person or known.label
             out.append((owner, item.tx))
         return out
 

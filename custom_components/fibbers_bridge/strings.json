@@ -746,7 +746,9 @@
           "fixed_costs": "Fixed costs",
           "savings_anchor_amount": "Savings on a date",
           "savings_anchor_date": "That date",
-          "tight_threshold": "Tight below"
+          "tight_threshold": "Tight below",
+          "joint_account_name": "Joint account name",
+          "savings_account_name": "Savings account name"
         },
         "data_description": {
           "goal_amount": "Savings you want on the goal date. 0 turns the goal off.",
@@ -755,7 +757,9 @@
           "fixed_costs": "Corrections to the fixed costs found in the transactions, one per line: `- name` leaves one out, `name = new name` renames it, `+ name, day, amount, owner` adds one (owner optional).",
           "savings_anchor_amount": "Only without a linked savings account: its balance on the date below. Transfers to and from savings after that date are added.",
           "savings_anchor_date": "The day of that balance, after that day's transfers.",
-          "tight_threshold": "A day budget under this is marked tight."
+          "tight_threshold": "A day budget under this is marked tight.",
+          "joint_account_name": "What transactions and incomes call the joint account.",
+          "savings_account_name": "Put before a savings account's letter: `Savings X`."
         }
       }
     },

@@ -13,11 +13,10 @@ import re
 from typing import Any
 
 from .banklogic import Classified
+from .const import DEFAULT_SAVINGS_NAME
 from .household import Household
 from .merchants import SAVINGS_RE, clean_name, masked_number, savings_number
 
-JOINT_NAME = "Joint"
-SAVINGS_NAME = "Savings"
 RECENT = 25
 DESCRIPTION_CAP = 100
 KINDS = {
@@ -54,18 +53,20 @@ def mask(text: str, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
     return _IBAN_RE.sub(lambda m: mask_iban(m.group(0)), text)
 
 
-def savings_name(number: str) -> str:
+def savings_name(number: str, prefix: str = DEFAULT_SAVINGS_NAME) -> str:
     """`X11112222` → `Savings X`."""
-    return f"{SAVINGS_NAME} {number[0]}" if number[:1].isalpha() else f"{SAVINGS_NAME} {number[-4:]}"
+    return f"{prefix} {number[0]}" if number[:1].isalpha() else f"{prefix} {number[-4:]}"
 
 
 @dataclass(slots=True, frozen=True)
 class Names:
-    """Display names of the household's accounts: the person, `Joint`, `Savings X`."""
+    """Display names of the household's accounts: the person, the joint account,
+    a savings account by its letter."""
 
     by_key: Mapping[str, str] = field(default_factory=dict)
     by_iban: Mapping[str, str] = field(default_factory=dict)
     pattern: re.Pattern[str] = SAVINGS_RE
+    savings_prefix: str = DEFAULT_SAVINGS_NAME
 
     def account(self, key: str) -> str | None:
         return self.by_key.get(key)
@@ -73,7 +74,7 @@ class Names:
     def counterparty(self, tx: Mapping[str, Any]) -> str | None:
         """The own account on the other side of a transfer, if it's known."""
         if number := savings_number(dict(tx), self.pattern):
-            return savings_name(number)
+            return savings_name(number, self.savings_prefix)
         return self.by_iban.get(tx.get("iban") or "")
 
 
@@ -84,13 +85,13 @@ def names(home: Household, pattern: re.Pattern[str] = SAVINGS_RE) -> Names:
         if account.role == "person":
             name = account.person or account.label
         elif account.role == "joint":
-            name = JOINT_NAME
+            name = home.joint_name
         else:
             name = account.label
         by_key[account.key] = name
         if account.iban:
             by_iban[account.iban] = name
-    return Names(by_key, by_iban, pattern)
+    return Names(by_key, by_iban, pattern, home.savings_name)
 
 
 def item_id(key: str) -> str:
