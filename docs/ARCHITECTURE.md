@@ -74,101 +74,112 @@ contract.
 
 ## Code layout
 
-Home Assistant's entry points (`__init__.py`, `config_flow.py`, `sensor.py`,
-`diagnostics.py`, `repairs.py`, `services.py`) sit at the root, as the integration
-file-structure guidelines expect; everything else lives in a package per area:
+Home Assistant's entry points sit at the root, as the integration file-structure
+guidelines expect; everything else lives in a package per area:
 
 ```
 custom_components/fibbers_bridge/
-  __init__.py      setup per entry kind; async_setup registers every action
-  services.py      registers each area's services and websocket commands
-  actions.py       the handler shape, the service table and the websocket twin
-  config_flow.py   the entry menu: Apple TV, Philips TV or a bank
-  sensor.py        the sensor platform: picks the bank's or the TV's sensors
-  diagnostics.py   repairs.py   const.py
-  bank/            Enable Banking entries and the household they share
-    api.py                    the signed Enable Banking client (protocol code only)
-    coordinator.py            BankCoordinator: one per bank entry, sync and re-auth
-    household_coordinator.py  the shared database, the household and its coordinator
-    entity.py  sensor.py      base entities and the sensors
-    config_flow.py            key upload → bank → OAuth, re-auth, options
-    entry.py  services.py     entry setup; the bank_* actions and fibbers_bridge/transactions
-    store.py                  the SQLite transaction database
-    logic/                    pure: no Home Assistant imports, unit-tested directly
-      classify.py   rules, normalising, classifying, totals
-      merchants.py  payday.py  income.py  fixed_costs.py  savings.py  day_budget.py
-      health.py  periods.py  household.py  transactions.py  query.py
-  philips/         Philips TVs: ambilight.py, jointspace.py (API), tvprobe.py,
-                   tvsettings.py, remote.py, keyseq.py, macros.py (+ macros/),
-                   sensor.py, entry.py, services.py
-  appletv/         touch.py (TouchLane), services.py (resolve_atv, swipe/touch/click/key)
-  probe/           notebook.py (the journal), export.py (markdown, macros), services.py
-tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, tests/probe
+  __init__.py       setup per entry kind; async_setup registers every action
+  config_flow.py    the entry menu: bank, household, Philips TV, plain services entry
+  sensor.py         the sensor platform: hands each entry to its area's sensors
+  services.py       registers each area's services and websocket commands
+  actions.py        the handler shape, the service table and the websocket twin
+  runtime.py        what the TV, Apple TV and probe areas keep across entries
+  diagnostics.py    const.py    icons.json    services.yaml    strings.json    translations/
+  bank/             one Enable Banking login per entry
+    api.py            the signed Enable Banking client (protocol code only)
+    coordinator.py    BankCoordinator: sync, re-auth, classify, the per-bank view
+    store.py          the SQLite transaction database (fibbers_bridge.db)
+    config_flow.py    key upload → bank → OAuth, re-auth, options
+    entry.py  entity.py  sensor.py  services.py
+  household/        the one Household entry and what the banks share
+    data.py           FinanceData: the database, the banks, the household, its settings
+    config.py         HouseholdConfig: options and subentries read into plain values
+    config_flow.py    adding the household (with default categories and stores), its options
+    subentry_flow.py  the lists: category, amount_rule, store, own_account,
+                      savings_account, fixed_cost
+    coordinator.py    HouseholdCoordinator: incomes, period, fixed costs, savings,
+                      day budget, health, categories; never reads a bank
+    entry.py  sensor.py  services.py
+  finance/          pure: no Home Assistant imports, unit-tested directly
+    rules.py  classify.py  merchants.py  redact.py  kinds.py  household.py
+    payday.py  income.py  fixed_costs.py  savings.py  day_budget.py  health.py
+    periods.py  query.py  table.py  transactions.py
+  philips/          ambilight.py, jointspace.py (API), tvprobe.py, tvsettings.py,
+                    remote.py, keyseq.py, macros.py (+ macros/), fanout.py,
+                    sensor.py, entry.py, services.py
+  appletv/          touch.py (TouchLane), services.py (resolve_atv, swipe/touch/click/key)
+  probe/            notebook.py (the journal), export.py (markdown, macros), services.py
+tests/              tests/bank (finance and bank), tests/philips, tests/appletv, tests/probe,
+                    and setup, flows, access, errors and translations at the root
 ```
 
-The rules that keep it maintainable:
+## Design rules
 
-- **Pure logic is separate.** `finance/` has no Home Assistant imports: plain
-  data in, plain data out, a unit test per rule.
+- **Pure logic is separate.** `finance/`, `philips/keyseq.py` and
+  `appletv/touch.py` have no Home Assistant imports: plain data in, plain data
+  out, a unit test per rule. Coordinators load and sync; entities and actions
+  only read what the coordinators worked out.
 - **Protocol code stays in its client.** `bank/api.py` and `philips/jointspace.py`
   are the only modules that talk to a remote API, the way core keeps protocol code
   in a library.
-- **Coordinators hold state, entities and actions read it.** `coordinator.py` per
-  area, base entities in `entity.py`, actions in `services.py`, registered in
-  `async_setup`.
-- **Tests mirror the code** (`tests/bank/…`), with made-up data only.
+- **Actions are registered once.** Each area lists its `SERVICES` and
+  `WS_COMMANDS` in its `services.py`; the root `services.py` registers them all
+  from `async_setup`, so they exist without any entry. A handler is
+  `(hass, data, context)`, and `actions.ws_twin` gives a service a websocket
+  command with the same handler.
+- **Errors are translated.** Actions raise `ServiceValidationError` with a
+  `translation_key` from `exceptions` in `strings.json`; the websocket twin sends
+  the same message as `fibbers_bridge_error`. No bare strings, no tracebacks.
+- **Keys, not sentences.** Notes, explanations, signals and advice are keys with
+  params; category and allowance labels are translations under `selector`. The
+  cards build the sentences in their own language.
+- **Tests mirror the code**, with made-up data only.
 
-## The bank
-
-The bank import is the one part that holds data, so it's split into pure modules
-(no Home Assistant imports, unit-tested directly) and a thin layer that wires them
-into Home Assistant.
+## Bank and household
 
 ```
   Enable Banking ──► BankCoordinator (bank/coordinator.py), one per bank entry
                        │  reads at most every update_hours; a sync writes what it read
                        ▼
-               fibbers_bridge.db (bank/store.py) ◄──── budget_history
+               fibbers_bridge.db (bank/store.py)  ◄── day budgets, category overrides
                        │  loaded once per entry, kept in memory
                        ▼
-               classify through the Household (finance/household.py)
-                       │  category sensors, balances, next payday per entry
+               classified through the shared Household and HouseholdConfig
+                       │  balances, recent transactions, next payday per bank
                        ▼
-           HouseholdCoordinator (bank/household_coordinator.py), on the oldest bank entry
-             finance: income ─ fixed_costs ─ savings ─ day_budget ─ health
+           HouseholdCoordinator (household/coordinator.py), on the Household entry
+             finance: income ─ period ─ fixed_costs ─ savings ─ day_budget ─ health
                        ▼
-     sensor.household_day_budget / _money_health / _savings, bank_* services
+     household sensors, sensor.bank_<category>_periode, the bank_* queries
 ```
 
-- **Store.** `bank/store.py` keeps every bank entry's transactions in one SQLite file in
-  the config directory, `fibbers_bridge.db`: stdlib `sqlite3` on its own
-  single-thread executor with one connection (so no two calls touch it at once),
-  WAL, and `PRAGMA user_version` migrations. Rows are keyed by (account,
-  transaction key), so re-reads and a joint account two entries link are stored
-  once. It opens with the first bank entry and closes with the last, or when Home
-  Assistant stops. Each entry's small `.storage` file keeps only read stamps,
+- **FinanceData is the shared state.** `household/data.py` keeps one
+  `FinanceData` in `hass.data`: the database, the loaded bank coordinators, the
+  household coordinator, the `Household` (every account of every bank and whose
+  it is), the `HouseholdConfig`, the household's period, the holiday calendar and
+  the category overrides. The first bank or household entry to load opens the
+  database; the last to unload closes it.
+- **The Household entry owns the household.** Exactly one (unique id
+  `household`), started by the first bank through a `system` flow. It holds the
+  household's options and subentries and its sensors. Without it the banks still
+  sync and use the defaults.
+- **Lists are subentries.** Categories, amount rules, store brands, own accounts,
+  savings account names and fixed-cost corrections are config subentries of the
+  Household entry, so Home Assistant gives each its own list with add, edit and
+  delete. `household/config.py` reads them, with the options, into one frozen
+  `HouseholdConfig` per change.
+- **No reload on a settings change.** A household option or subentry change
+  rebuilds the `Household`, lets every bank classify again and recomputes the
+  household, in place. Only a category that comes or goes reloads the Household
+  entry, to add or drop its sensor. Bank options reload that bank entry, which
+  never reads the bank.
+- **One period.** The household coordinator works out the period from the main
+  earner's salary and shares it; every bank's period-based numbers follow it. It
+  has no update interval: it recomputes when a bank updates (a sync, midnight, a
+  payday helper change) or the settings change.
+- **Store.** stdlib `sqlite3` on its own single-thread executor with one
+  connection, WAL, and `PRAGMA user_version` migrations. Rows are keyed by
+  (account, transaction key), so re-reads and a joint account two banks link are
+  stored once. Each bank's small `.storage` file keeps only read stamps,
   balances and the extra-income tally.
-- **Household.** `finance/household.py` builds one `Household` from every loaded bank
-  entry: the own IBANs (all linked accounts plus each entry's extra ones), each
-  account's role (`person`, `joint`, `savings`) and the persons. It lives in
-  `hass.data[DOMAIN]["household"]`, is rebuilt when an entry loads or unloads, and
-  every coordinator classifies through it, so a transfer between partners at two
-  banks is internal on both sides.
-- **Host.** The oldest enabled bank entry hosts the `HouseholdCoordinator`, the
-  household's options and its three sensors. That coordinator has no update
-  interval: it recomputes whenever a bank coordinator updates (a sync, midnight, a
-  payday helper change), and never reads a bank. When the host is removed or
-  disabled, the next entry reloads and takes over.
-- **Pure rules.** In `finance/`, `income.py` finds each person's salary and allowance and the
-  next ones; `fixed_costs.py` finds recurring debits and applies the household's
-  edits; `savings.py` gives the balance, months and pace; `day_budget.py` spreads
-  the money over the days to each income; `health.py` turns all that into signals
-  and advice. They take plain data and return plain data, so every rule has its
-  own tests.
-- **Keys, not sentences.** Notes, explanations, signals and advice are keys with
-  params. Home Assistant only translates fixed state values, so the Fibbers cards
-  build the sentences in their own language.
-- **The service table.** `bank_query`, `bank_periods`, `bank_budget`,
-  `bank_day_budget` and `bank_savings` read the household coordinator's data;
-  like the other services they're admin only, return data only, and have a
-  websocket twin.

@@ -1,110 +1,84 @@
 # Contributing to Fibbers Bridge
 
 Fibbers Bridge is a single Home Assistant **custom integration** (HACS integration
-category) — the backend companion to the [Fibbers](https://github.com/Elian0213/fibbers-home-assistant)
-dashboard plugin. It ships no frontend; it publishes services and websocket commands
-that any card or automation can call.
+category), the backend companion to the [Fibbers](https://github.com/Elian0213/fibbers-home-assistant)
+dashboard plugin. It ships no frontend; it publishes services, websocket commands
+and sensors that any card or automation can use.
 
-## Architecture at a glance
+The code layout and the design rules are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the contract is
+[docs/API.md](docs/API.md).
 
-One package per area, Home Assistant's entry points at the root:
+## Workflow
 
-```
-custom_components/fibbers_bridge/
-  __init__.py      setup per entry kind; async_setup registers every action
-  services.py      registers each area's services and websocket commands
-  actions.py       the handler shape, the service table and the websocket twin
-  config_flow.py   the entry menu: Apple TV, Philips TV or a bank
-  sensor.py        the sensor platform: picks the bank's or the TV's sensors
-  diagnostics.py   repairs.py   const.py
-  bank/            Enable Banking entries and the household they share
-    api.py                    the signed Enable Banking client (protocol code only)
-    coordinator.py            BankCoordinator: one per bank entry, sync and re-auth
-    household_coordinator.py  the shared database, the household and its coordinator
-    entity.py  sensor.py      base entities and the sensors
-    config_flow.py            key upload → bank → OAuth, re-auth, options
-    entry.py  services.py     entry setup; the bank_* actions and fibbers_bridge/transactions
-    store.py                  the SQLite transaction database
-    logic/                    pure: no Home Assistant imports, unit-tested directly
-      classify.py   rules, normalising, classifying, totals
-      merchants.py  payday.py  income.py  fixed_costs.py  savings.py  day_budget.py
-      health.py  periods.py  household.py  transactions.py  query.py
-  philips/         Philips TVs: ambilight.py, jointspace.py (API), tvprobe.py,
-                   tvsettings.py, remote.py, keyseq.py, macros.py (+ macros/),
-                   sensor.py, entry.py, services.py
-  appletv/         touch.py (TouchLane), services.py (resolve_atv, swipe/touch/click/key)
-  probe/           notebook.py (the journal), export.py (markdown, macros), services.py
-tests/             mirrors the areas: tests/bank, tests/philips, tests/appletv, tests/probe
-```
+1. Branch off `main`.
+2. Change the code, with tests next to it (`tests/` mirrors the areas; pure
+   `finance/` logic gets a unit test per rule).
+3. A new service or websocket command: its handler in the area's `services.py`,
+   its schema in `services.yaml`, its texts and error messages in `strings.json`
+   (`translations/en.json` is a copy; `nl.json` covers the bank and household),
+   and its fields and result in `docs/API.md`.
+4. Run the tests, lint and types (below), then open a PR. The **Validate**
+   workflow runs HACS, `hassfest` and the tests on every push; all must pass.
 
-- **Layers.** Pure logic (`finance/`, `philips/keyseq.py`, `appletv/touch.py`)
-  takes and returns plain data. Coordinators load and sync; entities and actions
-  only read what the coordinators worked out. Protocol code stays in its client
-  (`bank/api.py`, `philips/jointspace.py`), as if it were a library.
-- **Actions.** Each area lists its `SERVICES` and `WS_COMMANDS` in its
-  `services.py`; `services.py` at the root registers them all from `async_setup`,
-  so they exist without any entry. A handler is `(hass, data, context)`, and
-  `actions.ws_twin` gives a service a websocket command with the same handler.
-- **Apple TV** borrows the core `apple_tv` entry's live pyatv object
-  (`entry.runtime_data.atv`). That's internal API of another integration, so every
-  access is wrapped and feature-detected: it degrades to a clear error, never a
-  traceback.
-- **`services.yaml` / `strings.json` / `translations/`**: the action schemas and UI
-  copy. `en.json` is a copy of `strings.json`; `nl.json` covers the bank.
-- **`manifest.json`**: `pyatv` and `ha-philipsjs` as minimum versions (`>=`), so they
-  follow core's `apple_tv` / `philips_js` (hassfest rejects exact pins), and
-  `after_dependencies: ["apple_tv"]`.
+## Tests
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the why.
-
-## Build & test
-
-There's no build step (pure Python + YAML/JSON).
+No build step (pure Python + YAML/JSON). The tests use
+`pytest-homeassistant-custom-component`, which pulls a matching Home Assistant.
+HA is Linux-first and 2026.3+ needs Python 3.14, so the suite doesn't import on
+Windows. Run it in Docker, in an image with `requirements-test.txt`, `ruff` and
+`mypy` installed (here `fibbers-test:frontend`):
 
 ```bash
-python -m compileall -q custom_components/fibbers_bridge    # syntax
-
-pip install -r requirements-test.txt                        # test deps
-pytest -q                                                    # unit tests
-pip install ruff mypy
-ruff check                                                   # lint and import order
-mypy                                                         # types, the bank modules
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src" -w /src fibbers-test:frontend \
+  sh -c 'python -m pytest -q -p no:cacheprovider; ruff check .; mypy'
 ```
 
-Mypy checks the bank modules listed in `pyproject.toml` (`finance/` whole). The TV modules, the flows
-and the service table type against Home Assistant's own schema library, which
-voluptuous doesn't satisfy statically, so they're left out.
+(`$(pwd -W)` is Git Bash on Windows; use `$(pwd)` on Linux or macOS.) Without
+Docker, on Linux or macOS with Python 3.14:
 
-Bank tests use made-up data only: `tests/bank/household_data.py` is a household of two
-partners (Person A, Person B), Employer A and B, a supermarket, a landlord and
-`NL00TEST…` IBANs. Keep real names, IBANs, account numbers, amounts and shops
-out of fixtures, docs, examples, commits and logs: the repository is public.
+```bash
+pip install -r requirements-test.txt ruff mypy
+pytest -q
+ruff check .
+mypy
+```
 
-The tests use `pytest-homeassistant-custom-component`, which pulls a matching Home
-Assistant. HA is Linux-first (its runner imports `fcntl`) and 2026.3+ needs Python
-3.14, so run the suite on Linux/macOS with Python 3.14 — it won't import on Windows.
+Mypy checks the modules listed in `pyproject.toml` (`finance/` whole). The TV
+modules, the flows and the service table type against Home Assistant's schema
+library, which voluptuous doesn't satisfy statically, so they're left out.
 
-The **Validate** workflow runs on every push: `hacs/action` (integration category),
-Home Assistant's `hassfest`, and the `pytest` suite. All must pass. Full behaviour can
-only be verified on a real Home Assistant with a Companion-paired Apple TV — call
-`fibbers_bridge.atv_swipe` from Developer Tools and watch the TV.
+Full Apple TV behaviour can only be verified on a real Home Assistant with a
+Companion-paired Apple TV: call `fibbers_bridge.atv_swipe` from Developer Tools
+and watch the TV.
 
-## The contract is a promise
+## Invented data only
 
-Cards depend on the service/command names and fields. **Only add** — never rename or
-remove a field without a deprecation window. New capabilities get new services; new
-options get new *optional* fields. See `docs/API.md` for the versioning policy.
+The repository is public. Fixtures, docs, examples, commits and logs use made-up
+data only: `tests/bank/household_data.py` is a household of two partners
+(Person A, Person B), Employer A and B, a supermarket, a landlord and
+`NL00TEST…` IBANs. In docs use names like Alex, Example Shop, amounts like 10.00
+and ids like `sensor.bank_a_current_account_0001_balance`. Keep real names,
+IBANs, account numbers, amounts and shops out.
+
+## The contract
+
+Cards depend on the service and command names, fields, sensor ids and
+attributes. Add rather than rename; a change that breaks a card is called out in
+`CHANGELOG.md`.
 
 ## Home Assistant gotchas
 
-- The Apple TV manager lives on `entry.runtime_data` (HA 2024.6+; `hacs.json`
-  requires 2025.1). It isn't a public API — guard every access (see `_resolve_atv`).
-- pyatv touch requires the **Companion** protocol (tvOS 15+); MRP-only devices won't
-  have `atv.touch`. Feature-detect with `atv.features.in_state(...)`.
-- Keep `manifest.json` `version` in sync with the git tag on release.
+- The Apple TV manager lives on the core `apple_tv` entry's `runtime_data`. It
+  isn't a public API: guard every access (see `resolve_atv`).
+- pyatv touch requires the **Companion** protocol (tvOS 15+); MRP-only devices
+  have no `atv.touch`. Feature-detect with `atv.features.in_state(...)`.
+- `manifest.json` lists `pyatv` and `ha-philipsjs` as minimum versions (`>=`), so
+  they follow core's `apple_tv` / `philips_js` (hassfest rejects exact pins).
 
 ## Releasing
 
-Commit + tag `X.Y.Z` (a `vX.Y.Z` tag also works); the `Release` workflow cuts the GitHub release. HACS
-installs the tagged `custom_components/fibbers_bridge/`. Bump `version` in
-`manifest.json` and add a `CHANGELOG.md` entry (`## [X.Y.Z] — YYYY-MM-DD`).
+Bump `version` in `manifest.json`, add a `CHANGELOG.md` entry
+(`## [X.Y.Z] — YYYY-MM-DD`), merge, and tag `X.Y.Z` on `main`. The `Release`
+workflow cuts the GitHub release; HACS installs the tagged
+`custom_components/fibbers_bridge/`.
