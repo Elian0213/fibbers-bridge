@@ -25,9 +25,9 @@ from ..const import (
     OPT_SAVINGS_ACCOUNT,
 )
 from .coordinator import OVERRIDES
-from .logic import classify, query, savings, transactions as txview
+from .logic import classify, query, savings, table, transactions as txview
 from .logic.periods import comparison, periods_table
-from .settings import RULES, settings
+from .settings import RULES, TABLE_MIN, TABLE_PCT, settings
 
 DAY_BUDGET_AHEAD_DAYS = 62
 
@@ -88,6 +88,11 @@ _BANK_ADD_RULE_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Required("category"): cv.string,
     vol.Required("keyword"): cv.string,
+}
+_SPENDING_TABLE_FIELDS = {
+    vol.Exclusive("months", "columns"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
+    vol.Exclusive("periods", "columns"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
+    vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
 }
 _SET_CATEGORY_FIELDS = {
     vol.Required("transaction_id"): cv.string,
@@ -248,6 +253,34 @@ async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Con
     await store.async_update({RULES: rules})
 
 
+async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Spending per category per month (default 6) or per pay period, zero-filled,
+    with totals, averages over complete columns, flags and a savings row."""
+    home = _host(hass).data
+    store = settings(hass)
+    if "periods" in data:
+        columns = table.period_columns(home.bounds, data["periods"])
+    else:
+        columns = table.month_columns(home.today, data.get("months", 6))
+    by_month = "periods" not in data
+    result = table.spending_table(
+        home.pairs,
+        columns,
+        store.categories,
+        home.flows,
+        by_month=by_month,
+        due_months=home.due_months if by_month and data["month_basis"] == "due" else None,
+        pct=float(store.data[TABLE_PCT]),
+        minimum=float(store.data[TABLE_MIN]),
+    )
+    looks = {c["key"]: c for c in store.describe()}
+    for row in result["rows"]:
+        look = looks.get(row["category"])
+        row["label"] = look["label"] if look else row["category"].replace("_", " ").capitalize()
+        row["icon"] = look["icon"] if look else None
+    return {"basis": "month" if by_month else "period", "month_basis": data["month_basis"], **result}
+
+
 async def _bank_set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Set one transaction's category by its id; no category (or an empty one)
     clears it and the rules decide again. Survives a re-sync and wins over rules."""
@@ -337,4 +370,5 @@ WS_COMMANDS = (
     _ws_transactions,
     _ws_categories,
     ws_twin("set_category", _SET_CATEGORY_FIELDS, _bank_set_category),
+    ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _spending_table),
 )

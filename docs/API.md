@@ -330,6 +330,11 @@ one balance sensor's transactions: `{entity_id, limit?, before?, kind?}` →
 transaction's category by hand, or cleared without `category`. See
 [frontend-contract.md](frontend-contract.md#setting-one-transactions-category-013).
 
+`fibbers_bridge/spending_table` (websocket only, any logged-in user)
+`{months? | periods?, month_basis?}` → a category × month (or period) table with
+totals, averages, flags and a savings row; see
+[frontend-contract.md](frontend-contract.md#spending-table-013).
+
 `fibbers_bridge/categories` (websocket only, any logged-in user) → `{language,
 categories: [{key, label, icon, order, builtin}]}`, see
 [frontend-contract.md](frontend-contract.md#categories-013).

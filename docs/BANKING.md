@@ -122,6 +122,7 @@ the bank again.
 | Other own IBANs | — | Your accounts at banks that aren't linked, so transfers to them aren't spending. |
 | Other own accounts by name | — | Wallets and accounts elsewhere you move money to and from (a payment wallet you top up, a second bank), by name or IBAN. Money to and from them is an own transfer (`kind: own`), not spending. **Spending made from those accounts is then invisible**: the bridge only sees the top-up leave, so link that bank if you want its spending counted. |
 | Category labels and icons | built-in labels in Home Assistant's language | `key = Label, mdi:icon` per line, for the cards (`fibbers_bridge/categories`). |
+| Spending table: flag from / and at least | 25 % / 10 | A cell of `fibbers_bridge/spending_table` further than both from its row's average is flagged `above` or `below`. |
 | Store brands | Dutch supermarkets | `needle: Brand` lines, for [queries](#queries) grouped by store. |
 | Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. |
 

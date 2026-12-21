@@ -97,6 +97,15 @@ All notable changes to this project are documented here. This project adheres to
   is an own transfer, not spending, and spending made from them is then
   invisible to the bridge.
 
+### D. Queries for the dashboard
+
+- **`fibbers_bridge/spending_table`.** A new websocket command with `{months |
+  periods, month_basis}`. It returns one row per category with a value for every
+  month or period (zero-filled), a total and an average over complete columns,
+  per-cell `above` / `below` / `normal` flags against the row average, a total
+  row and a savings row (`in`, `out`, net). The running month is `partial` and
+  never flagged. The thresholds (25% and 10) are options.
+
 ## [0.12.2] — 2026-12-21
 
 ### Added

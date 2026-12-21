@@ -743,3 +743,23 @@ async def test_own_counterparties_are_not_spending(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert store.own_names() == ["example wallet"]
     assert "NL00TEST0000000077" in hass.data[DOMAIN][HOUSEHOLD].own_ibans
+
+
+async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_client) -> None:
+    await _setup_both(hass, entries)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "months": 3})
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    result = reply["result"]
+    assert result["basis"] == "month" and len(result["columns"]) == 3
+    assert result["columns"][-1]["partial"] is True
+    assert result["threshold"] == {"pct": 25.0, "min": 10.0}
+    first = result["rows"][0]
+    assert {"category", "label", "icon", "values", "flags", "total", "average"} <= set(first)
+    assert all(len(r["values"]) == 3 for r in result["rows"])
+    await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "periods": 2})
+    reply = await client.receive_json()
+    assert reply["success"] and reply["result"]["basis"] == "period"
+    await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "months": 2, "periods": 2})
+    assert not (await client.receive_json())["success"]

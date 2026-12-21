@@ -40,6 +40,8 @@ OWN_IBANS = "own_ibans"
 SAVINGS_PATTERN = "savings_pattern"
 CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
 OWN_COUNTERPARTIES = "own_counterparties"  # wallets and other banks: names or IBANs
+TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far from its row's average is flagged
+TABLE_MIN = "table_threshold_min"  # and at least this much
 RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
 
 DEFAULTS: dict[str, Any] = {
@@ -49,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
     SAVINGS_PATTERN: merchants.DEFAULT_SAVINGS_PATTERN,
     CATEGORIES: "",
     OWN_COUNTERPARTIES: "",
+    TABLE_PCT: 25.0,
+    TABLE_MIN: 10.0,
     RULES_VERSION: 2,
 }
 

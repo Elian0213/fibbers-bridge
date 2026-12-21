@@ -384,6 +384,58 @@ For "X less than the previous period", use `comparison.difference.variable`
 }
 ```
 
+## Spending table (0.13)
+
+`fibbers_bridge/spending_table` (websocket, any logged-in user): spending per
+category per month or per pay period, ready to render as a table. It replaces a
+template sensor that polled `bank_query`.
+
+| Param | | |
+| --- | --- | --- |
+| `months` | default 6, 1–13 | the last N calendar months, the running one last |
+| `periods` | 1–13, instead of `months` | the last N household pay periods |
+| `month_basis` | `paid` (default) or `due` | with `due`, a fixed cost's payment counts in the month it was for (months only) |
+
+```js
+const t = await hass.callWS({ type: "fibbers_bridge/spending_table", months: 4 });
+```
+
+```json
+{
+  "basis": "month", "month_basis": "paid",
+  "columns": [
+    {"key": "2026-09", "start": "2026-09-01", "end": "2026-09-30", "partial": false},
+    {"key": "2026-10", "start": "2026-10-01", "end": "2026-10-31", "partial": false},
+    {"key": "2026-11", "start": "2026-11-01", "end": "2026-11-30", "partial": false},
+    {"key": "2026-12", "start": "2026-12-01", "end": "2026-12-20", "partial": true}
+  ],
+  "rows": [
+    {"category": "hobby", "label": "Hobby", "icon": "mdi:palette",
+     "values": [10.0, 10.0, 40.0, 5.0], "flags": ["normal", "normal", "above", null],
+     "total": 60.0, "total_with_partial": 65.0, "average": 20.0}
+  ],
+  "total": {"values": [10.0, 10.0, 40.0, 5.0], "flags": ["normal", "normal", "above", null],
+            "total": 60.0, "total_with_partial": 65.0, "average": 20.0},
+  "savings": {"values": [100.0, 300.0, -50.0, 0.0], "in": [100.0, 300.0, 0.0, 0.0],
+              "out": [0.0, 0.0, 50.0, 0.0], "flags": ["normal", "above", "below", null],
+              "total": 350.0, "total_with_partial": 350.0, "average": 116.67},
+  "threshold": {"pct": 25.0, "min": 10.0}
+}
+```
+
+- **Rows.** There is one row per category in the rules' order, plus any
+  category that only an override uses. Every column has a value, zero when
+  nothing was spent. Spending counts positive and refunds negative;
+  reimbursements and own or savings transfers are left out.
+- **Totals.** `total` and `average` cover the complete columns only;
+  `total_with_partial` includes the running one.
+- **Flags.** A cell is `above` or `below` when it's further from the row's
+  average than both `threshold.pct` percent of the average and `threshold.min`.
+  Otherwise it's `normal`. The partial column is always `null`. Both
+  thresholds are options on *Categories & rules* (25% and 10 by default).
+- **Savings.** The savings row is net into savings (positive means saved), with
+  `in` and `out` per column.
+
 ## Setting one transaction's category (0.13)
 
 Rules can't fix a one-off. `fibbers_bridge/set_category` (websocket, any

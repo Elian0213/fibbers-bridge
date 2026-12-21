@@ -134,6 +134,8 @@ from .settings import (
     RULES,
     SAVINGS_PATTERN,
     STORE_BRANDS,
+    TABLE_MIN,
+    TABLE_PCT,
     errors as settings_errors,
     settings,
 )
@@ -569,6 +571,8 @@ class BankOptionsFlow(OptionsFlow):
                 OWN_COUNTERPARTIES: user_input.get(OWN_COUNTERPARTIES) or "",
                 STORE_BRANDS: user_input.get(STORE_BRANDS) or "",
                 SAVINGS_PATTERN: (user_input.get(SAVINGS_PATTERN) or "").strip(),
+                TABLE_PCT: float(user_input.get(TABLE_PCT, store.data[TABLE_PCT])),
+                TABLE_MIN: float(user_input.get(TABLE_MIN, store.data[TABLE_MIN])),
             }
             errors = settings_errors(values)
             if not errors:
@@ -593,6 +597,10 @@ class BankOptionsFlow(OptionsFlow):
                     TextSelectorConfig(multiline=True)
                 ),
                 vol.Required(SAVINGS_PATTERN, default=current[SAVINGS_PATTERN]): TextSelector(),
+                vol.Required(TABLE_PCT, default=current[TABLE_PCT]): NumberSelector(
+                    NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
+                ),
+                vol.Required(TABLE_MIN, default=current[TABLE_MIN]): NumberSelector(MONEY),
             }
         )
         return self.async_show_form(step_id="categories", data_schema=schema, errors=errors)

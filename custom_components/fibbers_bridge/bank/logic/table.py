@@ -1,0 +1,137 @@
+"""Spending per category per month (or pay period), as a table for the cards.
+
+Every category has a value in every column (zero when nothing was spent), a total
+and an average over the complete columns, and per cell a flag against that
+average. The running month or period is `partial`: shown, never flagged and not
+in the total or the average. A total row and a savings row (into savings
+positive) close the table.
+
+No Home Assistant imports; unit-tested directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any
+
+from .classify import FALLBACK_CATEGORY, Classified
+from .payday import clamped
+
+SPEND_KINDS = ("spend", "refund")
+SAVINGS_CATEGORY = "sparen"  # the old rule category for savings transfers: never spending
+DEFAULT_PCT = 25.0
+DEFAULT_MIN = 10.0
+
+
+@dataclass(slots=True, frozen=True)
+class Column:
+    key: str  # `YYYY-MM`, or the period's first day
+    start: date
+    end: date
+    partial: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"key": self.key, "start": self.start.isoformat(), "end": self.end.isoformat(), "partial": self.partial}
+
+
+def month_columns(today: date, count: int) -> list[Column]:
+    """The last `count` calendar months, the running one last and partial."""
+    out = []
+    for back in range(count - 1, -1, -1):
+        first = clamped(today.year, today.month - back, 1)
+        last = clamped(first.year, first.month + 1, 1) - timedelta(days=1)
+        out.append(Column(first.isoformat()[:7], first, min(last, today), partial=back == 0))
+    return out
+
+
+def period_columns(bounds: Sequence[tuple[date, date]], count: int) -> list[Column]:
+    """The last `count` household periods; the running one (ending today) partial."""
+    chosen = list(bounds)[-count:]
+    return [
+        Column(start.isoformat(), start, end, partial=i == len(chosen) - 1)
+        for i, (start, end) in enumerate(chosen)
+    ]
+
+
+def _flag(value: float, average: float, pct: float, minimum: float) -> str:
+    margin = max(abs(average) * pct / 100, minimum)
+    if value - average > margin:
+        return "above"
+    if average - value > margin:
+        return "below"
+    return "normal"
+
+
+def _row(values: list[float], columns: Sequence[Column], pct: float, minimum: float) -> dict[str, Any]:
+    complete = [v for v, c in zip(values, columns) if not c.partial]
+    total = round(sum(complete), 2)
+    average = round(total / len(complete), 2) if complete else None
+    return {
+        "values": [round(v, 2) for v in values],
+        "total": total,
+        "total_with_partial": round(sum(values), 2),
+        "average": average,
+        "flags": [
+            None if c.partial or average is None else _flag(v, average, pct, minimum)
+            for v, c in zip(values, columns)
+        ],
+    }
+
+
+def spending_table(
+    pairs: Iterable[tuple[str, Classified]],
+    columns: Sequence[Column],
+    categories: Sequence[str],
+    flows: Iterable[tuple[date, float]],
+    *,
+    by_month: bool = True,
+    due_months: Mapping[str, str] | None = None,
+    pct: float = DEFAULT_PCT,
+    minimum: float = DEFAULT_MIN,
+) -> dict[str, Any]:
+    """The table over `columns`. With `due_months` (month columns only), a fixed
+    cost's payment counts in the month it was for."""
+    due_months = due_months or {}
+    index = {c.key: i for i, c in enumerate(columns)}
+
+    def column_of(day: date, key: str) -> int | None:
+        if by_month:
+            month = due_months.get(key) or day.isoformat()[:7]
+            return index.get(month)
+        return next((i for i, c in enumerate(columns) if c.start <= day <= c.end), None)
+
+    lo, hi = columns[0].start, columns[-1].end
+    cells: dict[str, list[float]] = {c: [0.0] * len(columns) for c in categories}
+    for _, item in pairs:
+        if item.kind not in SPEND_KINDS or item.category == SAVINGS_CATEGORY:
+            continue
+        day = date.fromisoformat(item.tx["d"])
+        if not (lo - timedelta(days=31)) <= day <= hi:
+            continue
+        if (i := column_of(day, item.key)) is None:
+            continue
+        category = item.category or FALLBACK_CATEGORY
+        cells.setdefault(category, [0.0] * len(columns))[i] -= item.tx["a"]
+
+    into = [0.0] * len(columns)
+    out_of = [0.0] * len(columns)
+    for day, amount in flows:
+        if (i := column_of(day, "")) is None:
+            continue
+        if amount >= 0:
+            into[i] += amount
+        else:
+            out_of[i] -= amount
+    totals = [sum(values[i] for values in cells.values()) for i in range(len(columns))]
+    savings = _row([a - b for a, b in zip(into, out_of)], columns, pct, minimum)
+    savings["in"] = [round(v, 2) for v in into]
+    savings["out"] = [round(v, 2) for v in out_of]
+    return {
+        "columns": [c.as_dict() for c in columns],
+        "rows": [{"category": c, **_row(v, columns, pct, minimum)} for c, v in cells.items()],
+        "total": _row(totals, columns, pct, minimum),
+        "savings": savings,
+        "threshold": {"pct": pct, "min": minimum},
+    }

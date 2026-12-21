@@ -182,7 +182,9 @@
           "own_counterparties": "Andere eigen rekeningen op naam",
           "categories": "Namen en iconen van categorieën",
           "store_brands": "Winkelketens",
-          "savings_pattern": "Patroon voor spaarrekeningen"
+          "savings_pattern": "Patroon voor spaarrekeningen",
+          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
+          "table_threshold_min": "Uitgaventabel: en minstens"
         },
         "data_description": {
           "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
@@ -190,7 +192,9 @@
           "own_counterparties": "Wallets en rekeningen elders waar geld heen en terug gaat (een betaalwallet die je opwaardeert, een tweede bank): één naam of IBAN per regel of met komma's. Geld van en naar die rekeningen is een eigen overboeking, geen uitgave. Uitgaven die je vanaf die rekeningen doet, zie je dan helemaal niet.",
           "categories": "Eén regel per categorie: `sleutel = Naam, mdi:icoon` (`hobby = Hobby, mdi:palette`). Een van beide mag ontbreken. Ingebouwde categorieën hebben al een naam in de taal van Home Assistant en een icoon.",
           "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
-          "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`."
+          "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`.",
+          "table_threshold_pct": "Een maand (of periode) die zoveel procent boven of onder het gemiddelde van de categorie ligt, wordt gemarkeerd in fibbers_bridge/spending_table.",
+          "table_threshold_min": "…en minstens dit bedrag van het gemiddelde af, zodat kleine categorieën niet oplichten."
         }
       }
     },
