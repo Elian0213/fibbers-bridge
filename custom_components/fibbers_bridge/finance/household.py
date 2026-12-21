@@ -24,8 +24,9 @@ import hashlib
 from typing import Any
 
 from ..const import DEFAULT_JOINT_NAME, DEFAULT_SAVINGS_NAME, NO_SAVINGS_ACCOUNT
-from .classify import iban, parse_keywords
+from .classify import iban
 from .merchants import SAVINGS_PREFIX
+from .rules import split
 
 ROLES = ("person", "joint", "savings")
 
@@ -132,7 +133,7 @@ def build(
     """The household of these entries, oldest first; `extra_ibans` are own
     accounts at other banks, `savings_account` the goal's (linked or not)."""
     accounts: dict[str, Account] = {}
-    extra: set[str] = {n for text in parse_keywords(extra_ibans) if (n := iban(text))}
+    extra: set[str] = {n for text in split(extra_ibans) if (n := iban(text))}
     savings_keys: set[str] = set()
     persons: list[str] = []
     keywords: list[str] = []

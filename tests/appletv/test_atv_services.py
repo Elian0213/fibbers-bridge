@@ -113,8 +113,9 @@ async def test_navigation_key_takes_an_action(hass: HomeAssistant) -> None:
 async def test_action_on_a_plain_key_is_rejected(hass: HomeAssistant) -> None:
     atv = _Atv()
     device_id = await _setup(hass, atv)
-    with pytest.raises(ServiceValidationError, match="volume_up"):
+    with pytest.raises(ServiceValidationError) as exc:
         await _key(hass, device_id, key="volume_up", action="hold")
+    assert exc.value.translation_key == "atv_key_no_action"
     assert atv.companion_log == []
 
 
@@ -126,8 +127,9 @@ async def test_unknown_key_is_rejected_by_the_schema(hass: HomeAssistant) -> Non
 
 async def test_no_companion_connection(hass: HomeAssistant) -> None:
     device_id = await _setup(hass, _Atv(companion=False))
-    with pytest.raises(ServiceValidationError, match="Companion"):
+    with pytest.raises(ServiceValidationError) as exc:
         await _key(hass, device_id, key="play_pause")
+    assert exc.value.translation_key == "atv_no_companion"
 
 
 async def test_stalled_key_times_out(
@@ -135,8 +137,9 @@ async def test_stalled_key_times_out(
 ) -> None:
     monkeypatch.setattr(touch, "CALL_TIMEOUT_S", 0.01)
     device_id = await _setup(hass, _Atv(stall=True))
-    with pytest.raises(HomeAssistantError, match="key failed"):
+    with pytest.raises(HomeAssistantError) as exc:
         await _key(hass, device_id, key="menu")
+    assert exc.value.translation_key == "atv_command_failed"
 
 
 async def test_atv_key_websocket(hass: HomeAssistant, hass_ws_client) -> None:

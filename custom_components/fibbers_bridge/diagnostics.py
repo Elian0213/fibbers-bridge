@@ -26,15 +26,15 @@ from .const import (
     OPT_ACCOUNT_ROLES,
     OPT_ALLOWANCE_MATCH,
     OPT_ALLOWANCE_PERSON,
-    OPT_EXTRA_OWN_IBANS,
-    OPT_FIXED_COSTS,
     OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
     OPT_INCOME_MATCH,
+    OPT_JOINT_NAME,
     OPT_MAIN_EARNER,
     OPT_PERSON_NAME,
-    OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
     OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
 )
 from .runtime import bridge_data
 
@@ -61,7 +61,6 @@ BANK_TO_REDACT = {
     "name",  # the holder, on entries that kept it
     "uid",
     "identification_hash",
-    OPT_EXTRA_OWN_IBANS,
     OPT_SAVINGS_ACCOUNT,  # an account's identification hash
     OPT_ACCOUNT_ROLES,  # keyed by them
     CONF_REDIRECT_URL,  # may hold the user's own HA address
@@ -70,9 +69,11 @@ BANK_TO_REDACT = {
     OPT_ALLOWANCE_PERSON,
     OPT_INCOME_MATCH,  # employers' names
     OPT_ALLOWANCE_MATCH,
-    OPT_FIXED_COSTS,  # counterparties and amounts
     OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
     OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
+    OPT_JOINT_NAME,  # can be a person's name
 }
 
 
@@ -120,16 +121,13 @@ async def async_get_config_entry_diagnostics(
 
 def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> dict[str, Any]:
     """Shape of the data, not its contents: counts, dates, flags and errors only."""
-    from .bank.settings import RULES, settings  # noqa: PLC0415
-
     coordinator = getattr(entry, "runtime_data", None)
     data = getattr(coordinator, "data", None)
     return {
         "entry_data": redact(dict(entry.data), BANK_TO_REDACT),
         "options": redact(
-            {k: v for k, v in entry.options.items() if k != OPT_RULES}, BANK_TO_REDACT
+            dict(entry.options), BANK_TO_REDACT
         ),
-        "rules_lines": len(str(settings(hass).data[RULES]).splitlines()),
         "accounts": [
             {"type": a.get("cash_account_type"), "currency": a.get("currency")}
             for a in entry.data.get(CONF_ACCOUNTS) or []

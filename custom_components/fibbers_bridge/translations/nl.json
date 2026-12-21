@@ -101,9 +101,37 @@
         "description": "Wijzigingen gelden meteen, zonder de bank opnieuw te lezen.",
         "menu_options": {
           "general": "Bank en ophalen",
-          "person": "Persoon, rekeningen en inkomen",
-          "household": "Huishouden",
-          "categories": "Categorieën en regels"
+          "person": "Persoon, rekeningen en inkomen"
+        },
+        "data": {
+          "goal_amount": "Spaardoel",
+          "goal_date": "Doeldatum",
+          "savings_account": "Spaarrekening van het doel",
+          "main_earner": "Hoofdverdiener",
+          "holiday_country": "Feestdagen van",
+          "savings_anchor_amount": "Spaargeld op een datum",
+          "savings_anchor_date": "Die datum",
+          "tight_threshold": "Krap onder",
+          "joint_account_name": "Naam gezamenlijke rekening",
+          "savings_account_name": "Naam spaarrekening",
+          "savings_pattern": "Patroon voor spaarrekeningen",
+          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
+          "table_threshold_min": "Uitgaventabel: en minstens"
+        },
+        "data_description": {
+          "goal_amount": "Het spaargeld dat je op de doeldatum wilt hebben. 0 zet het doel uit.",
+          "goal_date": "Wanneer je het wilt hebben.",
+          "savings_account": "Overboekingen van en naar deze rekening zijn sparen, nooit uitgaven of inkomen.",
+          "main_earner": "Wiens salaris de periode van het huishouden begint. Leeg: het grootste salaris.",
+          "holiday_country": "Welke feestdagen een salarisdag verschuiven en in het dagbudget staan.",
+          "savings_anchor_amount": "Alleen zonder gekoppelde spaarrekening: het saldo op een datum.",
+          "savings_anchor_date": "De datum van dat saldo.",
+          "tight_threshold": "Een dagbudget hieronder heet krap.",
+          "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
+          "savings_account_name": "Komt voor de letter van een spaarrekening: Sparen X.",
+          "savings_pattern": "Reguliere expressie die eigen spaarrekeningen in overboekingen vindt; de capture groups zijn het rekeningnummer.",
+          "table_threshold_pct": "Een maand die zoveel procent van het gemiddelde van de categorie afwijkt, wordt gemarkeerd.",
+          "table_threshold_min": "…en minstens dit bedrag, zodat kleine categorieën niet oplichten."
         }
       },
       "general": {
@@ -151,66 +179,18 @@
           "allowance_day": "Dag van de maand waarop die komt; hij schuift niet bij een weekend.",
           "allowance_person": "Van wie die is, zoals getoond. Leeg: deze persoon."
         }
-      },
-      "household": {
-        "title": "Huishouden",
-        "description": "Geldt voor elke bank van het huishouden, en staat hier bij de bank die als eerste is toegevoegd.",
-        "data": {
-          "goal_amount": "Spaardoel",
-          "goal_date": "Doeldatum",
-          "main_earner": "Hoofdverdiener",
-          "fixed_costs": "Vaste lasten",
-          "savings_anchor_amount": "Spaargeld op een datum",
-          "savings_anchor_date": "Die datum",
-          "tight_threshold": "Krap onder",
-          "joint_account_name": "Naam gezamenlijke rekening",
-          "savings_account_name": "Naam spaarrekening"
-        },
-        "data_description": {
-          "goal_amount": "Het spaargeld dat je op de doeldatum wilt hebben. 0 zet het doel uit.",
-          "goal_date": "Een salarisdag op deze datum telt nog mee.",
-          "main_earner": "Wiens salaris de periode van het huishouden laat beginnen. Leeg: het hoogste salaris.",
-          "fixed_costs": "Correcties op de vaste lasten die in de transacties zijn gevonden, één per regel: `- naam` laat er een weg, `naam = nieuwe naam` geeft een andere naam, `+ naam, dag, bedrag, van wie` voegt er een toe (van wie is optioneel).",
-          "savings_anchor_amount": "Alleen zonder gekoppelde spaarrekening: het saldo op de datum hieronder. Overboekingen van en naar sparen na die datum tellen erbij op.",
-          "savings_anchor_date": "De dag van dat saldo, na de overboekingen van die dag.",
-          "tight_threshold": "Een dagbudget hieronder heet krap.",
-          "joint_account_name": "Hoe transacties en inkomsten de gezamenlijke rekening noemen.",
-          "savings_account_name": "Komt voor de letter van een spaarrekening: `Spaarrekening X`."
-        }
-      },
-      "categories": {
-        "title": "Categorieën en regels",
-        "description": "De regels van het huishouden, één keer voor alle banken. Wijzigingen gelden meteen, zonder herladen of nieuwe bankuitlezing.",
-        "data": {
-          "rules": "Categorieregels",
-          "own_ibans": "Andere eigen IBAN's",
-          "own_counterparties": "Andere eigen rekeningen op naam",
-          "categories": "Namen en iconen van categorieën",
-          "store_brands": "Winkelketens",
-          "savings_pattern": "Patroon voor spaarrekeningen",
-          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
-          "table_threshold_min": "Uitgaventabel: en minstens",
-          "language": "Taal"
-        },
-        "data_description": {
-          "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
-          "own_ibans": "IBAN's van je eigen rekeningen bij andere banken (één per regel of met komma's). Overboekingen van en naar die rekeningen zijn geen uitgaven of inkomen.",
-          "own_counterparties": "Wallets en rekeningen elders waar geld heen en terug gaat (een betaalwallet die je opwaardeert, een tweede bank): één naam of IBAN per regel of met komma's. Geld van en naar die rekeningen is een eigen overboeking, geen uitgave. Uitgaven die je vanaf die rekeningen doet, zie je dan helemaal niet.",
-          "categories": "Eén regel per categorie: `sleutel = Naam, mdi:icoon` (`hobby = Hobby, mdi:palette`). Een van beide mag ontbreken. Ingebouwde categorieën hebben al een naam in de taal van Home Assistant en een icoon.",
-          "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
-          "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`.",
-          "table_threshold_pct": "Een maand (of periode) die zoveel procent boven of onder het gemiddelde van de categorie ligt, wordt gemarkeerd in fibbers_bridge/spending_table.",
-          "table_threshold_min": "…en minstens dit bedrag van het gemiddelde af, zodat kleine categorieën niet oplichten.",
-          "language": "Namen van feestdagen, categorieën en toeslagen. Automatisch volgt de taal van Home Assistant."
-        }
       }
     },
     "error": {
       "invalid_rules": "Elke niet-lege regel moet de vorm `categorie: trefwoord, trefwoord` hebben.",
       "invalid_store_brands": "Elke niet-lege regel moet de vorm `zoekwoord: Keten` hebben.",
-      "invalid_savings_pattern": "Geen geldige reguliere expressie, of er is geen groep voor het rekeningnummer.",
+      "invalid_savings_pattern": "Geen geldige reguliere expressie, of zonder capture group voor het rekeningnummer.",
       "invalid_fixed_costs": "Elke regel begint met - of +, of heeft de vorm `naam = nieuwe naam`; een toegevoegde heeft `+ naam, dag, bedrag` nodig.",
-      "invalid_categories": "Elke regel heeft de vorm `sleutel = Naam, mdi:icoon`."
+      "invalid_categories": "Elke regel heeft de vorm `sleutel = Naam, mdi:icoon`.",
+      "invalid_name": "Geef een naam.",
+      "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+      "invalid_keywords": "Geef minstens één woord.",
+      "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
     }
   },
   "selector": {
@@ -246,11 +226,32 @@
         "median": "De mediaan van de laatste zes"
       }
     },
-    "language": {
+    "category": {
       "options": {
-        "auto": "Die van Home Assistant",
-        "en": "Engels",
-        "nl": "Nederlands"
+        "betaalverzoek": "Betaalverzoeken",
+        "wonen": "Wonen",
+        "vaste_lasten": "Vaste lasten",
+        "boodschappen": "Boodschappen",
+        "bezorgd": "Bezorgd eten",
+        "eten_buiten": "Eten buiten",
+        "drogist_apotheek": "Drogist en apotheek",
+        "kleding": "Kleding",
+        "winkelen": "Winkelen",
+        "uitjes": "Uitjes",
+        "vervoer": "Vervoer",
+        "bankkosten": "Bankkosten en rente",
+        "eenmalig": "Eenmalig",
+        "overig": "Overig"
+      }
+    },
+    "allowance": {
+      "options": {
+        "zorgtoeslag": "Zorgtoeslag",
+        "huurtoeslag": "Huurtoeslag",
+        "kinderopvangtoeslag": "Kinderopvangtoeslag",
+        "kindgebonden budget": "Kindgebonden budget",
+        "voorlopige teruggaaf": "Voorlopige teruggaaf",
+        "toeslag": "Toeslag"
       }
     }
   },
@@ -304,17 +305,6 @@
     "key_rejected": {
       "title": "Enable Banking weigert de sleutel voor {bank}",
       "description": "Enable Banking accepteert deze applicatie of de privésleutel niet meer, dus nieuwe toestemming bij de bank helpt niet. Controleer de applicatie in het Enable Banking Control Panel, verwijder deze bank en voeg hem opnieuw toe met een geldige sleutel."
-    },
-    "entities_replaced": {
-      "title": "Sensoren van Fibbers Bridge zijn vervangen",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Oude sensoren verwijderen",
-            "description": "Deze sensoren bestaan niet meer: {old}. Hun getallen staan nu in {new}, voor het hele huishouden. Pas eerst de dashboards, automatiseringen en helpers aan die ze gebruiken. **Verzenden** verwijdert de oude sensoren; je kunt ze ook zelf verwijderen via **Instellingen → Apparaten en diensten → Entiteiten**."
-          }
-        }
-      }
     }
   },
   "services": {
@@ -397,6 +387,323 @@
     },
     "key_unusable": {
       "message": "De opgeslagen Enable Banking-sleutel is onbruikbaar ({error}); verwijder de bank en voeg hem opnieuw toe."
+    },
+    "tv_not_set_up": {
+      "message": "Die Philips Ambilight-tv is niet ingesteld. Voeg hem toe via Instellingen → Apparaten & diensten → Integratie toevoegen → Fibbers Bridge."
+    },
+    "target_not_rgb": {
+      "message": "{target} kan geen RGB-kleur aannemen — kies een lamp met een kleurmodus (rgb / rgbw / hs)."
+    },
+    "macro_arg_missing": {
+      "message": "Macro mist argument '{name}'."
+    },
+    "macro_arg_not_int": {
+      "message": "Argument '{name}' moet een geheel getal zijn, kreeg {value}."
+    },
+    "macro_arg_out_of_range": {
+      "message": "Argument '{name}' moet tussen {low} en {high} liggen, kreeg {value}."
+    },
+    "macro_not_found": {
+      "message": "Geen macro '{name}' voor deze tv."
+    },
+    "bad_key_step": {
+      "message": "Ongeldige toetsstap: {error}"
+    },
+    "unknown_device": {
+      "message": "Onbekend device_id: {device_id}"
+    },
+    "atv_not_set_up": {
+      "message": "De Apple TV-integratie is niet ingesteld in Home Assistant."
+    },
+    "atv_not_found": {
+      "message": "Geen verbonden Apple TV voor apparaat {device_id} — staat hij aan en is hij gekoppeld via het Companion-protocol (tvOS 15+)?"
+    },
+    "atv_feature_unsupported": {
+      "message": "Deze Apple TV ondersteunt {feature} niet (vereist het Companion-protocol / tvOS 15+)."
+    },
+    "atv_command_failed": {
+      "message": "Apple TV {what} mislukt: {error}"
+    },
+    "atv_key_no_action": {
+      "message": "{key} kent geen actie; alleen {keys} wel."
+    },
+    "atv_no_companion": {
+      "message": "Geen Companion-verbinding met Apple TV {device_id} — is hij gekoppeld via het Companion-protocol (tvOS 15+)?"
+    },
+    "notebook_not_found": {
+      "message": "Onbekend notitieboek: {notebook}"
+    },
+    "notebook_empty": {
+      "message": "Dit notitieboek heeft geen regels om te annoteren."
+    },
+    "entry_not_found": {
+      "message": "Onbekende regel: {entry}"
+    },
+    "macro_name_invalid": {
+      "message": "Macronaam {name} moet 1-64 tekens a-z, 0-9, _ en - zijn."
+    },
+    "macro_name_outside": {
+      "message": "Macronaam {name} valt buiten de macromap."
+    },
+    "probe_keys_missing": {
+      "message": "remote_key heeft toetsen of een commando nodig."
+    },
+    "probe_service_invalid": {
+      "message": "{service}: {error}"
+    },
+    "probe_kind_unknown": {
+      "message": "Onbekend probetype: {kind}"
+    },
+    "field_required": {
+      "message": "{field} is verplicht."
+    },
+    "bad_query": {
+      "message": "Die vraag kan niet beantwoord worden: {error}."
+    },
+    "goal_date_past": {
+      "message": "goal_date moet na vandaag liggen."
+    },
+    "date_out_of_range": {
+      "message": "De datum mag hooguit {back} dagen terug en {ahead} vooruit liggen."
+    },
+    "no_category": {
+      "message": "Er is geen categorie {category}."
+    },
+    "no_transaction": {
+      "message": "Er is geen transactie {id}."
+    },
+    "end_before_start": {
+      "message": "end_date ligt voor start_date."
+    }
+  },
+  "config_subentries": {
+    "category": {
+      "entry_type": "Categorie",
+      "initiate_flow": {
+        "user": "Categorie toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Categorie toevoegen",
+          "data": {
+            "name": "Naam",
+            "icon": "Icoon",
+            "keywords": "Trefwoorden",
+            "order": "Volgorde"
+          },
+          "data_description": {
+            "keywords": "Woorden in de tegenpartij of omschrijving; een * aan het eind past op het begin van een woord. Het langste passende trefwoord wint."
+          }
+        },
+        "reconfigure": {
+          "title": "Categorie",
+          "data": {
+            "name": "Naam",
+            "icon": "Icoon",
+            "keywords": "Trefwoorden",
+            "order": "Volgorde"
+          },
+          "data_description": {
+            "keywords": "Woorden in de tegenpartij of omschrijving; een * aan het eind past op het begin van een woord. Het langste passende trefwoord wint."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "amount_rule": {
+      "entry_type": "Bedragregel",
+      "initiate_flow": {
+        "user": "Bedragregel toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Bedragregel toevoegen",
+          "data": {
+            "category": "Categorie",
+            "keywords": "Trefwoorden",
+            "amounts": "Precieze bedragen",
+            "min": "Van",
+            "max": "Tot"
+          },
+          "data_description": {
+            "amounts": "Betalingen van precies deze bedragen; of geef een bereik met Van en Tot. Bedragregels gaan voor trefwoorden."
+          }
+        },
+        "reconfigure": {
+          "title": "Bedragregel",
+          "data": {
+            "category": "Categorie",
+            "keywords": "Trefwoorden",
+            "amounts": "Precieze bedragen",
+            "min": "Van",
+            "max": "Tot"
+          },
+          "data_description": {
+            "amounts": "Betalingen van precies deze bedragen; of geef een bereik met Van en Tot. Bedragregels gaan voor trefwoorden."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "store": {
+      "entry_type": "Winkelketen",
+      "initiate_flow": {
+        "user": "Winkelketen toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Winkelketen toevoegen",
+          "data": {
+            "name": "Keten",
+            "needles": "Woorden in de winkelnaam"
+          }
+        },
+        "reconfigure": {
+          "title": "Winkelketen",
+          "data": {
+            "name": "Keten",
+            "needles": "Woorden in de winkelnaam"
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "own_account": {
+      "entry_type": "Eigen rekening elders",
+      "initiate_flow": {
+        "user": "Eigen rekening toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Eigen rekening toevoegen",
+          "data": {
+            "name": "Naam",
+            "match": "Namen of IBANs"
+          },
+          "data_description": {
+            "match": "Geld van en naar deze is een eigen overboeking. Uitgaven vanaf deze rekeningen zie je dan niet."
+          }
+        },
+        "reconfigure": {
+          "title": "Eigen rekening elders",
+          "data": {
+            "name": "Naam",
+            "match": "Namen of IBANs"
+          },
+          "data_description": {
+            "match": "Geld van en naar deze is een eigen overboeking. Uitgaven vanaf deze rekeningen zie je dan niet."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "savings_account": {
+      "entry_type": "Naam spaarrekening",
+      "initiate_flow": {
+        "user": "Spaarrekening een naam geven"
+      },
+      "step": {
+        "user": {
+          "title": "Spaarrekening een naam geven",
+          "data": {
+            "account": "Spaarrekening",
+            "name": "Naam"
+          }
+        },
+        "reconfigure": {
+          "title": "Naam spaarrekening",
+          "data": {
+            "account": "Spaarrekening",
+            "name": "Naam"
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
+    },
+    "fixed_cost": {
+      "entry_type": "Correctie vaste last",
+      "initiate_flow": {
+        "user": "Correctie vaste last toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Correctie vaste last toevoegen",
+          "data": {
+            "name": "Naam",
+            "match": "Gevonden als",
+            "ignore": "Weglaten",
+            "day": "Dag van de maand",
+            "amount": "Bedrag",
+            "owner": "Van wie"
+          },
+          "data_description": {
+            "match": "De naam waaronder hij gevonden is; leeg: gelijk aan Naam. Met een dag en een bedrag is het een eigen vaste last."
+          }
+        },
+        "reconfigure": {
+          "title": "Correctie vaste last",
+          "data": {
+            "name": "Naam",
+            "match": "Gevonden als",
+            "ignore": "Weglaten",
+            "day": "Dag van de maand",
+            "amount": "Bedrag",
+            "owner": "Van wie"
+          },
+          "data_description": {
+            "match": "De naam waaronder hij gevonden is; leeg: gelijk aan Naam. Met een dag en een bedrag is het een eigen vaste last."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Geef een naam.",
+        "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
+        "invalid_keywords": "Geef minstens één woord.",
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      },
+      "abort": {
+        "reconfigure_successful": "Opgeslagen."
+      }
     }
   }
 }

@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from ..actions import Service, ws_twin
-from ..const import APPLE_TV_DOMAIN, ATV_ACTION_KEYS, ATV_KEYS
+from ..const import APPLE_TV_DOMAIN, ATV_ACTION_KEYS, ATV_KEYS, DOMAIN
 from ..runtime import bridge_data
 from . import touch
 from .touch import lane_for
@@ -59,10 +59,14 @@ def resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
     """
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
-        raise ServiceValidationError(f"Unknown device_id: {device_id}")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_device",
+            translation_placeholders={"device_id": device_id},
+        )
 
     if not hass.config_entries.async_entries(APPLE_TV_DOMAIN):
-        raise ServiceValidationError("The Apple TV integration is not set up in Home Assistant.")
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="atv_not_set_up")
 
     # HA 2026.10 gives a device one config entry and deprecates `config_entries`.
     entry_ids = (
@@ -77,8 +81,9 @@ def resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
             return atv
 
     raise ServiceValidationError(
-        f"No connected Apple TV for device {device_id} — is it powered on and "
-        "paired via the Companion protocol (tvOS 15+)?"
+        translation_domain=DOMAIN,
+        translation_key="atv_not_found",
+        translation_placeholders={"device_id": device_id},
     )
 
 
@@ -90,8 +95,9 @@ def _require_feature(atv: Any, feature_name: str) -> None:
         [FeatureState.Unsupported, FeatureState.Unavailable], FeatureName[feature_name]
     ):
         raise ServiceValidationError(
-            f"This Apple TV does not support {feature_name} "
-            "(needs the Companion protocol / tvOS 15+)."
+            translation_domain=DOMAIN,
+            translation_key="atv_feature_unsupported",
+            translation_placeholders={"feature": feature_name},
         )
 
 
@@ -125,7 +131,11 @@ async def _on_lane(
     try:
         await run(lane_for(bridge_data(hass).touch_lanes, device_id))
     except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
-        raise HomeAssistantError(f"Apple TV {what} failed: {err!r}") from err
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="atv_command_failed",
+            translation_placeholders={"what": what, "error": repr(err)},
+        ) from err
 
 
 async def _atv_swipe(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
@@ -173,14 +183,19 @@ async def _atv_key(hass: HomeAssistant, data: dict[str, Any], context: Context) 
 
     key = data["key"]
     if "action" in data and key not in ATV_ACTION_KEYS:
-        raise ServiceValidationError(f"{key} takes no action; only {', '.join(ATV_ACTION_KEYS)} do")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="atv_key_no_action",
+            translation_placeholders={"key": key, "keys": ", ".join(ATV_ACTION_KEYS)},
+        )
     device_id = data["device_id"]
     atv = resolve_atv(hass, device_id)
     remote_control = atv.remote_control.get(Protocol.Companion)
     if remote_control is None:
         raise ServiceValidationError(
-            f"No Companion connection to Apple TV {device_id} — is it paired via the "
-            "Companion protocol (tvOS 15+)?"
+            translation_domain=DOMAIN,
+            translation_key="atv_no_companion",
+            translation_placeholders={"device_id": device_id},
         )
     _require_feature(atv, ATV_KEYS[key])
     args = (_input_action(data),) if key in ATV_ACTION_KEYS else ()

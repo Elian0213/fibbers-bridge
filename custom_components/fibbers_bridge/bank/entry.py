@@ -18,12 +18,10 @@ from ..household.data import (
 )
 from .api import InvalidPrivateKey
 from .coordinator import BankConfigEntry, BankCoordinator, async_remove_bank
-from .settings import async_load_settings
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BankConfigEntry) -> bool:
     """Start syncing one bank login; its accounts join the household."""
-    await async_load_settings(hass)
     data = await async_finance(hass)
     coordinator = data.banks[entry.entry_id] = BankCoordinator(hass, entry, data)
 

@@ -10,19 +10,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util.hass_dict import HassKey
 
-from ..bank.settings import settings
 from ..bank.store import FILENAME, TransactionStore
 from ..const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
 from ..finance.household import Household, build
+from ..finance.merchants import masked_number
 from ..finance.payday import Period
-from ..finance.transactions import Names, names
+from ..finance.redact import mask_iban
+from ..finance.transactions import Names, names, savings_name
 from .config import HouseholdConfig
 
 if TYPE_CHECKING:
@@ -120,17 +122,79 @@ def async_rebuild_home(hass: HomeAssistant) -> None:
         (bank.member for bank in banks),
         config.joint_name,
         config.savings_prefix,
-        settings(hass).own_ibans(),
+        config.own_ibans,
         config.savings_account,
     )
     for bank in banks:
         bank.rederive()
 
 
+def config(hass: HomeAssistant) -> HouseholdConfig:
+    """The household entry's settings; the defaults while there is none."""
+    data = hass.data.get(FINANCE)
+    return data.config if data is not None and data.config is not None else HouseholdConfig()
+
+
 def account_names(hass: HomeAssistant) -> Names:
     """How transactions name the household's accounts and categories."""
-    store = settings(hass)
     data = hass.data.get(FINANCE)
+    settings = config(hass)
     return names(
-        data.home if data else Household(), store.savings_pattern, store.labels(), store.savings_names()
+        data.home if data else Household(), settings.savings_pattern, settings.labels(), settings.savings_names
     )
+
+
+def loaded_banks(hass: HomeAssistant, entry_id: str | None = None) -> list[BankCoordinator]:
+    """Loaded bank coordinators, or the one for `entry_id`."""
+    found = [
+        entry.runtime_data
+        for entry in bank_entries(hass)
+        if entry.state is ConfigEntryState.LOADED and entry_id in (None, entry.entry_id)
+    ]
+    if not found:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_bank")
+    return found
+
+
+def loaded_household(hass: HomeAssistant) -> HouseholdCoordinator:
+    """The household coordinator, once it has worked something out."""
+    data = hass.data.get(FINANCE)
+    if data is None or data.household is None or data.household.data is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_household")
+    return data.household
+
+
+def savings_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Every own savings account: linked ones, and those only transfers name.
+    Numbers are masked."""
+    data = hass.data.get(FINANCE)
+    if data is None:
+        return []
+    home, settings = data.home, config(hass)
+    known = settings.savings_names
+    out: list[dict[str, Any]] = [
+        {
+            "id": a.key,
+            "name": known.get(a.key) or a.label,
+            "number": mask_iban(a.iban) if a.iban else None,
+            "linked": True,
+            "renamed": a.key in known,
+        }
+        for a in home.accounts
+        if a.role == "savings"
+    ]
+    seen: dict[str, str] = {}
+    for bank in data.banks.values():
+        for key, number in bank.savings_numbers().items():
+            seen.setdefault(key, number)
+    out += [
+        {
+            "id": key,
+            "name": known.get(key) or savings_name(number, home.savings_name),
+            "number": masked_number(number),
+            "linked": False,
+            "renamed": key in known,
+        }
+        for key, number in sorted(seen.items(), key=lambda kv: kv[1])
+    ]
+    return out

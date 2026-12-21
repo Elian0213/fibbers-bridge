@@ -141,13 +141,10 @@ OPT_SAVINGS_ACCOUNT = "savings_account"
 OPT_PAYDAY_ENTITY = "payday_entity"
 OPT_PAYDAY_DAY = "payday_day"
 OPT_UPDATE_HOURS = "update_hours"
-OPT_RULES = "rules"
-OPT_EXTRA_OWN_IBANS = "extra_own_ibans"
 OPT_PAYDAY_SHIFT = "payday_shift"
 OPT_HOLIDAY_COUNTRY = "holiday_country"
 OPT_DECEMBER_DAY = "december_day"
 OPT_DECEMBER_WEEKDAY = "december_weekday"
-OPT_STORE_BRANDS = "store_brands"
 OPT_SAVINGS_PATTERN = "savings_pattern"
 # The partner this entry is, and the role of each account (options step "person")
 OPT_PERSON_NAME = "person_name"
@@ -158,31 +155,27 @@ OPT_INCOME_AMOUNT = "income_amount"
 OPT_ALLOWANCE_MATCH = "allowance_match"
 OPT_ALLOWANCE_DAY = "allowance_day"
 OPT_ALLOWANCE_PERSON = "allowance_person"
-# The household entry's options. Until 0.14 these were on the oldest bank entry,
-# which is where the migration reads them (HOUSEHOLD_OPTIONS).
+# The household entry's options
 OPT_GOAL_AMOUNT = "goal_amount"
 OPT_GOAL_DATE = "goal_date"
 OPT_MAIN_EARNER = "main_earner"
-OPT_FIXED_COSTS = "fixed_costs"
 OPT_SAVINGS_ANCHOR_AMOUNT = "savings_anchor_amount"
 OPT_SAVINGS_ANCHOR_DATE = "savings_anchor_date"
 OPT_TIGHT_THRESHOLD = "tight_threshold"
 OPT_JOINT_NAME = "joint_account_name"
 OPT_SAVINGS_NAME = "savings_account_name"
 
-HOUSEHOLD_OPTIONS = (
-    OPT_GOAL_AMOUNT,
-    OPT_GOAL_DATE,
-    OPT_MAIN_EARNER,
-    OPT_FIXED_COSTS,
-    OPT_SAVINGS_ANCHOR_AMOUNT,
-    OPT_SAVINGS_ANCHOR_DATE,
-    OPT_TIGHT_THRESHOLD,
-    OPT_JOINT_NAME,
-    OPT_SAVINGS_NAME,
-    OPT_SAVINGS_ACCOUNT,
-    OPT_HOLIDAY_COUNTRY,
-)
+OPT_TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far off its row's average is flagged
+OPT_TABLE_MIN = "table_threshold_min"  # and at least this much
+
+# The household entry's lists, as config subentries.
+SUB_CATEGORY = "category"
+SUB_AMOUNT_RULE = "amount_rule"
+SUB_STORE = "store"
+SUB_OWN_ACCOUNT = "own_account"
+SUB_SAVINGS_ACCOUNT = "savings_account"
+SUB_FIXED_COST = "fixed_cost"
+
 
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
@@ -207,22 +200,10 @@ BANK_STORAGE_VERSION = 1
 BANK_HISTORY_DAYS = 400  # what the first fetch asks for
 BANK_MAX_PERIODS = 13  # salary periods (and months) bank_periods and bank_query reach back
 BANK_DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
-MIGRATION_DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/MIGRATION.md"
 CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
 DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
 REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends
 MAX_KEY_FILE_BYTES = 32 * 1024
 ISSUE_CONSENT_EXPIRING = "consent_expiring"
 ISSUE_KEY_REJECTED = "key_rejected"
-ISSUE_ENTITIES_REPLACED = "entities_replaced"
 
-# Bank options of entry minor version 1: renamed, and dropped with the wallets and
-# plans. async_migrate_entry maps them for minor version 2.
-RENAMED_OPTIONS = {"own_ibans": OPT_EXTRA_OWN_IBANS, "salary_keywords": OPT_INCOME_MATCH}
-REMOVED_OPTIONS = (
-    "household_income",
-    "fixed_categories",
-    "savings_balance_entity",
-    "plan_entity",
-    "budget_pattern",
-)

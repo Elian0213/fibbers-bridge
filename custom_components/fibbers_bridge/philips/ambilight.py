@@ -370,10 +370,7 @@ def get_source(hass: HomeAssistant, entry_id: str) -> AmbilightSource:
     """Return a registered source or raise a clear error."""
     source = next((s for s in sources(hass) if s.entry_id == entry_id), None)
     if source is None:
-        raise ServiceValidationError(
-            "That Philips Ambilight TV is not set up. Add it via "
-            "Settings → Devices & Services → Add Integration → Fibbers Bridge."
-        )
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="tv_not_set_up")
     return source
 
 
@@ -402,8 +399,9 @@ async def start_sync(
     source = get_source(hass, entry_id)
     if not target_supports_rgb(hass, target):
         raise ServiceValidationError(
-            f"{target} can't accept an RGB colour — pick a light with a colour "
-            "mode (rgb / rgbw / hs)."
+            translation_domain=DOMAIN,
+            translation_key="target_not_rgb",
+            translation_placeholders={"target": target},
         )
     syncs = bridge_data(hass).syncs
     existing = syncs.get(target)

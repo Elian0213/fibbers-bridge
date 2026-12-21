@@ -96,19 +96,32 @@ def _validate_args(spec: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]
     resolved: dict[str, Any] = {}
     for name, rule in (spec or {}).items():
         if name not in args:
-            raise ServiceValidationError(f"macro needs argument '{name}'")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="macro_arg_missing",
+                translation_placeholders={"name": name},
+            )
         value = args[name]
         if rule.get("type") == "int":
             try:
                 value = int(value)
             except (TypeError, ValueError) as err:
                 raise ServiceValidationError(
-                    f"argument '{name}' must be an integer, got {value!r}"
+                    translation_domain=DOMAIN,
+                    translation_key="macro_arg_not_int",
+                    translation_placeholders={"name": name, "value": repr(value)},
                 ) from err
             low, high = rule.get("min"), rule.get("max")
             if (low is not None and value < low) or (high is not None and value > high):
                 raise ServiceValidationError(
-                    f"argument '{name}' must be {low}..{high}, got {value}"
+                    translation_domain=DOMAIN,
+                    translation_key="macro_arg_out_of_range",
+                    translation_placeholders={
+                        "name": name,
+                        "low": str(low),
+                        "high": str(high),
+                        "value": str(value),
+                    },
                 )
         resolved[name] = value
     return resolved
@@ -130,7 +143,11 @@ async def run_macro(
     macros = await hass.async_add_executor_job(_collect, hass, source)
     macro = macros.get(name)
     if macro is None:
-        raise ServiceValidationError(f"No macro '{name}' for this TV.")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="macro_not_found",
+            translation_placeholders={"name": name},
+        )
     resolved = _validate_args(macro.get("args") or {}, args or {})
     steps = _resolve(macro.get("steps") or [], resolved)
     result = await remote.send_keys(

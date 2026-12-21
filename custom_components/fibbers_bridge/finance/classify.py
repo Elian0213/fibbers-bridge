@@ -1,7 +1,5 @@
-"""Pure bank logic: normalise transactions, categorise and classify them.
-
-The category totals feed `sensor.bank_<category>_periode` (spent this pay period,
-with `transactions: [{date, amount, shop}]`).
+"""Normalise the bank's transactions and tell what each one is: spending, a
+refund, a reimbursement, an own or savings transfer, salary or extra income.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -18,312 +16,10 @@ from typing import Any
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
 from .merchants import SAVINGS_RE, clean_name, parse_time, savings_key, savings_number
 from .redact import redact
-
-# The Fibbers finance categories, in display order. `overig` is the fallback.
-CATEGORIES: tuple[str, ...] = (
-    "betaalverzoek",
-    "wonen",
-    "vaste_lasten",
-    "boodschappen",
-    "bezorgd",
-    "eten_buiten",
-    "drogist_apotheek",
-    "kleding",
-    "winkelen",
-    "uitjes",
-    "vervoer",
-    "bankkosten",
-    "eenmalig",
-    "overig",
-)
-FALLBACK_CATEGORY = "overig"
-
-# Default rules, one line per category: `category: keyword, keyword, …`.
-# A keyword matches the counterparty name or the description, case-insensitive,
-# on word boundaries (so "ns" matches "NS Groep" but not "Hornbach"). A keyword
-# ending in `*` matches words starting with it ("ns*" matches "NSDorpstad"), which
-# also catches a glued store number or a plural. Only national chains and generic
-# words: no local shops. Payment requests come first, so a Tikkie for a dinner
-# stays a payment request. Everyone edits them in the options.
-DEFAULT_RULES = """\
-betaalverzoek: tikkie, betaalverzoek*, bunq.me, payment request*
-wonen: huur, hypotheek*, vve, woonstichting*, woningstichting*, woningcorporatie*, servicekosten
-vaste_lasten: vattenfall*, eneco*, essent*, greenchoice*, vandebron*, budget energie, energiedirect*, oxxio*, ziggo*, kpn*, odido*, t-mobile, vodafone*, simyo*, lebara*, youfone*, netflix*, spotify*, disney*, videoland*, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis*, ditzo*, ohra*, interpolis*, centraal beheer, fbto*, univé, unive, anwb*, drinkwater*, waterbedrijf*, waterschap*, gemeente*, belastingen, duo, dienst uitvoering onderwijs, het cak, infomedics*
-boodschappen: albert heijn*, ah to go, jumbo*, lidl*, aldi*, plus, dirk, dekamarkt*, nettorama*, coop, spar, vomar*, hoogvliet*, picnic*, ekoplaza*, crisp, poiesz*, jan linders, makro*, sligro*, flink, kaufland*, supermarkt*
-bezorgd: thuisbezorgd*, takeaway*, uber eats, deliveroo*, just eat, domino*, new york pizza
-eten_buiten: mcdonald*, burger king, kfc, starbucks*, subway*, febo*, restaurant*, eetcafe*, café, cafe, brasserie*, pizzeria*, sushi*, lunchroom*, bakkerij*, catering*, snackbar*, cafetaria*
-drogist_apotheek: kruidvat*, etos*, trekpleister*, da drogist, holland & barrett, apotheek*, pharmacy, drogist*
-kleding: zara*, h&m, primark*, c&a, uniqlo*, zalando*, about you, we fashion, jack & jones, scotch & soda, shoeby*, nike*, adidas*, vans, van haren, omoda*, the sting
-winkelen: bol.com, amazon*, coolblue*, mediamarkt*, action, hema, ikea*, blokker*, gamma*, praxis*, karwei*, hornbach*, wehkamp*, aliexpress*, temu, shein*, kwantum*, xenos*, flying tiger, intertoys*, bruna*, ako, bouwmarkt*, intratuin*, rituals*
-uitjes: pathe*, pathé, vue, kinepolis*, efteling*, walibi*, ticketmaster*, eventim*, paylogic*, ticketswap*, see tickets, museum*, dierentuin*, bowling*, escape room*
-vervoer: ns, ns*, ns groep, ov-chipkaart, ovpay, ov-pay, translink*, arriva*, connexxion*, qbuzz*, keolis*, shell*, bp, esso*, tango, tinq*, texaco*, totalenergies*, avia, gulf, q-park*, parkmobile*, yellowbrick*, easypark*, parkeren*, swapfiets*, uber, bolt, felyx*, greenwheels*, mywheels*, snappcar*
-bankkosten: bankkosten, betaalpakket*, kosten rekening, kosten betaalrekening, debetrente, rente, bank fee*, account fee*, interest
-eenmalig:
-overig:
-"""
-# Categories added to the defaults in 0.13, appended to rules people had edited.
-NEW_IN_V2 = ("betaalverzoek", "bezorgd", "drogist_apotheek", "bankkosten")
-
-# The defaults until 0.12: stored rules equal to these become the new defaults.
-RULES_V1 = """\
-wonen: huur, hypotheek, vve, woonstichting, woningstichting, ymere, eigen haard, de alliantie, vestia, portaal, mitros
-vaste_lasten: vattenfall, eneco, essent, greenchoice, vandebron, budget energie, energiedirect, oxxio, ziggo, kpn, odido, t-mobile, vodafone, simyo, lebara, youfone, netflix, spotify, disney, videoland, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis, ditzo, ohra, interpolis, centraal beheer, fbto, univé, unive, anwb, waternet, vitens, evides, dunea, brabant water, pwn, oasen, waterschap, gemeente, duo, dienst uitvoering onderwijs, het cak, infomedics, kosten ing
-boodschappen: albert heijn, ah to go, jumbo, lidl, aldi, plus, dirk, dekamarkt, nettorama, coop, spar, vomar, hoogvliet, picnic, ekoplaza, crisp, poiesz, jan linders, boni, makro, sligro, flink, getir, kaufland
-eten_buiten: thuisbezorgd, takeaway, uber eats, deliveroo, mcdonald, mcdonalds, burger king, kfc, domino, new york pizza, starbucks, subway, febo, restaurant, eetcafe, café, cafe, brasserie, pizzeria, sushi, lunchroom, bakkerij, catering
-kleding: zara, h&m, primark, c&a, uniqlo, zalando, about you, we fashion, jack & jones, scotch & soda, shoeby, nike, adidas, vans, schuurman schoenen, van haren, omoda, the sting
-winkelen: bol.com, amazon, coolblue, mediamarkt, action, hema, ikea, blokker, kruidvat, etos, trekpleister, gamma, praxis, karwei, hornbach, wehkamp, aliexpress, temu, shein, kwantum, xenos, flying tiger, intertoys, bruna, ako, bouwmarkt, intratuin, mms online, rituals, galeria
-uitjes: pathe, pathé, vue, kinepolis, efteling, walibi, ticketmaster, eventim, paylogic, ticketswap, see tickets, museum, dierentuin, artis, blijdorp, bowling, escape room
-vervoer: ns, ns*, ns groep, ov-chipkaart, translink, gvb, ret, htm, arriva, connexxion, qbuzz, keolis, ebs, shell, bp, esso, tango, tinq, texaco, totalenergies, avia, gulf, q-park, parkmobile, yellowbrick, easypark, swapfiets, uber, bolt, felyx, greenwheels, mywheels, snappcar
-eenmalig:
-overig:
-"""
-
-# Card-network merchant category codes, used when no keyword matched.
-MCC_CATEGORIES: dict[str, str] = {
-    **dict.fromkeys(("5411", "5422", "5441", "5451", "5462", "5499"), "boodschappen"),
-    **dict.fromkeys(("5811", "5812", "5813", "5814"), "eten_buiten"),
-    **dict.fromkeys(
-        ("5611", "5621", "5631", "5641", "5651", "5655", "5661", "5681", "5691", "5699"),
-        "kleding",
-    ),
-    **dict.fromkeys(
-        ("4111", "4112", "4121", "4131", "4784", "5172", "5541", "5542", "5552", "7523"),
-        "vervoer",
-    ),
-    **dict.fromkeys(("7832", "7841", "7922", "7929", "7991", "7996", "7998", "7999"), "uitjes"),
-    **dict.fromkeys(("4814", "4899", "4900"), "vaste_lasten"),
-    **dict.fromkeys(("5200", "5211", "5251", "5311", "5331", "5712", "5732", "5942", "5945", "5999"), "winkelen"),
-    **dict.fromkeys(("5122", "5912"), "drogist_apotheek"),
-}
+from .rules import FALLBACK_CATEGORY, Rules, matches_any
 
 # Words in an incoming payment's description that mark it as salary.
 DEFAULT_SALARY_KEYWORDS = "salaris, loon, salary, wage, payroll"
-
-_SLUG_RE = re.compile(r"[^a-z0-9_]+")
-
-
-def slug(text: str) -> str:
-    """`Eten buiten` → `eten_buiten`; the form used in entity ids."""
-    return _SLUG_RE.sub("_", text.strip().lower()).strip("_")
-
-
-# --- rules -----------------------------------------------------------------------
-
-
-@dataclass(slots=True, frozen=True)
-class Rule:
-    category: str
-    pattern: re.Pattern[str]
-    keyword: str  # as written: `lidl`, `parking @2.50|3.00`, `[fuel] @40-80`
-    amounts: tuple[float, ...] = ()  # exact absolute amounts
-    low: float | None = None  # an absolute amount range, both ends included
-    high: float | None = None
-
-    @property
-    def by_amount(self) -> bool:
-        return bool(self.amounts) or self.low is not None
-
-    def matches(self, haystack: str, amount: float) -> bool:
-        if not self.pattern.search(haystack):
-            return False
-        size = money(abs(amount))
-        if self.amounts:
-            return size in self.amounts
-        if self.low is not None and self.high is not None:
-            return self.low <= size <= self.high
-        return True
-
-
-# Shops of one kind, for `[group]` in a rule; a `[name]: kw, kw` line in the
-# rules adds to them or defines new ones.
-DEFAULT_GROUPS: dict[str, tuple[str, ...]] = {
-    "fuel": ("shell", "bp", "esso", "tango", "tinq", "texaco", "totalenergies", "avia", "gulf", "argos"),
-    "public_transport": ("ns", "ns groep", "ov-chipkaart", "ovpay", "translink", "arriva", "connexxion", "qbuzz", "keolis"),
-    "pharmacy": ("apotheek", "pharmacy", "kruidvat", "etos", "trekpleister", "da drogist", "holland & barrett"),
-    "supermarket": ("albert heijn", "jumbo", "lidl", "aldi", "plus", "dirk", "coop", "spar", "picnic", "vomar", "hoogvliet"),
-}
-_GROUP_RE = re.compile(r"^\[([a-z0-9_ ]+)\]$")
-_AMOUNT_RE = re.compile(r"^\d+(?:\.\d{1,2})?$")
-
-
-class RulesError(ValueError):
-    """The rules text could not be parsed; the message names the line."""
-
-
-def parse_keywords(text: str) -> list[str]:
-    return [k.strip().lower() for k in re.split(r"[,\n]", text or "") if k.strip()]
-
-
-def _keyword_pattern(keyword: str) -> re.Pattern[str]:
-    """Word-ish boundaries that also work around "&", "." and "/" in names.
-
-    `&` matches with or without spaces around it ("h&m" finds "H & M"), and a
-    trailing `*` makes the keyword a prefix.
-    """
-    prefix = keyword.endswith("*")
-    keyword = keyword.rstrip("*").strip()
-    if not keyword:
-        return re.compile(r"(?!)")
-    body = r"\s*&\s*".join(re.escape(part.strip()) for part in keyword.split("&"))
-    tail = r"[a-z0-9]*" if prefix else r"(?![a-z0-9])"
-    return re.compile(r"(?<![a-z0-9])" + body + tail)
-
-
-def _haystack(tx: Mapping[str, Any]) -> str:
-    # Terminal prefixes glue the name on with a "*" (BCK*SHOP); read it as a space.
-    return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
-
-
-def _amounts(spec: str, lineno: int) -> tuple[tuple[float, ...], float | None, float | None]:
-    """`12.50|13.00` (exact) or `10-15` (a range)."""
-    if "-" in spec:
-        low, _, high = (p.strip() for p in spec.partition("-"))
-        if not (_AMOUNT_RE.match(low) and _AMOUNT_RE.match(high)) or float(low) > float(high):
-            raise RulesError(f"line {lineno}: an amount range looks like @10-15")
-        return (), float(low), float(high)
-    parts = [p.strip() for p in spec.split("|")]
-    if not parts or not all(_AMOUNT_RE.match(p) for p in parts):
-        raise RulesError(f"line {lineno}: amounts look like @12.50 or @12.50|13.00")
-    return tuple(money(float(p)) for p in parts), None, None
-
-
-def _group_pattern(keywords: Iterable[str]) -> re.Pattern[str]:
-    return re.compile("|".join(f"(?:{_keyword_pattern(k).pattern})" for k in keywords) or r"(?!)")
-
-
-def _rule(category: str, token: str, groups: Mapping[str, tuple[str, ...]], lineno: int) -> Rule:
-    """One keyword of a line: `kw`, `kw @12.50|13.00`, `kw @10-15`, `[group] @…`."""
-    word, at, spec = (p.strip() for p in token.partition("@"))
-    amounts, low, high = _amounts(spec, lineno) if at else ((), None, None)
-    if not word:
-        raise RulesError(f"line {lineno}: a keyword before @")
-    if match := _GROUP_RE.match(word):
-        name = slug(match[1])
-        if name not in groups:
-            raise RulesError(f"line {lineno}: no group [{name}]")
-        pattern = _group_pattern(groups[name])
-    else:
-        pattern = _keyword_pattern(word)
-    return Rule(category, pattern, token, amounts, low, high)
-
-
-def parse_rules(text: str) -> tuple[list[Rule], list[str]]:
-    """Parse `category: kw, kw` lines into (ordered rules, categories).
-
-    Categories keep the order they appear in. A category with no keywords still
-    exists (it can be filled by hand or by MCC codes). `overig` is always there.
-    A keyword may take amounts (`parking @2.50|3.00`, `parking @2-5`, on the
-    absolute amount) and may be a `[group]` of shops; `[group]: kw, kw` lines
-    define or extend groups. Rules with amounts are tried before the others.
-    """
-    groups = dict(DEFAULT_GROUPS)
-    lines: list[tuple[int, str, str]] = []
-    for lineno, raw in enumerate((text or "").splitlines(), start=1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if ":" not in line:
-            raise RulesError(f"line {lineno}: expected 'category: keyword, keyword'")
-        name, _, rest = line.partition(":")
-        if match := _GROUP_RE.match(name.strip().lower()):
-            group = slug(match[1])
-            groups[group] = (*groups.get(group, ()), *parse_keywords(rest))
-            continue
-        lines.append((lineno, name, rest))
-    rules: list[Rule] = []
-    categories: list[str] = []
-    for lineno, name, rest in lines:
-        category = slug(name)
-        if not category:
-            raise RulesError(f"line {lineno}: empty category name")
-        if category not in categories:
-            categories.append(category)
-        rules += [_rule(category, keyword, groups, lineno) for keyword in parse_keywords(rest)]
-    if FALLBACK_CATEGORY not in categories:
-        categories.append(FALLBACK_CATEGORY)
-    rules.sort(key=lambda r: not r.by_amount)  # stable: the order within each kind stays
-    return rules, categories
-
-
-def add_keyword(text: str, category: str, keyword: str) -> str:
-    """The rules text with `keyword` added to `category`'s line (or a new line)."""
-    keyword = " ".join(keyword.lower().split())
-    if not keyword or any(ch in keyword for ch in ",:#"):
-        raise RulesError("a keyword can't be empty or contain , : or #")
-    category = slug(category)
-    rules, categories = parse_rules(text)
-    if category not in categories:
-        raise RulesError(f"no category {category!r} in the rules")
-    _rule(category, keyword, {**DEFAULT_GROUPS, **_groups(text)}, 1)  # raises on a bad @ or [group]
-    if any(r.category == category and r.keyword == keyword for r in rules):
-        return text
-    lines = (text or "").splitlines()
-    for i, raw in enumerate(lines):
-        body, hash_, comment = raw.partition("#")
-        name, colon, rest = body.partition(":")
-        if colon and slug(name) == category:
-            joined = f"{rest.rstrip()}, {keyword}" if rest.strip() else f" {keyword}"
-            lines[i] = f"{name}:{joined}" + (f" {hash_}{comment}" if hash_ else "")
-            return "\n".join(lines) + "\n"
-    return "\n".join([*lines, f"{category}: {keyword}"]) + "\n"
-
-
-def upgrade_rules(text: str) -> str:
-    """Rules from before 0.13: the old defaults become the new ones; edited rules
-    get the categories new in 0.13 appended (after the person's own lines, so
-    those still win)."""
-    if text.strip() == RULES_V1.strip():
-        return DEFAULT_RULES
-    _, have = parse_rules(text)
-    new_rules, _ = parse_rules(DEFAULT_RULES)
-    extra = [
-        f"{category}: " + ", ".join(r.keyword for r in new_rules if r.category == category)
-        for category in NEW_IN_V2
-        if category not in have
-    ]
-    return text if not extra else text.rstrip("\n") + "\n" + "\n".join(extra) + "\n"
-
-
-def merge_rules(base: str, other: str) -> str:
-    """`base` with the categories and keywords of `other` it doesn't have yet."""
-    rules, categories = parse_rules(other)
-    _, have = parse_rules(base)
-    text = base
-    for category in categories:
-        if category not in have and category != FALLBACK_CATEGORY:
-            text = text.rstrip("\n") + f"\n{category}:\n"
-            have.append(category)
-    for rule in rules:
-        text = add_keyword(text, rule.category, rule.keyword)
-    return text
-
-
-def _groups(text: str) -> dict[str, tuple[str, ...]]:
-    found: dict[str, tuple[str, ...]] = {}
-    for raw in (text or "").splitlines():
-        name, colon, rest = raw.split("#", 1)[0].partition(":")
-        if colon and (match := _GROUP_RE.match(name.strip().lower())):
-            found[slug(match[1])] = (*found.get(slug(match[1]), ()), *parse_keywords(rest))
-    return found
-
-
-def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str]) -> str:
-    """First matching rule wins (those with amounts first); then the MCC code;
-    then `overig`."""
-    haystack = _haystack(tx)
-    amount = float(tx.get("a") or 0.0)
-    for rule in rules:
-        if rule.matches(haystack, amount):
-            return rule.category
-    mcc = MCC_CATEGORIES.get(str(tx.get("mcc") or ""))
-    if mcc and mcc in categories:
-        return mcc
-    return FALLBACK_CATEGORY
-
-
-def matches_any(tx: Mapping[str, Any], keywords: list[str]) -> bool:
-    haystack = _haystack(tx)
-    return any(_keyword_pattern(k).search(haystack) for k in keywords)
 
 
 # --- transactions ------------------------------------------------------------------
@@ -499,8 +195,7 @@ def override(item: Classified, category: str) -> Classified:
 def classify(
     transactions: dict[str, dict[str, Any]],
     *,
-    rules: list[Rule],
-    categories: list[str],
+    rules: Rules,
     own_ibans: Set[str],
     salary_keywords: list[str],
     savings_ibans: frozenset[str] = frozenset(),
@@ -535,12 +230,12 @@ def classify(
             out.append(Classified(key, tx, "own", None))
             continue
         if tx["a"] < 0:
-            out.append(Classified(key, tx, "spend", categorize(tx, rules, categories)))
+            out.append(Classified(key, tx, "spend", rules.categorize(tx)))
             continue
         if matches_any(tx, salary_keywords):
             out.append(Classified(key, tx, "salary", None))
             continue
-        category = categorize(tx, rules, categories)
+        category = rules.categorize(tx)
         if category != FALLBACK_CATEGORY:
             # Money back from a shop we'd count as spending: a refund.
             out.append(Classified(key, tx, "refund", category))

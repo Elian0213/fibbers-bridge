@@ -25,7 +25,13 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PIN, CONF_USERNAME
 from homeassistant.core import callback
 
@@ -43,6 +49,7 @@ from .const import (
     PAIR_APP_NAME,
 )
 from .household.config_flow import HouseholdFlowMixin, HouseholdOptionsFlow
+from .household.subentry_flow import SUBENTRY_FLOWS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,6 +94,11 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
     @callback
     def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
         return config_entry.data.get(CONF_KIND) in OPTIONS_FLOWS
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
+        return SUBENTRY_FLOWS if config_entry.data.get(CONF_KIND) == KIND_HOUSEHOLD else {}
 
     async def async_step_bridge(
         self, user_input: dict[str, Any] | None = None

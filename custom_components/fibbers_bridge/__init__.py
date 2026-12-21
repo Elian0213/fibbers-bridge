@@ -16,7 +16,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD, REMOVED_OPTIONS, RENAMED_OPTIONS
+from .const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
 from .runtime import bridge_data
 from .services import async_setup_services
 
@@ -62,20 +62,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """1.2: the bank options 0.11 renamed take their new names, and the ones the
-    wallets and plans used go."""
-    if entry.version > 1:
-        return False  # a newer version's entry
-    if entry.minor_version < 2:
-        options = dict(entry.options)
-        if entry.data.get(CONF_KIND) == KIND_BANK:
-            for old, new in RENAMED_OPTIONS.items():
-                if old in options:
-                    options.setdefault(new, options.pop(old))
-            for gone in REMOVED_OPTIONS:
-                options.pop(gone, None)
-        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
-    return True
+    return entry.version <= 1  # refuse a newer version's entry
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

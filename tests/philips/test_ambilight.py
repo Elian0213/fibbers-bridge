@@ -113,8 +113,9 @@ def test_target_supports_rgb(hass: HomeAssistant) -> None:
 
 async def test_start_sync_unknown_source_raises(hass: HomeAssistant) -> None:
     hass.states.async_set("light.rgb", "on", {"supported_color_modes": ["rgb"]})
-    with pytest.raises(ServiceValidationError, match="not set up"):
+    with pytest.raises(ServiceValidationError) as exc:
         await start_sync(hass, entry_id="nope", target="light.rgb")
+    assert exc.value.translation_key == "tv_not_set_up"
 
 
 async def test_start_sync_non_rgb_target_raises(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,5 +124,6 @@ async def test_start_sync_non_rgb_target_raises(hass: HomeAssistant, monkeypatch
     hass.states.async_set(
         "light.dimmable", "on", {"supported_color_modes": ["brightness"]}
     )
-    with pytest.raises(ServiceValidationError, match="RGB colour"):
+    with pytest.raises(ServiceValidationError) as exc:
         await start_sync(hass, entry_id="src", target="light.dimmable")
+    assert exc.value.translation_key == "target_not_rgb"

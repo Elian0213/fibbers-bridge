@@ -10,7 +10,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from ..bank.settings import settings
 from ..const import DOMAIN
 from ..finance import fixed_costs
 from ..finance.health import VERDICTS
@@ -25,7 +24,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HouseholdConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    categories = [CategorySensor(coordinator, category) for category in settings(hass).categories]
+    categories = [CategorySensor(coordinator, c.key, c.label) for c in coordinator.config.rules.categories]
     _free_entity_ids(hass, categories)
     _drop_old_categories(hass, entry, {sensor.unique_id for sensor in categories})
     async_add_entities([DayBudgetSensor(coordinator), MoneyHealthSensor(coordinator), SavingsSensor(coordinator)])
@@ -127,7 +126,7 @@ class DayBudgetSensor(_MoneySensor):
         return {
             **data.day_budget,
             "currency": data.currency,
-            "incomes": [i.as_dict(settings(self.hass).language) for i in data.incomes],
+            "incomes": [i.as_dict() for i in data.incomes],
             "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
             "fixed_costs_due": [d.as_dict() for d in data.fixed_due],
             "fixed_costs_summary": fixed_costs.summary(data.fixed_due),
@@ -160,10 +159,10 @@ class CategorySensor(_MoneySensor):
     _attr_translation_key = "category"
     _unrecorded_attributes = frozenset({"transactions"})
 
-    def __init__(self, coordinator: HouseholdCoordinator, category: str) -> None:
+    def __init__(self, coordinator: HouseholdCoordinator, category: str, label: str) -> None:
         super().__init__(coordinator, f"category_{category}")
         self._category = category
-        self._attr_translation_placeholders = {"category": category.replace("_", " ").capitalize()}
+        self._attr_translation_placeholders = {"category": label}
         self.entity_id = f"sensor.bank_{category}_periode"  # the id the finance cards read
 
     @property

@@ -24,7 +24,6 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from .classify import matches_any
 from .kinds import money
 from .payday import (
     DEFAULT_RULE,
@@ -38,6 +37,7 @@ from .payday import (
     predicted_payday,
     salary_starts,
 )
+from .rules import matches_any
 
 KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
@@ -56,15 +56,6 @@ ALLOWANCE_NAMES = (
     "kindgebonden budget",
     "voorlopige teruggaaf",
 )
-# English names of the allowances, for the cards; `name` stays the Dutch key.
-ALLOWANCE_LABELS_EN = {
-    "zorgtoeslag": "Healthcare allowance",
-    "huurtoeslag": "Rent allowance",
-    "kinderopvangtoeslag": "Childcare allowance",
-    "kindgebonden budget": "Child budget",
-    "voorlopige teruggaaf": "Provisional tax refund",
-    "toeslag": "Allowance",
-}
 MONTHLY_GAP = (20, 45)  # days between the last two payments
 STOPPED_AFTER = 62  # days since the last payment
 
@@ -97,15 +88,7 @@ class Income:
     def last_date(self) -> date | None:
         return self.starts[-1] if self.starts else None
 
-    def label(self, lang: str = "nl") -> str | None:
-        """The allowance's name in `lang` (`en` or `nl`); None for a salary."""
-        if self.name is None:
-            return None
-        if lang == "en":
-            return ALLOWANCE_LABELS_EN.get(self.name, self.name.capitalize())
-        return self.name.capitalize()
-
-    def as_dict(self, lang: str = "nl") -> dict[str, Any]:
+    def as_dict(self) -> dict[str, Any]:
         last = self.last_date
         return {
             "person": self.person,
@@ -116,7 +99,6 @@ class Income:
             "amount": self.amount,
             "late": self.late,
             "name": self.name,
-            "label": self.label(lang),
         }
 
 

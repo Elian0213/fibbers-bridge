@@ -8,10 +8,11 @@ from homeassistant.core import HomeAssistant, callback
 from .actions import register_services
 from .appletv import services as appletv
 from .bank import services as bank
+from .household import services as household
 from .philips import services as philips
 from .probe import services as probe
 
-AREAS = (appletv, philips, probe, bank)
+AREAS = (appletv, philips, probe, bank, household)
 
 
 @callback

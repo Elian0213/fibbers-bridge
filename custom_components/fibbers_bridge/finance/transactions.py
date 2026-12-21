@@ -129,12 +129,16 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
     }
 
 
+def sort_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (row["date"], row["time"] or "", row["id"])
+
+
 def items(
     pairs: Iterable[tuple[str, Classified]], names: Names, currency: str
 ) -> list[dict[str, Any]]:
     """Newest first."""
     out = [to_item(account, item, names, currency) for account, item in pairs]
-    out.sort(key=lambda t: (t["date"], t["time"] or "", t["id"]), reverse=True)
+    out.sort(key=sort_key, reverse=True)
     return out
 
 

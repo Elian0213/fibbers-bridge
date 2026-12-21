@@ -6,6 +6,7 @@ Dutch. No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 import re
 from typing import Any
@@ -132,6 +133,15 @@ class BrandsError(ValueError):
     """A store-brand line that isn't `needle: Brand`."""
 
 
+def _needle(needle: str) -> re.Pattern[str]:
+    return re.compile(r"(?<![a-z0-9])" + re.escape(_SPACES_RE.sub(" ", needle.strip().lower())) + r"(?![a-z])")
+
+
+def brands(pairs: Iterable[tuple[str, str]]) -> Brands:
+    """(needle, brand) pairs; the first matching needle wins."""
+    return tuple((_needle(needle), brand) for needle, brand in pairs if needle.strip() and brand.strip())
+
+
 def parse_brands(text: str) -> Brands:
     """`needle: Brand` lines → (pattern, brand); blank lines and `#` comments skipped."""
     out = []
@@ -143,7 +153,7 @@ def parse_brands(text: str) -> Brands:
         needle, brand = _SPACES_RE.sub(" ", needle.strip().lower()), brand.strip()
         if not colon or not needle or not brand:
             raise BrandsError(f"line {number}: expected `needle: Brand`")
-        out.append((re.compile(r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z])"), brand))
+        out.append((_needle(needle), brand))
     return tuple(out)
 
 

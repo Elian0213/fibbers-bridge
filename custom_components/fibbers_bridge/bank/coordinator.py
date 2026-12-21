@@ -21,7 +21,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ServiceValidationError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
@@ -70,7 +70,8 @@ from ..const import (
 from ..finance import classify, income, merchants, payday, query, transactions as txview
 from ..finance.household import Member, account_key, account_label, account_tail
 from ..finance.kinds import DEFAULT_CURRENCY
-from ..finance.redact import redact
+from ..finance.rules import matches_any, split
+from ..household.config import HouseholdConfig
 from ..household.data import FinanceData, account_names
 from .api import (
     MAX_TRANSACTION_PAGES,
@@ -81,8 +82,7 @@ from .api import (
     EnableBankingRateLimited,
     load_private_key,
 )
-from .settings import settings
-from .store import FILENAME, Rows
+from .store import Rows
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -153,7 +153,7 @@ def income_rules(
     gap = int(options.get(OPT_INCOME_MIN_GAP_DAYS) or payday.MIN_PERIOD_DAYS)
     amount = options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT)
     rules = [income.IncomeRule(person, tuple(salary), rule, "salary", gap, amount)]
-    if allowance := classify.parse_keywords(options.get(OPT_ALLOWANCE_MATCH, "")):
+    if allowance := split(options.get(OPT_ALLOWANCE_MATCH, "")):
         rules.append(
             income.IncomeRule(
                 str(options.get(OPT_ALLOWANCE_PERSON) or person),
@@ -203,9 +203,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
         options = entry.options
         self.options_snapshot = dict(options)
-        self.salary_keywords = classify.parse_keywords(
-            options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS)
-        )
+        self.salary_keywords = list(split(options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS)))
         self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
@@ -231,26 +229,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._view: _View | None = None
         self.keys_by_id: dict[str, str] = {}  # transaction item id → namespaced key
         self._outcome: tuple[str, str | None] = ("error", None)  # the last read: status, message
-        self._names = txview.Names()
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
 
     # --- the household's settings ---------------------------------------------------
 
     @property
-    def rules(self) -> list[classify.Rule]:
-        return settings(self.hass).rules
-
-    @property
-    def categories(self) -> list[str]:
-        return settings(self.hass).categories
+    def _settings(self) -> HouseholdConfig:
+        return self._finance.config or HouseholdConfig()
 
     @property
     def brands(self) -> merchants.Brands:
-        return settings(self.hass).brands
+        return self._settings.brands
 
     @property
     def savings_pattern(self) -> re.Pattern[str]:
-        return settings(self.hass).savings_pattern
+        return self._settings.savings_pattern
 
     # --- lifecycle ---------------------------------------------------------------
 
@@ -261,7 +254,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._cache.setdefault(
             "extra_income", {"since": dt_util.now().date().isoformat(), "total": 0.0, "seen": {}}
         )
-        await self._async_load_transactions()
+        self._transactions = await self._db.async_load(self._account_keys)
         key = await self.hass.async_add_executor_job(
             load_private_key, self.config_entry.data[CONF_PRIVATE_KEY]
         )
@@ -276,16 +269,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 async_track_state_change_event(self.hass, [payday_entity], self._payday_changed)
             )
 
-    async def _async_load_transactions(self) -> None:
-        """Move transactions out of the cache of earlier versions, then read them."""
-        accounts = self._cache["accounts"]
-        moved = {key: e.pop("transactions") for key, e in accounts.items() if "transactions" in e}
-        for key, rows in moved.items():
-            await self._db.async_apply(key, rows)
-        if moved:
-            await self._store.async_save(self._cache)
-            _LOGGER.info("Moved the stored transactions of %s into %s", self.config_entry.title, FILENAME)
-        self._transactions = await self._db.async_load(self._account_keys)
 
     @callback
     def async_shutdown_listeners(self) -> None:
@@ -610,7 +593,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     @property
     def _goal_account(self) -> str | None:
-        return self._finance.config.savings_account if self._finance.config else None
+        return self._settings.savings_account
 
     def savings_accounts(self) -> dict[str, tuple[str, str]]:
         """Own savings accounts the transfers name: {option value: (name, number)}."""
@@ -680,14 +663,13 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         home = self._finance.home
         classified = classify.classify(
             {key: tx for _, key, tx in items},
-            rules=self.rules,
-            categories=self.categories,
+            rules=self._settings.rules,
             own_ibans=home.own_ibans,
             salary_keywords=list(home.income_keywords or self.salary_keywords),
             savings_ibans=home.savings_ibans,
             savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
-            own_names=settings(self.hass).own_names(),
+            own_names=self._settings.own_names,
         )
         overrides = self._finance.overrides
         if overrides and not savings:
@@ -706,7 +688,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             (
                 i
                 for i in classified
-                if i.kind == "salary" and classify.matches_any(i.tx, self.salary_keywords)
+                if i.kind == "salary" and matches_any(i.tx, self.salary_keywords)
             ),
             key=lambda i: i.tx["d"],
         )
@@ -732,7 +714,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
         currency = next((c for _, c in balances.values()), DEFAULT_CURRENCY)
-        names = self._names = account_names(self.hass)
+        names = account_names(self.hass)
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))
@@ -758,58 +740,20 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     # --- for the services and websocket commands ---------------------------------------
 
-    def _current_view(self) -> _View:
-        if self._view is None:
-            raise ServiceValidationError(f"{self.config_entry.title} has no data yet")
-        return self._view
-
     def account_transactions(self, account: str) -> list[dict[str, Any]]:
         """One account's transactions as the cards show them, newest first."""
-        if self._view is None:
-            raise ServiceValidationError(f"{self.config_entry.title} has no data yet")
         return self._account_rows.get(account, [])
 
-    def transactions(
-        self,
-        start: date | None = None,
-        end: date | None = None,
-        *,
-        account: str | None = None,
-        limit: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Classified transactions in [start, end], newest first."""
-        lo = start.isoformat() if start else ""
-        hi = end.isoformat() if end else "9999"
-        out = []
-        for acc_key, item in self._current_view().pairs:
-            if not lo <= item.tx["d"] <= hi:
-                continue
-            known = self.query_accounts.get(acc_key) or query.Account(acc_key, acc_key)
-            if account and not known.matches(account):
-                continue
-            acc = self._by_key.get(acc_key) or {}
-            counterparty, note = txview.parties(item.tx, self._names)
-            out.append(
-                {
-                    "id": txview.item_id(item.key),
-                    "date": item.tx["d"],
-                    "time": item.tx.get("t"),
-                    "amount": item.tx["a"],
-                    "shop": redact(item.tx["shop"], self.savings_pattern),
-                    "name": merchants.clean_name(redact(item.tx["shop"])),
-                    "description": redact(item.tx["text"], self.savings_pattern),
-                    "counterparty": counterparty,
-                    "title": merchants.title(counterparty),
-                    "note": note,
-                    "kind": item.kind,
-                    "category": item.category,
-                    "account": account_tail(acc) or None,
-                    "account_name": acc.get("product"),
-                }
-            )
-        out.sort(key=lambda t: (t["date"], t["time"] or "", t["id"]), reverse=True)
-        return out[:limit] if limit else out
-
+    def transactions(self, start: date | None, end: date, *, account: str | None = None) -> list[dict[str, Any]]:
+        """Every account's transactions in [start, end] as the cards show them."""
+        lo, hi = (start.isoformat() if start else ""), end.isoformat()
+        return [
+            row
+            for key, rows in self._account_rows.items()
+            if not account or (self.query_accounts.get(key) or query.Account(key, key)).matches(account)
+            for row in rows
+            if lo <= row["date"] <= hi
+        ]
 
 
 type BankConfigEntry = ConfigEntry[BankCoordinator]

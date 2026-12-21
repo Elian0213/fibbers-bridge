@@ -40,7 +40,6 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX transactions_account_date ON transactions (account, date)",
         "CREATE TABLE budget_history (date TEXT PRIMARY KEY, budget REAL NOT NULL)",
     ),
-    # 0.13: a category set by hand for one transaction, by its namespaced key.
     ("CREATE TABLE category_overrides (key TEXT PRIMARY KEY, category TEXT NOT NULL)",),
 )
 

@@ -2,8 +2,7 @@
 from this person's salary, today's reads and two diagnostic timestamps.
 
 The household's sensors (day budget, money health, savings and spending per
-category) belong to the household entry. Sensors that were replaced
-(`REPLACED`) stay registered until the user removes them, with a Repairs issue.
+category) belong to the household entry.
 """
 
 from __future__ import annotations
@@ -13,11 +12,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..const import DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
 from ..finance.household import account_key, account_label
 from ..finance.kinds import DEFAULT_CURRENCY
 from .coordinator import BankCoordinator
@@ -37,54 +35,9 @@ async def async_setup_entry(
     entities.append(LastSyncSensor(coordinator))
     entities.extend(ReadsTodaySensor(coordinator, account) for account in coordinator.accounts)
     entities.append(AccessEndsSensor(coordinator))
-    replaced = {f"{entry.entry_id}_{suffix}" for suffix in REPLACED}
-    _remove_stale(hass, entry, {e.unique_id for e in entities} | replaced)
+    _remove_stale(hass, entry, {e.unique_id for e in entities})
     async_add_entities(entities)
 
-    @callback
-    def removed(_: Event[er.EventEntityRegistryUpdatedData]) -> None:
-        _flag_replaced(hass, entry)
-
-    _flag_replaced(hass, entry)
-    entry.async_on_unload(
-        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, removed, event_filter=_is_removal)
-    )
-
-
-@callback
-def _is_removal(data: er.EventEntityRegistryUpdatedData) -> bool:
-    return data["action"] == "remove"
-
-
-# The wallet and savings sensors, by unique id suffix, and what replaces them.
-REPLACED = ("wallet_today", "wallet_week", "savings", "savings_goal")
-REPLACEMENTS = "sensor.household_day_budget, sensor.household_savings"
-
-
-@callback
-def _flag_replaced(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """A Repairs issue while any of them is still registered; gone once they are."""
-    registry = er.async_get(hass)
-    old = [
-        entity_id
-        for suffix in REPLACED
-        if (entity_id := registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{suffix}"))
-    ]
-    issue = f"{ISSUE_ENTITIES_REPLACED}_{entry.entry_id}"
-    if not old:
-        ir.async_delete_issue(hass, DOMAIN, issue)
-        return
-    ir.async_create_issue(
-        hass,
-        DOMAIN,
-        issue,
-        is_fixable=True,
-        data={"entry_id": entry.entry_id},
-        severity=ir.IssueSeverity.WARNING,
-        translation_key=ISSUE_ENTITIES_REPLACED,
-        translation_placeholders={"old": ", ".join(old), "new": REPLACEMENTS},
-        learn_more_url=MIGRATION_DOCS_URL,
-    )
 
 
 def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, keep: set[str | None]) -> None:

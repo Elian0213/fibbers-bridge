@@ -19,14 +19,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from ..bank.settings import settings
 from ..const import BANK_MAX_PERIODS, DOMAIN
 from ..finance import classify, day_budget, fixed_costs, health, income, merchants, payday, savings
-from ..finance.classify import Classified, matches_any
+from ..finance.classify import Classified
 from ..finance.fixed_costs import Due
 from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
 from ..finance.payday import Period
+from ..finance.rules import matches_any
 from .config import HouseholdConfig
 from .data import FinanceData, account_names
 
@@ -265,7 +265,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
 
     def _finance_categories(self) -> list[str]:
-        return settings(self.hass).categories
+        return self.config.rules.keys
 
     def _health(self, plan: day_budget.Plan, view: dict[str, Any], d: _Derived) -> dict[str, Any]:
         today = plan.inputs.today

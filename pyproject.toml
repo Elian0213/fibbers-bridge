@@ -32,15 +32,15 @@ files = [
     "custom_components/fibbers_bridge/finance",
     "custom_components/fibbers_bridge/bank/api.py",
     "custom_components/fibbers_bridge/bank/coordinator.py",
+    "custom_components/fibbers_bridge/bank/sensor.py",
+    "custom_components/fibbers_bridge/bank/store.py",
     "custom_components/fibbers_bridge/household/config.py",
     "custom_components/fibbers_bridge/household/coordinator.py",
     "custom_components/fibbers_bridge/household/data.py",
     "custom_components/fibbers_bridge/household/entry.py",
     "custom_components/fibbers_bridge/household/sensor.py",
-    "custom_components/fibbers_bridge/bank/sensor.py",
-    "custom_components/fibbers_bridge/bank/settings.py",
-    "custom_components/fibbers_bridge/bank/store.py",
     "custom_components/fibbers_bridge/diagnostics.py",
+    "custom_components/fibbers_bridge/runtime.py",
 ]
 follow_imports = "silent"
 ignore_missing_imports = true

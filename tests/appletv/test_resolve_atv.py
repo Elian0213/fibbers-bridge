@@ -67,8 +67,9 @@ async def test_no_live_connection_raises(hass: HomeAssistant) -> None:
     device_id = _add_apple_tv_device(hass, entry)
     entry.runtime_data = None  # no manager anywhere
 
-    with pytest.raises(ServiceValidationError, match="No connected Apple TV"):
+    with pytest.raises(ServiceValidationError) as exc:
         resolve_atv(hass, device_id)
+    assert exc.value.translation_key == "atv_not_found"
 
 
 async def test_integration_not_set_up_raises(hass: HomeAssistant) -> None:
@@ -80,11 +81,13 @@ async def test_integration_not_set_up_raises(hass: HomeAssistant) -> None:
         identifiers={("light", "x")},
     )
 
-    with pytest.raises(ServiceValidationError, match="not set up"):
+    with pytest.raises(ServiceValidationError) as exc:
         resolve_atv(hass, device.id)
+    assert exc.value.translation_key == "atv_not_set_up"
 
 
 async def test_unknown_device_raises(hass: HomeAssistant) -> None:
     """A device_id the registry doesn't know is rejected up front."""
-    with pytest.raises(ServiceValidationError, match="Unknown device_id"):
+    with pytest.raises(ServiceValidationError) as exc:
         resolve_atv(hass, "does-not-exist")
+    assert exc.value.translation_key == "unknown_device"

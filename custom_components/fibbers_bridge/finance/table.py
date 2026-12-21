@@ -16,9 +16,10 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from .classify import FALLBACK_CATEGORY, Classified
+from .classify import Classified
 from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
 from .payday import clamped
+from .rules import FALLBACK_CATEGORY
 
 DEFAULT_PCT = 25.0
 DEFAULT_MIN = 10.0

@@ -60,7 +60,11 @@ class ProbeJournal:
     def _get(self, notebook_id: str) -> dict[str, Any]:
         notebook = self._notebooks.get(notebook_id)
         if notebook is None:
-            raise ServiceValidationError(f"Unknown notebook: {notebook_id}")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="notebook_not_found",
+                translation_placeholders={"notebook": notebook_id},
+            )
         return notebook
 
     def create(self, name: str, target: str | None, device: dict[str, Any] | None) -> dict[str, Any]:
@@ -113,10 +117,14 @@ class ProbeJournal:
     ) -> dict[str, Any]:
         entries = self._get(notebook_id)["entries"]
         if not entries:
-            raise ServiceValidationError("This notebook has no entries to annotate.")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="notebook_empty")
         entry = next((e for e in reversed(entries) if e["id"] == entry_id), None) if entry_id else entries[-1]
         if entry is None:
-            raise ServiceValidationError(f"Unknown entry: {entry_id}")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_found",
+                translation_placeholders={"entry": entry_id},
+            )
         if observation is not None:
             entry["observation"] = observation
         if outcome is not None:
@@ -135,7 +143,9 @@ class ProbeJournal:
     ) -> dict[str, Any]:
         if not MACRO_NAME.match(name):
             raise ServiceValidationError(
-                f"Macro name {name!r} must be 1-64 of a-z, 0-9, _ and -"
+                translation_domain=DOMAIN,
+                translation_key="macro_name_invalid",
+                translation_placeholders={"name": repr(name)},
             )
         entries = self._get(notebook_id)["entries"]
         chosen = [e for e in entries if e["id"] in set(entry_ids)] if entry_ids else entries
@@ -155,7 +165,11 @@ class ProbeJournal:
         macros_dir = Path(self.hass.config.path(DOMAIN, "macros"))
         path = macros_dir / f"{name}.yaml"
         if path.resolve().parent != macros_dir.resolve():
-            raise ServiceValidationError(f"Macro name {name!r} leaves the macros folder")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="macro_name_outside",
+                translation_placeholders={"name": repr(name)},
+            )
         text = await self.hass.async_add_executor_job(_write_yaml, path, doc)
         return {"path": str(path), "yaml": text}
 
@@ -226,7 +240,7 @@ async def fire(
             if single:
                 keys = [single]
         if not keys:
-            raise ServiceValidationError("remote_key needs keys or a command")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="probe_keys_missing")
         result = await remote.send_keys(hass, source, list(keys))
         elapsed = result["elapsed_ms"]
         target = target or source.name
@@ -239,7 +253,11 @@ async def fire(
                 domain, service, stimulus.get("data") or {}, blocking=True, context=context
             )
         except vol.Invalid as err:
-            raise ServiceValidationError(f"{domain}.{service}: {err}") from err
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="probe_service_invalid",
+                translation_placeholders={"service": f"{domain}.{service}", "error": str(err)},
+            ) from err
         elapsed = round((time.monotonic() - began) * 1000)
         target = target or f"{domain}.{service}"
     elif kind == "http":
@@ -251,12 +269,20 @@ async def fire(
         elapsed = round((time.monotonic() - began) * 1000)
         target = target or source.host
     else:
-        raise ServiceValidationError(f"Unknown probe kind: {kind}")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="probe_kind_unknown",
+            translation_placeholders={"kind": str(kind)},
+        )
 
     return journal_._append(notebook_id, _new_entry(kind, target, stimulus, elapsed))
 
 
 def _require(value: str | None, name: str) -> str:
     if not value:
-        raise ServiceValidationError(f"{name} is required")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="field_required",
+            translation_placeholders={"field": name},
+        )
     return value

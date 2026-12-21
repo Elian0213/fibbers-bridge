@@ -24,9 +24,9 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from .classify import matches_any
 from .kinds import money
 from .payday import clamped
+from .rules import matches_any
 
 OCCURRENCES = 3  # debits it takes to call a counterparty a fixed cost
 MIN_GAP_DAYS, MAX_GAP_DAYS = 26, 35

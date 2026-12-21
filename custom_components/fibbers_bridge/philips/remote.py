@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
-from ..const import DEFAULT_KEY_DELAY_MS, PHILIPS_JS_DOMAIN
+from ..const import DEFAULT_KEY_DELAY_MS, DOMAIN, PHILIPS_JS_DOMAIN
 from ..runtime import bridge_data
 from .keyseq import expand_steps, with_anchor
 
@@ -71,7 +71,11 @@ async def send_keys(
     try:
         expanded = expand_steps(raw, defaults)
     except (KeyError, TypeError, ValueError) as err:
-        raise ServiceValidationError(f"Bad key step: {err!r}") from err
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="bad_key_step",
+            translation_placeholders={"error": repr(err)},
+        ) from err
 
     # one sequence per TV at a time, or two macros mix their keys
     async with bridge_data(hass).key_locks.setdefault(source.host, asyncio.Lock()):

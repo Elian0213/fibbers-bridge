@@ -106,8 +106,9 @@ async def test_fire_checks_the_notebook_before_sending(hass: HomeAssistant) -> N
         calls.append(call)
 
     hass.services.async_register("test", "record", record)
-    with pytest.raises(ServiceValidationError, match="Unknown notebook"):
+    with pytest.raises(ServiceValidationError) as exc:
         await notebook.fire(
             hass, "missing", kind="service", stimulus={"domain": "test", "service": "record"}
         )
+    assert exc.value.translation_key == "notebook_not_found"
     assert calls == []

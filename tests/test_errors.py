@@ -30,8 +30,9 @@ async def test_bad_key_steps(hass: HomeAssistant, steps) -> None:
 
 
 def test_macro_int_arg_not_a_number() -> None:
-    with pytest.raises(ServiceValidationError, match="index"):
+    with pytest.raises(ServiceValidationError) as exc:
         _validate_args({"index": {"type": "int", "min": 0, "max": 5}}, {"index": "abc"})
+    assert exc.value.translation_key == "macro_arg_not_int"
 
 
 async def _notebook(hass: HomeAssistant) -> str:
@@ -65,7 +66,8 @@ async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
         pass
 
     hass.services.async_register("test", "strict", handler, schema=vol.Schema({vol.Required("x"): int}))
-    with pytest.raises(ServiceValidationError, match="test.strict"):
+    with pytest.raises(ServiceValidationError) as exc:
         await notebook.fire(
             hass, nb, kind="service", stimulus={"domain": "test", "service": "strict", "data": {}}
         )
+    assert exc.value.translation_key == "probe_service_invalid"

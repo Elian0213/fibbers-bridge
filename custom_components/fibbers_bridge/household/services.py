@@ -1,0 +1,283 @@
+"""The household's actions: queries over every bank's stored transactions, and
+the few writes (a category by hand, a keyword, a savings account's name)."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+
+from ..actions import ONLY, OPTIONAL, Service, ws_twin
+from ..const import (
+    BANK_HISTORY_DAYS,
+    BANK_MAX_PERIODS,
+    DOMAIN,
+    OPT_SAVINGS_ACCOUNT,
+    SUB_CATEGORY,
+    SUB_SAVINGS_ACCOUNT,
+)
+from ..finance import query, savings, table
+from ..finance.kinds import KINDS
+from ..finance.periods import comparison, periods_table
+from ..finance.rules import DEFAULT_CATEGORIES, slug
+from .data import (
+    async_finance,
+    async_rebuild_home,
+    config,
+    loaded_banks,
+    loaded_household,
+    savings_accounts,
+)
+
+DAY_BUDGET_AHEAD_DAYS = 62
+
+_STRINGS = vol.All(cv.ensure_list, [cv.string])
+_PERIODS = vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS))
+_MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
+_RANGE = vol.Any(
+    {vol.Required("period"): vol.All(vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0))},
+    {vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_HISTORY_DAYS))},
+    {vol.Required("months"): _PERIODS},
+    {vol.Required("start"): cv.date, vol.Optional("end"): cv.date},
+)
+_QUERY_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("range"): _RANGE,
+    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(KINDS)]),
+    vol.Optional("categories"): _STRINGS,
+    vol.Optional("exclude_categories"): _STRINGS,
+    vol.Optional("accounts"): _STRINGS,
+    vol.Optional("search"): cv.string,
+    vol.Optional("group_by", default=list): vol.All(
+        cv.ensure_list, [vol.In(query.DIMENSIONS)], vol.Length(max=query.MAX_GROUP_BY), vol.Unique()
+    ),
+    vol.Optional("order", default="total"): vol.In(query.ORDERS),
+    vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
+    vol.Optional("sign", default="flow"): vol.In(query.SIGNS),
+    vol.Optional("fill", default=False): cv.boolean,
+    vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+}
+_BUDGET_FIELDS = {
+    vol.Optional("goal_amount"): _MONEY,
+    vol.Optional("goal_date"): cv.date,
+    vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=10)),
+}
+_PERIODS_FIELDS = {vol.Optional("entry_id"): cv.string, vol.Optional("count", default=6): _PERIODS}
+_DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
+_SAVINGS_FIELDS = {vol.Optional("months", default=12): _PERIODS}
+_SET_SAVINGS_FIELDS = {vol.Required("account"): cv.string}
+_ADD_RULE_FIELDS = {vol.Required("category"): cv.string, vol.Required("keyword"): cv.string}
+_TABLE_FIELDS = {
+    vol.Exclusive("months", "columns"): _PERIODS,
+    vol.Exclusive("periods", "columns"): _PERIODS,
+    vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
+}
+_RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
+_SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
+
+
+def _invalid(key: str, **placeholders: Any) -> ServiceValidationError:
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
+
+
+async def _query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Sum transactions by up to two dimensions over the household's periods; with
+    entry_id only that bank's accounts."""
+    banks = loaded_banks(hass, data.get("entry_id"))
+    home = loaded_household(hass).data
+    accounts = {k: a for bank in banks for k, a in bank.query_accounts.items()}
+    pairs = [(account, item) for account, item in home.pairs if account in accounts]
+    rules = query.QueryRules(home.today, config(hass).brands, accounts, home.due_months)
+    try:
+        return query.run(pairs, data, home.bounds, rules)
+    except query.QueryError as err:
+        raise _invalid("bad_query", error=str(err)) from err
+
+
+async def _budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The household's period and savings goal, for another goal too, with what-ifs."""
+    household = loaded_household(hass)
+    if (goal_date := data.get("goal_date")) is not None and goal_date <= household.data.today:
+        raise _invalid("goal_date_past")
+    return household.budget(data.get("goal_amount"), goal_date, data.get("per_day") or [])
+
+
+async def _periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Per household period: income, fixed costs, variable spending and savings;
+    with entry_id only that bank's accounts."""
+    accounts = {k for bank in loaded_banks(hass, data.get("entry_id")) for k in bank.query_accounts}
+    home = loaded_household(hass).data
+    fixed = {key for cost in home.fixed_costs for key in cost.keys}
+    items = [item for account, item in home.pairs if account in accounts]
+    rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in fixed, home.flows)
+    return {"periods": rows, "comparison": comparison(items, home.bounds, lambda item: item.key in fixed)}
+
+
+async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The day budget's attributes as that date sees them (default today)."""
+    home = loaded_household(hass).data
+    day = data.get("date") or home.today
+    if not home.today - timedelta(days=BANK_HISTORY_DAYS) <= day <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS):
+        raise _invalid("date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS))
+    return home.day_budget_on(day)
+
+
+async def _savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Savings per month, and the withdrawals with what each was probably for."""
+    household = loaded_household(hass)
+    home = household.data
+    months = savings.months(home.flows, home.savings["balance"] or 0.0, home.today, data["months"])
+    since = date.fromisoformat(f"{months[0]['month']}-01")
+    return {
+        "balance": home.savings["balance"],
+        "months": months,
+        "withdrawals": savings.withdrawals(home.flows, household.spending(), since),
+    }
+
+
+async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Spending per category per month (default 6) or pay period, zero-filled,
+    with totals, averages over complete columns, flags and a savings row."""
+    home = loaded_household(hass).data
+    settings = config(hass)
+    by_month = "periods" not in data
+    columns = (
+        table.month_columns(home.today, data.get("months", 6))
+        if by_month
+        else table.period_columns(home.bounds, data["periods"])
+    )
+    result = table.spending_table(
+        home.pairs,
+        columns,
+        settings.rules.keys,
+        home.flows,
+        by_month=by_month,
+        due_months=home.due_months if by_month and data["month_basis"] == "due" else None,
+        pct=settings.table_pct,
+        minimum=settings.table_min,
+    )
+    for row in result["rows"]:
+        category = settings.rules.category(row["category"])
+        row["label"] = category.label if category else row["category"].replace("_", " ").capitalize()
+        row["icon"] = category.icon if category else None
+    return {"basis": "month" if by_month else "period", "month_basis": data["month_basis"], **result}
+
+
+async def _set_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    """Pick the goal's savings account."""
+    entry = loaded_household(hass).config_entry
+    if not any(data["account"] in bank.savings_choices() for bank in loaded_banks(hass)):
+        raise _invalid("no_account", account=data["account"])
+    hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]})
+
+
+async def _add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    """Add a keyword to a category."""
+    entry = loaded_household(hass).config_entry
+    key, keyword = slug(data["category"]), " ".join(data["keyword"].lower().split())
+    subentry = next(
+        (s for s in entry.subentries.values() if s.subentry_type == SUB_CATEGORY and s.data.get("key") == key), None
+    )
+    if subentry is None:
+        raise _invalid("no_category", category=key)
+    keywords = list(subentry.data.get("keywords") or ())
+    if keyword and keyword not in keywords:
+        hass.config_entries.async_update_subentry(
+            entry, subentry, data={**subentry.data, "keywords": [*keywords, keyword]}
+        )
+
+
+async def _rename_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Name a savings account; an empty name goes back to the default."""
+    entry = loaded_household(hass).config_entry
+    if data["account"] not in {a["id"] for a in savings_accounts(hass)}:
+        raise _invalid("no_account", account=data["account"])
+    name = (data.get("name") or "").strip()
+    existing = next(
+        (
+            s
+            for s in entry.subentries.values()
+            if s.subentry_type == SUB_SAVINGS_ACCOUNT and s.data.get("account") == data["account"]
+        ),
+        None,
+    )
+    if existing is not None and not name:
+        hass.config_entries.async_remove_subentry(entry, existing.subentry_id)
+    elif existing is not None:
+        hass.config_entries.async_update_subentry(entry, existing, title=name)
+    elif name:
+        hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(data={"account": data["account"]}, subentry_type=SUB_SAVINGS_ACCOUNT, title=name, unique_id=None),
+        )
+    return {"account": data["account"], "name": name or None}
+
+
+async def _set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Set one transaction's category by its id; without one the rules decide
+    again. Survives a re-sync and wins over the rules."""
+    key = next((k for bank in loaded_banks(hass) if (k := bank.keys_by_id.get(data["transaction_id"]))), None)
+    if key is None:
+        raise _invalid("no_transaction", id=data["transaction_id"])
+    category = slug(data.get("category") or "") or None
+    if category is not None and category not in config(hass).rules.keys:
+        raise _invalid("no_category", category=category)
+    shared = await async_finance(hass)
+    await shared.db.async_set_override(key, category)
+    if category is None:
+        shared.overrides.pop(key, None)
+    else:
+        shared.overrides[key] = category
+    async_rebuild_home(hass)
+    return {"id": data["transaction_id"], "category": category}
+
+
+async def _savings_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    return {"accounts": savings_accounts(hass)}
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
+@callback
+def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The household's categories in their order, with label and icon."""
+    connection.send_result(
+        msg["id"],
+        {
+            "categories": [
+                {"key": c.key, "label": c.label, "icon": c.icon, "order": n, "builtin": c.key in DEFAULT_CATEGORIES}
+                for n, c in enumerate(config(hass).rules.categories)
+            ]
+        },
+    )
+
+
+SERVICES = (
+    Service("bank_query", _query, _QUERY_FIELDS, ONLY, admin=True),
+    Service("bank_budget", _budget, _BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_periods", _periods, _PERIODS_FIELDS, ONLY, admin=True),
+    Service("bank_day_budget", _day_budget, _DAY_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_savings", _savings, _SAVINGS_FIELDS, ONLY, admin=True),
+    Service("bank_set_savings_account", _set_savings_account, _SET_SAVINGS_FIELDS, admin=True),
+    Service("bank_add_rule", _add_rule, _ADD_RULE_FIELDS, admin=True),
+    Service("bank_set_category", _set_category, _SET_CATEGORY_FIELDS, OPTIONAL, admin=True),
+    Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
+)
+WS_COMMANDS = (
+    ws_twin("bank_query", _QUERY_FIELDS, _query, admin=True),
+    ws_twin("bank_budget", _BUDGET_FIELDS, _budget, admin=True),
+    ws_twin("bank_periods", _PERIODS_FIELDS, _periods, admin=True),
+    ws_twin("bank_day_budget", _DAY_BUDGET_FIELDS, _day_budget, admin=True),
+    ws_twin("bank_savings", _SAVINGS_FIELDS, _savings, admin=True),
+    ws_twin("spending_table", _TABLE_FIELDS, _spending_table),
+    ws_twin("savings_accounts", {}, _savings_list),
+    ws_twin("set_category", _SET_CATEGORY_FIELDS, _set_category, admin=True),
+    ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
+    _ws_categories,
+)
