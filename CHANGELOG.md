@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] — unreleased
+
+### A. Privacy
+
+- **Masking everywhere the frontend reads.** Transaction descriptions in
+  `recent_transactions`, `fibbers_bridge/transactions`, `bank_transactions` and the
+  category sensors mask every IBAN to country and last 4 and drop card numbers,
+  terminal ids and transaction references. *Changed:* `bank_transactions` used to
+  return the raw `shop` and `description`.
+
 ## [0.12.2] — 2026-12-21
 
 ### Added

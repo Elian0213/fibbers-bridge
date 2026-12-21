@@ -15,7 +15,8 @@ from typing import Any
 from ...const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .household import Household
-from .merchants import SAVINGS_RE, clean_name, masked_number, savings_number
+from .merchants import SAVINGS_RE, clean_name, savings_number
+from .redact import mask as mask, mask_iban as mask_iban, redact
 
 RECENT = 25
 DESCRIPTION_CAP = 100
@@ -28,29 +29,7 @@ KINDS = {
     "extra_income": "income",
 }
 
-_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def mask_iban(number: str) -> str:
-    compact = number.replace(" ", "").upper()
-    return f"{compact[:2]}..{compact[-4:]}"
-
-
-def mask(text: str, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
-    """Every IBAN as `NL..1234`, every savings number as `S ···· 5678`."""
-
-    def savings(match: re.Match[str]) -> str:
-        spans = [match.span(i) for i in range(1, pattern.groups + 1) if match.start(i) >= 0]
-        if not spans:
-            return match.group(0)
-        number = "".join(g for g in match.groups() if g).upper()
-        start, end = spans[0][0] - match.start(), spans[-1][1] - match.start()
-        whole = match.group(0)
-        return whole[:start] + masked_number(number) + whole[end:]
-
-    text = pattern.sub(savings, text or "")
-    return _IBAN_RE.sub(lambda m: mask_iban(m.group(0)), text)
 
 
 def savings_name(number: str, prefix: str = DEFAULT_SAVINGS_NAME) -> str:
@@ -113,7 +92,7 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "time": tx.get("t"),
         "amount": tx["a"],
         "currency": currency,
-        "description": mask(tx.get("text") or "", names.pattern),
+        "description": redact(tx.get("text"), names.pattern),
         "counterparty": mask(clean_name(tx.get("shop")), names.pattern),
         "category": category,
         "category_label": category_label(category) if category else None,

@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
+from .redact import redact
 
 # The Fibbers finance categories, in display order. `overig` is the fallback.
 CATEGORIES: tuple[str, ...] = (
@@ -382,7 +383,7 @@ def category_totals(
             {
                 "date": item.tx["d"],
                 "amount": round(amount, 2),
-                "shop": item.tx["shop"],
+                "shop": redact(item.tx["shop"]),
                 "kind": "expense",
                 "account": (accounts or {}).get(item.key),
             }

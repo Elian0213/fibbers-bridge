@@ -92,6 +92,7 @@ from .logic.household import (
     account_tail,
     default_savings_account,
 )
+from .logic.redact import redact
 from .store import FILENAME, Rows, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -808,9 +809,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     "date": item.tx["d"],
                     "time": item.tx.get("t"),
                     "amount": item.tx["a"],
-                    "shop": item.tx["shop"],
-                    "name": merchants.clean_name(item.tx["shop"]),
-                    "description": item.tx["text"],
+                    "shop": redact(item.tx["shop"], self.savings_pattern),
+                    "name": merchants.clean_name(redact(item.tx["shop"])),
+                    "description": redact(item.tx["text"], self.savings_pattern),
                     "kind": item.kind,
                     "category": item.category,
                     "account": account_tail(acc) or None,

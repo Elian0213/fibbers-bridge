@@ -44,7 +44,7 @@ One shape everywhere:
 | `date`, `time` | booking date; `time` is `HH:MM` when the bank gives one, else null |
 | `amount` | signed: negative is money out |
 | `currency` | the account's |
-| `description` | the bank's description, account numbers masked |
+| `description` | the bank's description with every IBAN masked to country and last 4 (`NL..4300`), savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references (`Term:`, `Transactie:`, `Kenmerk:`, `Machtiging ID:`, long digit runs) removed. The same masking applies to `bank_transactions` (`shop`, `name`, `description`) and the category sensors' `transactions[].shop`. The raw text stays in the local database only. |
 | `counterparty` | the other side's name, cleaned (`BCK*Bakkerij Jansen fil 3615` → `Bakkerij Jansen`) |
 | `category`, `category_label` | for `expense` only: the slug the `sensor.bank_<category>_periode` sensors use (`boodschappen`, `eten_buiten`, `winkelen`, `vervoer`, `vaste_lasten`, `overig`, …) and its label (`Eten buiten`); null otherwise |
 | `kind` | `expense`, `income` or `transfer` |
