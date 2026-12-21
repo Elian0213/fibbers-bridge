@@ -362,9 +362,14 @@ def classify(
 
 
 def category_totals(
-    classified: list[Classified], categories: list[str], start: date, end: date
+    classified: list[Classified],
+    categories: list[str],
+    start: date,
+    end: date,
+    accounts: Mapping[str, str | None] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Per category: spent in [start, end) and the transactions behind it."""
+    """Per category: spent in [start, end) and the transactions behind it;
+    `accounts` names the account of each transaction key."""
     lo, hi = start.isoformat(), end.isoformat()
     result: dict[str, dict[str, Any]] = {c: {"total": 0.0, "transactions": []} for c in categories}
     for item in sorted(classified, key=lambda c: (c.tx["d"], c.key)):
@@ -374,7 +379,13 @@ def category_totals(
         amount = -item.tx["a"]  # spending positive, refunds negative
         bucket["total"] += amount
         bucket["transactions"].append(
-            {"date": item.tx["d"], "amount": round(amount, 2), "shop": item.tx["shop"]}
+            {
+                "date": item.tx["d"],
+                "amount": round(amount, 2),
+                "shop": item.tx["shop"],
+                "kind": "expense",
+                "account": (accounts or {}).get(item.key),
+            }
         )
     for bucket in result.values():
         bucket["total"] = round(bucket["total"], 2)

@@ -202,6 +202,7 @@ class BalanceSensor(_MoneySensor):
 
     _attr_icon = "mdi:bank-outline"
     _attr_state_class = SensorStateClass.TOTAL
+    _unrecorded_attributes = frozenset({"recent_transactions"})
 
     def __init__(self, coordinator: BankCoordinator, account: dict[str, Any]) -> None:
         self._key = account_key(account)
@@ -222,7 +223,10 @@ class BalanceSensor(_MoneySensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"account_type": self._account_type}
+        return {
+            "account_type": self._account_type,
+            "recent_transactions": self._data.recent.get(self._key, []),
+        }
 
 
 class LastSyncSensor(_BankEntity):

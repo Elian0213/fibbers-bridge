@@ -39,6 +39,7 @@ files = [
     "custom_components/fibbers_bridge/periods.py",
     "custom_components/fibbers_bridge/savings.py",
     "custom_components/fibbers_bridge/store.py",
+    "custom_components/fibbers_bridge/transactions.py",
 ]
 follow_imports = "silent"
 ignore_missing_imports = true

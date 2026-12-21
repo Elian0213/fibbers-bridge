@@ -241,11 +241,14 @@ def test_category_totals_in_period_with_refunds() -> None:
             raw(19.99, "2026-12-05", out=False, name="Zalando", ref="3"),
         ]
     )
-    totals = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25))
+    named = {item.key: "Joint" for item in items}
+    totals = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25), named)
     assert totals["boodschappen"]["total"] == 40
     assert totals["boodschappen"]["transactions"] == [
-        {"date": "2026-12-10", "amount": 40.0, "shop": "Jumbo"}
+        {"date": "2026-12-10", "amount": 40.0, "shop": "Jumbo", "kind": "expense", "account": "Joint"}
     ]
+    unnamed = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25))
+    assert unnamed["boodschappen"]["transactions"][0]["account"] is None
     assert totals["kleding"]["total"] == 40.01
     assert totals["vervoer"] == {"total": 0.0, "transactions": []}
 

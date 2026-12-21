@@ -43,7 +43,11 @@ from homeassistant.exceptions import (
     HomeAssistantError,
     ServiceValidationError,
 )
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -59,6 +63,7 @@ from .ambilight import (
     stop_sync,
 )
 from . import bankquery, banklogic, macros, probe, remote, touch, tvsettings
+from . import transactions as txview
 from .touch import lane_for
 from .tvprobe import probe_capabilities
 from .const import (
@@ -1000,6 +1005,47 @@ async def _ws_probe_subscribe(
         forward(entry)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/transactions",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+        vol.Optional("before"): cv.string,
+        vol.Optional("kind"): vol.In(tuple(sorted(set(txview.KINDS.values())))),
+    }
+)
+@callback
+def _ws_transactions(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """One balance sensor's transactions, newest first, a page at a time."""
+    entity = er.async_get(hass).async_get(msg["entity_id"])
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id or "") if entity else None
+    prefix = f"{entry.entry_id}_balance_" if entry else ""
+    if (
+        entity is None
+        or entry is None
+        or entity.platform != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+        or entry.data.get(CONF_KIND) != KIND_BANK
+        or not entity.unique_id.startswith(prefix)
+    ):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{msg['entity_id']} isn't a bank balance")
+        return
+    try:
+        rows = entry.runtime_data.account_transactions(entity.unique_id[len(prefix) :])
+        found, more = txview.page(rows, msg["limit"], msg.get("before"), msg.get("kind"))
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
+        return
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"No transaction {msg['before']}")
+        return
+    connection.send_result(msg["id"], {"transactions": found, "has_more": more})
+
+
 _WS_COMMANDS = (
     _ws("atv_swipe", _SWIPE_FIELDS, _atv_swipe),
     _ws("atv_touch", _TOUCH_FIELDS, _atv_touch),
@@ -1027,4 +1073,5 @@ _WS_COMMANDS = (
     _ws("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
     _ws("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
     _ws("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
+    _ws_transactions,
 )

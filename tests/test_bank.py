@@ -453,7 +453,13 @@ async def test_sensors_follow_the_fibbers_contract(
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
     assert float(groceries.state) == 42.10  # the 20 Nov Jumbo is last period
     assert groceries.attributes["transactions"] == [
-        {"date": "2026-12-09", "amount": 42.1, "shop": "Albert Heijn 1234"}
+        {
+            "date": "2026-12-09",
+            "amount": 42.1,
+            "shop": "Albert Heijn 1234",
+            "kind": "expense",
+            "account": "ING (NL)",
+        }
     ]
     assert groceries.attributes["period_start"] == "2026-11-25"
     assert groceries.attributes["friendly_name"] == "ING (NL) Boodschappen this period"

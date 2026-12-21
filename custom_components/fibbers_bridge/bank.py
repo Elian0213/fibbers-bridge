@@ -12,7 +12,7 @@ Errors keep the last good data on screen, with `last_error` set.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import asyncio
 import logging
@@ -36,7 +36,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import bankquery, banklogic, income, merchants, payday
+from . import bankquery, banklogic, income, merchants, payday, transactions as txview
 from .household import (
     Household,
     Member,
@@ -153,6 +153,7 @@ class BankData:
     period: payday.Period | None = None
     employer: str | None = None
     periods_seen: int = 0  # salary periods in the history
+    recent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # per account, newest first
 
 
 @dataclass(slots=True)
@@ -296,6 +297,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for key, a in self._by_key.items()
         }
         self._view: _View | None = None
+        self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
 
     # --- lifecycle ---------------------------------------------------------------
 
@@ -628,13 +630,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             return dt_util.as_local(moment).date()
         return dt_util.parse_date(state.state[:10])
 
-    def _checking_items(self) -> list[tuple[str, str, dict[str, Any]]]:
-        """(account key, namespaced key, transaction) outside the savings accounts."""
-        savings = household(self.hass).keys("savings") | {self.savings_key}
+    def _checking_items(self, *, savings: bool = False) -> list[tuple[str, str, dict[str, Any]]]:
+        """(account key, namespaced key, transaction) outside the savings accounts,
+        or with `savings` only in them."""
+        keys = household(self.hass).keys("savings") | {self.savings_key}
         return [
             (acc_key, f"{acc_key}:{tx_key}", tx)
             for acc_key, rows in self._transactions.items()
-            if acc_key not in savings and acc_key in self._account_keys
+            if (acc_key in keys) == savings and acc_key in self._account_keys
             for tx_key, tx in rows.items()
         ]
 
@@ -694,9 +697,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             "last_sync": last_sync.isoformat() if last_sync else None,
         }
 
-    def _classified(self) -> list[tuple[str, banklogic.Classified]]:
-        """(account key, classified) for every non-savings transaction."""
-        items = self._checking_items()
+    def _classified(self, *, savings: bool = False) -> list[tuple[str, banklogic.Classified]]:
+        """(account key, classified) for every non-savings transaction, or with
+        `savings` for the linked savings accounts' own."""
+        items = self._checking_items(savings=savings)
         account_of = {key: acc_key for acc_key, key, _ in items}
         home = household(self.hass)
         classified = banklogic.classify(
@@ -744,10 +748,24 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
         currency = next((c for _, c in balances.values()), "EUR")
+        names = txview.names(household(self.hass), self.savings_pattern)
+        by_account: dict[str, list[tuple[str, banklogic.Classified]]] = {k: [] for k in self._account_keys}
+        for acc_key, item in [*pairs, *self._classified(savings=True)]:
+            by_account[acc_key].append((acc_key, item))
+        self._account_rows = {
+            key: txview.items(rows, names, balances.get(key, (0.0, currency))[1])
+            for key, rows in by_account.items()
+        }
         return BankData(
             period_start=start,
             period_end=end,
-            categories=banklogic.category_totals(classified, self.categories, start, end),
+            categories=banklogic.category_totals(
+                classified,
+                self.categories,
+                start,
+                end,
+                accounts={item.key: names.account(acc_key) for acc_key, item in pairs},
+            ),
             balances=balances,
             extra_income_total=float(self._cache["extra_income"].get("total", 0.0)),
             currency=currency,
@@ -757,6 +775,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             period=period,
             employer=merchants.clean_name(salaries[-1].tx["shop"]) if salaries else None,
             periods_seen=len(payday.salary_starts(salary_days)) if period.from_salary else 0,
+            recent={key: txview.recent(rows) for key, rows in self._account_rows.items()},
         )
 
     # --- for the services and websocket commands ---------------------------------------
@@ -765,6 +784,12 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         if self._view is None:
             raise ServiceValidationError(f"{self.config_entry.title} has no data yet")
         return self._view
+
+    def account_transactions(self, account: str) -> list[dict[str, Any]]:
+        """One account's transactions as the cards show them, newest first."""
+        if self._view is None:
+            raise ServiceValidationError(f"{self.config_entry.title} has no data yet")
+        return self._account_rows.get(account, [])
 
     def transactions(
         self,
