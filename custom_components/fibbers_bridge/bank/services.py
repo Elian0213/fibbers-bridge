@@ -3,7 +3,9 @@ except `bank_refresh`."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
+import functools
 from typing import Any
 
 import voluptuous as vol
@@ -15,7 +17,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..actions import ONLY, OPTIONAL, Service, ws_twin
+from ..actions import ONLY, OPTIONAL, Handler, Service, ws_twin
 from ..const import (
     BANK_HISTORY_DAYS,
     BANK_MAX_PERIODS,
@@ -112,6 +114,48 @@ _TRANSACTIONS_FIELDS = {
     vol.Optional("before"): cv.string,
     vol.Optional("kind"): vol.In(tuple(sorted(set(txview.KINDS.values())))),
 }
+
+
+SETTLE_S = 30.0  # how long a call waits for banks that are (re)loading
+SETTLE_STEP_S = 0.2
+
+
+def _settling(hass: HomeAssistant) -> bool:
+    """A bank entry is setting up, unloading or reloading (an options change), or
+    the household hasn't worked anything out since."""
+    from .household_coordinator import BANKS  # noqa: PLC0415
+
+    loaded = False
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.data.get(CONF_KIND) != KIND_BANK or entry.disabled_by:
+            continue
+        if entry.setup_lock.locked() or entry.state in (
+            ConfigEntryState.SETUP_IN_PROGRESS,
+            ConfigEntryState.UNLOAD_IN_PROGRESS,
+            ConfigEntryState.SETUP_RETRY,
+        ):
+            return True
+        loaded |= entry.state is ConfigEntryState.LOADED
+    banks = hass.data.get(DOMAIN, {}).get(BANKS)
+    return loaded and (banks is None or banks.host is None or banks.host.data is None)
+
+
+async def _async_settle(hass: HomeAssistant) -> None:
+    """Wait (up to `SETTLE_S`) while banks reload, so a call in that window gets
+    an answer instead of "No bank is set up"."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SETTLE_S
+    while _settling(hass) and loop.time() < deadline:
+        await asyncio.sleep(SETTLE_STEP_S)
+
+
+def _settled(handler: Handler) -> Handler:
+    @functools.wraps(handler)
+    async def run(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+        await _async_settle(hass)
+        return await handler(hass, data, context)
+
+    return run
 
 
 def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[Any]:
@@ -379,13 +423,14 @@ def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_TRANSACTIONS_FIELDS})
-@callback
-def _ws_transactions(
+@websocket_api.async_response
+async def _ws_transactions(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """One balance sensor's transactions, newest first, a page at a time."""
+    await _async_settle(hass)
     entity = er.async_get(hass).async_get(msg["entity_id"])
     entry = hass.config_entries.async_get_entry(entity.config_entry_id or "") if entity else None
     prefix = f"{entry.entry_id}_balance_" if entry else ""
@@ -414,31 +459,31 @@ def _ws_transactions(
 
 
 SERVICES = (
-    Service("bank_refresh", _bank_refresh, _BANK_REFRESH_FIELDS, admin=True),
-    Service("bank_transactions", _bank_transactions, _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
-    Service("bank_query", _bank_query, _BANK_QUERY_FIELDS, ONLY, admin=True),
-    Service("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, ONLY, admin=True),
-    Service("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, ONLY, admin=True),
-    Service("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, ONLY, admin=True),
-    Service("bank_day_budget", _bank_day_budget, _BANK_DAY_BUDGET_FIELDS, ONLY, admin=True),
-    Service("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, ONLY, admin=True),
-    Service("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, admin=True),
-    Service("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, admin=True),
-    Service("bank_set_category", _bank_set_category, _SET_CATEGORY_FIELDS, OPTIONAL),
-    Service("bank_rename_savings_account", _bank_rename_savings_account, _RENAME_SAVINGS_FIELDS, OPTIONAL),
+    Service("bank_refresh", _settled(_bank_refresh), _BANK_REFRESH_FIELDS, admin=True),
+    Service("bank_transactions", _settled(_bank_transactions), _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
+    Service("bank_query", _settled(_bank_query), _BANK_QUERY_FIELDS, ONLY, admin=True),
+    Service("bank_budget", _settled(_bank_budget), _BANK_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_periods", _settled(_bank_periods), _BANK_PERIODS_FIELDS, ONLY, admin=True),
+    Service("bank_accounts", _settled(_bank_accounts), _BANK_ACCOUNTS_FIELDS, ONLY, admin=True),
+    Service("bank_day_budget", _settled(_bank_day_budget), _BANK_DAY_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_savings", _settled(_bank_savings), _BANK_SAVINGS_FIELDS, ONLY, admin=True),
+    Service("bank_set_savings_account", _settled(_bank_set_savings_account), _BANK_SET_SAVINGS_FIELDS, admin=True),
+    Service("bank_add_rule", _settled(_bank_add_rule), _BANK_ADD_RULE_FIELDS, admin=True),
+    Service("bank_set_category", _settled(_bank_set_category), _SET_CATEGORY_FIELDS, OPTIONAL),
+    Service("bank_rename_savings_account", _settled(_bank_rename_savings_account), _RENAME_SAVINGS_FIELDS, OPTIONAL),
 )
 WS_COMMANDS = (
-    ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
-    ws_twin("bank_query", _BANK_QUERY_FIELDS, _bank_query, admin=True),
-    ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
-    ws_twin("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
-    ws_twin("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
-    ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
-    ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
+    ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _settled(_bank_transactions), admin=True),
+    ws_twin("bank_query", _BANK_QUERY_FIELDS, _settled(_bank_query), admin=True),
+    ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _settled(_bank_budget), admin=True),
+    ws_twin("bank_periods", _BANK_PERIODS_FIELDS, _settled(_bank_periods), admin=True),
+    ws_twin("bank_accounts", _BANK_ACCOUNTS_FIELDS, _settled(_bank_accounts), admin=True),
+    ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _settled(_bank_day_budget), admin=True),
+    ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _settled(_bank_savings), admin=True),
     _ws_transactions,
     _ws_categories,
-    ws_twin("set_category", _SET_CATEGORY_FIELDS, _bank_set_category),
-    ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _spending_table),
-    ws_twin("savings_accounts", {}, _savings_accounts),
-    ws_twin("rename_savings_account", _RENAME_SAVINGS_FIELDS, _bank_rename_savings_account),
+    ws_twin("set_category", _SET_CATEGORY_FIELDS, _settled(_bank_set_category)),
+    ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _settled(_spending_table)),
+    ws_twin("savings_accounts", {}, _settled(_savings_accounts)),
+    ws_twin("rename_savings_account", _RENAME_SAVINGS_FIELDS, _settled(_bank_rename_savings_account)),
 )

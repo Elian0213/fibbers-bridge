@@ -120,6 +120,12 @@ All notable changes to this project are documented here. This project adheres to
   pages back, every row has `id`, `counterparty`, `title` and `note`, and the
   result has `has_more`.
 
+### E. Robustness and text
+
+- **Reload race.** A bank service or websocket command that arrives while a
+  bank entry reloads (after an options change) waits up to 30 seconds for it
+  instead of failing with "No bank is set up".
+
 ## [0.12.2] — 2026-12-21
 
 ### Added

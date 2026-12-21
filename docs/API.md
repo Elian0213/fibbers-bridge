@@ -341,7 +341,9 @@ categories: [{key, label, icon, order, builtin}]}`, see
 
 The others are admin only (`Unauthorized` for a service, `unauthorized` over the
 websocket) and fail with a validation error (websocket: `fibbers_bridge_error`)
-when no bank is loaded. They read the stored transactions and never call the bank,
+when no bank is loaded. While a bank entry is setting up or reloading (saving its
+options reloads it), every bank service and command waits up to 30 seconds for it
+to come back instead of failing. They read the stored transactions and never call the bank,
 except `bank_refresh`. Every service that returns data is also a websocket command
 `fibbers_bridge/<name>` with the same fields.
 

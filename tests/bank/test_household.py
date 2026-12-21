@@ -7,6 +7,7 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 import sqlite3
 from unittest.mock import patch
@@ -763,3 +764,66 @@ async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_clie
     assert reply["success"] and reply["result"]["basis"] == "period"
     await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "months": 2, "periods": 2})
     assert not (await client.receive_json())["success"]
+
+
+async def _held_reload(hass: HomeAssistant, entry: MockConfigEntry, gate: asyncio.Event):
+    """Reload `entry`, its setup waiting at `gate`: the window an options change
+    opens. Returns the reload task once the entry is unloaded and waiting."""
+    from custom_components.fibbers_bridge.bank import entry as bank_entry
+
+    original = bank_entry.async_setup_entry
+    started = asyncio.Event()
+
+    async def held(hass_: HomeAssistant, entry_: MockConfigEntry) -> bool:
+        started.set()
+        await gate.wait()
+        return await original(hass_, entry_)
+
+    patcher = patch.object(bank_entry, "async_setup_entry", held)
+    patcher.start()
+    task = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    await started.wait()
+    patcher.stop()
+    return task
+
+
+async def test_a_query_during_a_reload_waits_for_it(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    """An options change reloads the entry; a query in that window is answered
+    once the bank is back instead of failing with "No bank is set up"."""
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    gate = asyncio.Event()
+    reload = await _held_reload(hass, entries[0], gate)
+    assert hass.data[DOMAIN][BANKS].host is None
+    query = hass.async_create_task(
+        hass.services.async_call(
+            DOMAIN, "bank_query", {"group_by": ["category"]}, blocking=True, return_response=True
+        )
+    )
+    await asyncio.sleep(0)
+    assert not query.done()
+    gate.set()
+    await reload
+    freezer.tick(1)  # the wait polls on the loop clock
+    async_fire_time_changed(hass)
+    result = await query
+    assert result["range"]["start"] == "2026-12-18"
+
+
+async def test_without_waiting_the_reload_window_fails(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    """The window the wait covers: the host reloading leaves no household."""
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    gate = asyncio.Event()
+    reload = await _held_reload(hass, entries[0], gate)
+    with patch("custom_components.fibbers_bridge.bank.services.SETTLE_S", 0):
+        with pytest.raises(ServiceValidationError, match="No bank"):
+            await hass.services.async_call(
+                DOMAIN, "bank_query", {"group_by": ["category"]}, blocking=True, return_response=True
+            )
+    gate.set()
+    await reload
