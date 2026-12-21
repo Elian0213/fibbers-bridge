@@ -22,22 +22,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.sensor import (
-    SensorDeviceClass,
-    SensorEntity,
-    SensorStateClass,
-)
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .coordinator import BankCoordinator, BankData, period_view
-from .household_coordinator import BANKS, HouseholdCoordinator, HouseholdData
-from ..const import CONF_ASPSP, DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
+from ..const import DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
+from .coordinator import BankCoordinator, period_view
+from .entity import BankEntity, HouseholdEntity
+from .household_coordinator import BANKS
 from .logic.health import VERDICTS
 from .logic.household import account_key, account_label
 
@@ -120,25 +115,8 @@ def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, keep: set[str | None]
             registry.async_remove(reg_entry.entity_id)
 
 
-class _BankEntity(CoordinatorEntity[BankCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-
-    def __init__(self, coordinator: BankCoordinator, suffix: str) -> None:
-        super().__init__(coordinator)
-        entry = coordinator.config_entry
-        self._attr_unique_id = f"{entry.entry_id}_{suffix}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
-            manufacturer="Enable Banking",
-            model=str(entry.data.get(CONF_ASPSP) or "Bank"),
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url="https://enablebanking.com/cp/applications",
-        )
-
-    @property
-    def _data(self) -> BankData:
-        return self.coordinator.data
+class _BankEntity(BankEntity, SensorEntity):
+    pass
 
 
 class _MoneySensor(_BankEntity):
@@ -303,24 +281,8 @@ class NextPaydaySensor(_BankEntity):
 # --- the household ----------------------------------------------------------------------
 
 
-class _HouseholdEntity(CoordinatorEntity[HouseholdCoordinator], SensorEntity):
-    """A household sensor: one per household, whichever entry hosts it."""
-
-    _attr_has_entity_name = True
-    _key: str
-
-    def __init__(self, coordinator: HouseholdCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"household_{self._key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "household")},
-            name="Household",
-            entry_type=DeviceEntryType.SERVICE,
-        )
-
-    @property
-    def _data(self) -> HouseholdData:
-        return self.coordinator.data
+class _HouseholdEntity(HouseholdEntity, SensorEntity):
+    pass
 
 
 class _HouseholdMoney(_HouseholdEntity):
