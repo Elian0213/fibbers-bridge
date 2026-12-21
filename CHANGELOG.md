@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Day budget** — the days after today no longer also get what today leaves
+  unspent. Today's `left` plus the budgets until the next income now add up to
+  what is left; spending beyond today's budget still comes off the days after,
+  and what today leaves reaches them in tomorrow's plan.
+
 ## [0.10.0] — 2026-12-21
 
 The finance household: pay periods from the salary, a Household entry with lists

@@ -437,7 +437,7 @@ async def test_day_budget_sensor_service_and_history(
     assert float(state.state) == round(today - 180, 2)
     attributes = state.attributes
     assert attributes["today"] == {"date": "2026-12-20", "budget": today, "spent": 180, "left": round(today - 180, 2)}
-    assert attributes["tomorrow"]["budget"] == 417
+    assert attributes["tomorrow"]["budget"] == round((4350 - today) / 10, 2)  # the rest after today
     christmas = attributes["week_from_tomorrow"]["days"][4]
     assert christmas["date"] == "2026-12-25" and christmas["note_key"] == "holiday"
     assert christmas["note_params"]["name"]

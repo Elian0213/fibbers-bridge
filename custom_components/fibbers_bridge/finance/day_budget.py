@@ -146,9 +146,13 @@ def plan(
             segments.append(Segment(start, stop, _share(cash, days)))
             carry = 0.0
             continue
-        # Today gets its share; from tomorrow on, what today leaves.
-        segments.append(Segment(today, today, _share(cash, days)))
-        rest = cash - inputs.spent_today
+        # Today gets its share; the days after share the rest. What today
+        # spends beyond its share comes off them; what it leaves unspent stays
+        # today's, and reaches them only when tomorrow's plan finds it unspent.
+        # Counting it in both would promise the same money twice.
+        share = _share(cash, days)
+        segments.append(Segment(today, today, share))
+        rest = cash - max(share, inputs.spent_today)
         if days > 1:
             segments.append(Segment(today + timedelta(days=1), stop, _share(rest, days - 1)))
         else:

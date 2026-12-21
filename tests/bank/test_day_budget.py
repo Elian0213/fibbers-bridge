@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from custom_components.fibbers_bridge.finance import day_budget as db, fixed_costs as fc
 
 from . import household_data as data
@@ -17,6 +19,8 @@ INCOMES = (
     db.Expected(date(2027, 1, 25), "Person A", 3000),
 )
 # The current accounts hold 4,300 after 180 spent today.
+TODAYS = round(4350 / 11, 2)  # today's budget: 4,480 − the insurance, over 11 days
+AFTER = round((4350 - TODAYS) / 10, 2)  # what is left after today's budget, over 10 days
 INPUTS = db.Inputs(
     today=data.TODAY,
     available=4300 + 180,
@@ -39,9 +43,9 @@ def d(day: str) -> date:
 def test_spread_until_the_next_income_and_after_it() -> None:
     plan = db.plan(INPUTS)
     # 4,480 minus the insurance due on the 26th, over the 11 days before Person B's salary.
-    assert plan.budget(data.TODAY) == round(4350 / 11, 2)
-    # What today leaves (4,350 − 180) over the 10 days after it.
-    assert plan.budget(d("2026-12-21")) == plan.budget(d("2026-12-30")) == 417.0
+    assert plan.budget(data.TODAY) == TODAYS
+    # The rest after today's budget over the 10 days after it: 180 spent is within it.
+    assert plan.budget(d("2026-12-21")) == plan.budget(d("2026-12-30")) == AFTER
     # Person B's 2,000 minus rent and streaming and the savings still needed, over 15 days.
     assert plan.budget(d("2026-12-31")) == round((2000 - 1200 - 15 - 342.86) / 15, 2)
     # The allowance minus energy and the phone, over the 10 days to the period's end.
@@ -51,16 +55,41 @@ def test_spread_until_the_next_income_and_after_it() -> None:
     assert plan.until == d("2026-12-30")
 
 
-def test_carry_over_moves_what_today_leaves_or_takes() -> None:
-    frugal = db.plan(db.Inputs(**{**_fields(INPUTS), "available": 4300, "spent_today": 0}))
-    spender = db.plan(db.Inputs(**{**_fields(INPUTS), "available": 4300, "spent_today": 1000}))
+def test_only_spending_beyond_today_moves_the_days_after() -> None:
+    def spending(amount: float) -> db.Plan:
+        return db.plan(db.Inputs(**{**_fields(INPUTS), "available": 4300, "spent_today": amount}))
+
+    frugal, careful, spender = spending(0), spending(100), spending(1000)
     # Same money at the start of the day, so the same budget today.
     assert frugal.budget(data.TODAY) == spender.budget(data.TODAY)
+    today = frugal.budget(data.TODAY)
     tomorrow = d("2026-12-21")
-    assert frugal.budget(tomorrow) - spender.budget(tomorrow) == 100  # 1,000 over 10 days
+    # What today leaves unspent stays today's; tomorrow's plan finds it again.
+    assert frugal.budget(tomorrow) == careful.budget(tomorrow)
+    # What today spends beyond its budget comes off the 10 days after it.
+    assert frugal.budget(tomorrow) - spender.budget(tomorrow) == pytest.approx((1000 - today) / 10, abs=0.01)
 
 
-def test_income_tomorrow_carries_today_into_it() -> None:
+def test_today_and_the_days_after_add_up_to_what_is_left() -> None:
+    # 300 for today and the 2 days before an income, 20 spent today.
+    inputs = db.Inputs(
+        today=data.TODAY,
+        available=300,
+        spent_today=20,
+        period_start=date(2026, 12, 18),
+        period_end=date(2027, 1, 24),
+        incomes=(db.Expected(data.TODAY + timedelta(days=3), "Person B", 2000),),
+    )
+    view = db.view(db.plan(inputs), data.TODAY, {data.TODAY: 20.0})
+    assert view["today"]["budget"] == 100
+    assert view["today"]["left"] == 80
+    days_after = [day["budget"] for day in view["week_from_tomorrow"]["days"][:2]]
+    assert days_after == [100, 100]
+    # Left today plus the days until the income: never more than is left.
+    assert view["today"]["left"] + sum(days_after) == 300 - 20
+
+
+def test_income_tomorrow_takes_only_what_today_overspends() -> None:
     eve = d("2026-12-30")
     inputs = db.Inputs(
         **{**_fields(INPUTS), "today": eve, "available": 500, "spent_today": 100, "savings_needed": 0}
@@ -68,8 +97,12 @@ def test_income_tomorrow_carries_today_into_it() -> None:
     plan = db.plan(inputs)
     # The insurance, overdue since the 26th, comes off today.
     assert plan.budget(eve) == 370
-    # 270 left today joins Person B's salary (2,000 − 1,215 due before the allowance).
-    assert plan.budget(d("2026-12-31")) == round((2000 - 1215 + 270) / 15, 2)
+    # The 270 left today stays today's: Person B's salary (2,000 − 1,215 due before
+    # the allowance) gets it in tomorrow's plan, if it is still there.
+    assert plan.budget(d("2026-12-31")) == round((2000 - 1215) / 15, 2)
+    # Spending beyond today's 370 comes off the salary's days.
+    over = db.plan(db.Inputs(**{**_fields(inputs), "spent_today": 500}))
+    assert over.budget(d("2026-12-31")) == round((2000 - 1215 - 130) / 15, 2)
 
 
 def test_overspending_never_goes_below_zero() -> None:
@@ -90,12 +123,12 @@ def test_view_attributes() -> None:
     }
     assert view["tomorrow"] == {
         "date": "2026-12-21",
-        "budget": 417.0,
+        "budget": AFTER,
         "note_key": "normal",
         "note_params": {},
     }
     week = view["week_from_tomorrow"]
-    assert (week["start"], week["end"], week["total"]) == ("2026-12-21", "2026-12-27", 7 * 417.0)
+    assert (week["start"], week["end"], week["total"]) == ("2026-12-21", "2026-12-27", round(7 * AFTER, 2))
     assert week["days"][4]["note_key"] == "holiday"
     assert week["days"][4]["note_params"] == {"name": "Christmas Day"}
 
@@ -211,7 +244,7 @@ def test_explanation_keys() -> None:
     assert db.explanation(plan, {data.TODAY: 100.0}) == ("until_income", base)
     assert db.explanation(plan, {data.TODAY: 500.0}) == (
         "over_budget",
-        {**base, "over": round(500 - per_day, 2), "per_day_from_tomorrow": 417.0},
+        {**base, "over": round(500 - per_day, 2), "per_day_from_tomorrow": AFTER},
     )
     # 300 left yesterday is 27.27 a day over the 11 days: under a tenth of the budget.
     small = db.plan(INPUTS, {d("2026-12-19"): 395.0})
