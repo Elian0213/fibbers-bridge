@@ -98,8 +98,8 @@ async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, househo
     assert seen == {
         ("Employer A", 1200): ("income", None),
         ("Joint", -1200): ("transfer", "Joint"),
-        ("Person A", -0.6): ("transfer", "Savings Y"),
-        ("Person A", -0.25): ("transfer", "Savings Y"),
+        ("Savings Y", -0.6): ("transfer", "Savings Y"),
+        ("Savings Y", -0.25): ("transfer", "Savings Y"),
         ("Joint", 75): ("transfer", "Joint"),
         ("Cafe", -12.4): ("expense", None),
     }
@@ -214,7 +214,7 @@ def test_the_attribute_stays_well_under_the_recorder_limit() -> None:
     recent = tv.recent(rows)
     assert len(recent) == 25
     # Every field at its longest: still well under the 16 KB the recorder allows.
-    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 13_000
+    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 15_000
     assert len(rows[0]["description"]) == 200 and len(recent[0]["description"]) == 100
 
 
@@ -258,3 +258,13 @@ async def test_account_names_follow_the_household_options(
     joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
     assert {r["account"] for r in joint} == {"Shared"}
     assert {r["transfer_account"] for r in joint} >= {"Pot X", "Pot Z", "Person A"}
+
+
+def test_parties() -> None:
+    """Own accounts by their name, payment requests by the person, shops cleaned."""
+    names = tv.Names(by_iban={data.IBAN_JOINT: "Joint"})
+    assert tv.parties({"shop": "Joint", "iban": data.IBAN_JOINT, "text": ""}, names) == ("Joint", None)
+    assert tv.parties({"shop": "Alex via Tikkie", "text": "hobby"}, names) == ("Alex", "hobby")
+    assert tv.parties({"shop": "SumUp *Example Shop   SOMETOWN NL", "text": ""}, names) == ("Example Shop", None)
+    assert tv.parties({"shop": "", "text": "Example Shop 1234"}, names) == ("Example Shop", None)
+    assert tv.parties({"shop": "", "text": ""}, names) == ("?", None)

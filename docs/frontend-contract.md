@@ -28,7 +28,9 @@ One shape everywhere:
   "amount": -1200.0,
   "currency": "EUR",
   "description": "Naar Oranje spaarrekening X ···· 2222",
-  "counterparty": "Joint",
+  "counterparty": "Savings X",
+  "title": "Savings X",
+  "note": null,
   "category": null,
   "category_label": null,
   "kind": "transfer",
@@ -45,7 +47,9 @@ One shape everywhere:
 | `amount` | signed: negative is money out |
 | `currency` | the account's |
 | `description` | the bank's description with every IBAN masked to country and last 4 (`NL..4300`), savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references (`Term:`, `Transactie:`, `Kenmerk:`, `Machtiging ID:`, long digit runs) removed. The same masking applies to `bank_transactions` (`shop`, `name`, `description`) and the category sensors' `transactions[].shop`. The raw text stays in the local database only. |
-| `counterparty` | the other side's name, cleaned (`BCK*Bakkerij Jansen fil 3615` → `Bakkerij Jansen`) |
+| `counterparty` | always filled. An own account: its configured name (`Joint`, `Person A`, `Savings X`). A payment request (Tikkie, bunq, …): the person who sent it (`Alex`). Otherwise the shop without payment-processor prefix, city, country code or card/terminal/date tail (`SumUp *Example Shop   SOMETOWN NL` → `Example Shop`); `?` when the bank gives nothing usable |
+| `title` | `counterparty` cut to at most 40 characters (ending in `…`), for list rows |
+| `note` | a payment request's own text (`hobby`), masked like `description`; null otherwise |
 | `category`, `category_label` | for `expense` only: the slug the `sensor.bank_<category>_periode` sensors use (`boodschappen`, `eten_buiten`, `winkelen`, `vervoer`, `vaste_lasten`, `overig`, …) and its label (`Eten buiten`); null otherwise |
 | `kind` | `expense`, `income` or `transfer` |
 | `transfer_account` | for `transfer`: the own account on the other side, by its display name: the joint account's name, a person's name, or a savings account as its name plus the letter of its number (`"Savings X"`); null when it's an own account the bridge can't name (an extra own IBAN) |
@@ -72,15 +76,17 @@ The newest 25 items, newest first, `description` cut at 100 characters.
   "account_type": "CACC",
   "recent_transactions": [
     {"id": "9a1e44c0b2d37f60", "date": "2026-11-29", "time": null, "amount": -37.45, "currency": "EUR",
-     "description": "", "counterparty": "Supermarket", "category": "boodschappen",
+     "description": "", "counterparty": "Supermarket", "title": "Supermarket", "note": null,
+     "category": "boodschappen",
      "category_label": "Boodschappen", "kind": "expense", "transfer_account": null,
      "pending": false, "account": "Joint"},
     {"id": "3f9c2a71d04be815", "date": "2026-11-27", "time": null, "amount": -1200.0, "currency": "EUR",
-     "description": "Naar Oranje spaarrekening X ···· 2222", "counterparty": "Joint",
-     "category": null, "category_label": null, "kind": "transfer",
+     "description": "Naar Oranje spaarrekening X ···· 2222", "counterparty": "Savings X",
+     "title": "Savings X", "note": null, "category": null, "category_label": null, "kind": "transfer",
      "transfer_account": "Savings X", "pending": false, "account": "Joint"},
     {"id": "c07d5e2a91f84b36", "date": "2026-11-27", "time": null, "amount": 1200.0, "currency": "EUR",
-     "description": "To joint", "counterparty": "Person A", "category": null, "category_label": null,
+     "description": "To joint", "counterparty": "Person A", "title": "Person A", "note": null,
+     "category": null, "category_label": null,
      "kind": "transfer", "transfer_account": "Person A", "pending": false, "account": "Joint"}
   ]
 }

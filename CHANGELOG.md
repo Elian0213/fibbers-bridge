@@ -12,6 +12,12 @@ All notable changes to this project are documented here. This project adheres to
   category sensors mask every IBAN to country and last 4 and drop card numbers,
   terminal ids and transaction references. *Changed:* `bank_transactions` used to
   return the raw `shop` and `description`.
+- **Clean names.** Transaction items get `title` (at most 40 characters) and
+  `note` (a payment request's text), and `counterparty` is always filled: the
+  shop without processor prefix, city, country code or terminal tail, the person
+  behind a payment request, or an own account's configured name. *Changed:* a
+  transfer's `counterparty` is now the own account's name (`Savings Y`) rather
+  than the raw name the bank gave.
 
 ## [0.12.2] — 2026-12-21
 

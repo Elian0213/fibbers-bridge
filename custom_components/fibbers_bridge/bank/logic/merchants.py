@@ -41,6 +41,62 @@ def clean_name(name: str | None) -> str:
     return f"{text} (betaalverzoek)" if request else text
 
 
+_STAR_PREFIX_RE = re.compile(r"^\s*(?:paypal|pp|sq|sumup|zettle|bck|ccv|google|apple\.com/bill)\s*\*\s*", re.I)
+_PSP_RE = re.compile(
+    r"^(?:bck|ccv|sumup|izettle|zettle|sns|ideal|pay\.nl|mollie|stripe|adyen|buckaroo|"
+    r"multisafepay|worldline|ccv pay|cm\.com)\b[ _:*-]*",
+    re.I,
+)
+_COLUMNS_RE = re.compile(r"\s{2,}|,")
+_COUNTRY_RE = re.compile(
+    r"\s+(?:nl|nld|be|bel|de|deu|fr|fra|gb|gbr|uk|es|esp|it|ita|lu|lux|at|aut|ie|irl|dk|dnk|se|swe|us|usa)$",
+    re.I,
+)
+_LEGAL_RE = re.compile(r"\s+(?:b\.? ?v\.?|n\.? ?v\.?|v\.? ?o\.? ?f\.?|gmbh|ltd\.?|inc\.?|s\.?a\.?r\.?l\.?|sa)$", re.I)
+_REQUEST_SHOP_RE = re.compile(
+    r"^(.+?)\s+via\s+(?:tikkie|bunq|rabo betaalverzoek|stichting mollie payments|mollie)\b", re.I
+)
+_REQUEST_APP_RE = re.compile(r"^(?:aab\s+inz\s+)?(?:tikkie|bunq betaalverzoek|betaalverzoek)\b", re.I)
+_REQUEST_NOISE_RE = re.compile(r"^(?:tikkie id\b.*|van\s.*|[A-Z]{2}\.\.\d{4}|\d+)$", re.I)
+TITLE_CAP = 40
+
+
+def merchant(name: str | None) -> str:
+    """The shop as a person would name it: `SumUp *Example Shop  CITY NL` → `Example Shop`.
+
+    Drops payment-processor prefixes, the city column after a run of spaces or a
+    comma, a country code, terminal, card and date tails and a legal form.
+    """
+    text = _STAR_PREFIX_RE.sub("", name or "")
+    text = _COLUMNS_RE.split(text.strip(), 1)[0]
+    text = _SPACES_RE.sub(" ", text.replace("*", " ")).strip()
+    text = _LEADING_NUMBER_RE.sub("", text)
+    text = _PSP_RE.sub("", text)
+    text = _PAYMENT_REQUEST_RE.sub("", text.lower())
+    text = _TERMINAL_RE.sub("", text)
+    text = _COUNTRY_RE.sub("", text)
+    text = _LEGAL_RE.sub("", text).strip(" -.")
+    return text.title() if text else ""
+
+
+def payment_request(shop: str | None, text: str | None) -> tuple[str, str | None] | None:
+    """(person, request text) of a payment request paid through Tikkie, bunq and
+    the like, or None."""
+    if match := _REQUEST_SHOP_RE.match((shop or "").strip()):
+        return match[1].strip(), (text or "").strip() or None
+    if not _REQUEST_APP_RE.match((shop or "").strip()):
+        return None
+    parts = [p.strip() for p in (text or "").split(",")]
+    parts = [p for p in parts if p and not _REQUEST_NOISE_RE.match(p)]
+    if len(parts) >= 2:
+        return parts[-1], parts[0]
+    return (parts[0], None) if parts else ("?", None)
+
+
+def title(name: str, cap: int = TITLE_CAP) -> str:
+    return name if len(name) <= cap else name[: cap - 1].rstrip() + "…"
+
+
 # --- store brands ----------------------------------------------------------------
 
 # `needle: Brand` lines. A needle matches whole words of the lower-cased

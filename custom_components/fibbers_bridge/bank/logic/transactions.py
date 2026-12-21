@@ -15,7 +15,7 @@ from typing import Any
 from ...const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .household import Household
-from .merchants import SAVINGS_RE, clean_name, savings_number
+from .merchants import SAVINGS_RE, merchant, payment_request, savings_number, title
 from .redact import mask as mask, mask_iban as mask_iban, redact
 
 RECENT = 25
@@ -82,10 +82,25 @@ def category_label(category: str) -> str:
     return category.replace("_", " ").capitalize()
 
 
+def parties(tx: Mapping[str, Any], names: Names) -> tuple[str, str | None]:
+    """(counterparty, note): an own account by its name, a payment request by the
+    person who sent it with the request text, else the shop without the noise."""
+    if own := names.counterparty(tx):
+        return own, None
+    if request := payment_request(tx.get("shop"), tx.get("text")):
+        person, note = request
+        return redact(person, names.pattern), redact(note, names.pattern) or None
+    for raw in (tx.get("shop"), tx.get("text")):
+        if name := merchant(mask(raw or "", names.pattern)):
+            return name, None
+    return "?", None
+
+
 def to_item(account: str, item: Classified, names: Names, currency: str) -> dict[str, Any]:
     tx = item.tx
     kind = KINDS[item.kind]
     category = item.category if kind == "expense" else None
+    counterparty, note = parties(tx, names)
     return {
         "id": item_id(item.key),
         "date": tx["d"],
@@ -93,7 +108,9 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "amount": tx["a"],
         "currency": currency,
         "description": redact(tx.get("text"), names.pattern),
-        "counterparty": mask(clean_name(tx.get("shop")), names.pattern),
+        "counterparty": counterparty,
+        "title": title(counterparty),
+        "note": note,
         "category": category,
         "category_label": category_label(category) if category else None,
         "kind": kind,
@@ -135,5 +152,8 @@ def page(
 
 
 def recent(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The attribute: the newest 25, descriptions capped."""
-    return [{**r, "description": r["description"][:DESCRIPTION_CAP]} for r in rows[:RECENT]]
+    """The attribute: the newest 25, descriptions and notes capped."""
+    return [
+        {**r, "description": r["description"][:DESCRIPTION_CAP], "note": r["note"] and r["note"][:DESCRIPTION_CAP]}
+        for r in rows[:RECENT]
+    ]
