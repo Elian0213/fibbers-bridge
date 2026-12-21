@@ -1301,7 +1301,7 @@ async def test_replaced_sensors_raise_a_repairs_issue_until_removed(
     issue_id = f"entities_replaced_{entry.entry_id}"
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
     assert issue is not None and issue.severity == ir.IssueSeverity.WARNING
-    assert not issue.is_fixable
+    assert issue.is_fixable and issue.data == {"entry_id": entry.entry_id}
     assert issue.translation_placeholders == {
         "old": "sensor.bank_wallet_today, sensor.bank_savings_goal",
         "new": "sensor.household_day_budget, sensor.household_savings",
@@ -1313,6 +1313,36 @@ async def test_replaced_sensors_raise_a_repairs_issue_until_removed(
     registry.async_remove("sensor.bank_savings_goal")
     await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_the_repair_removes_the_replaced_sensors(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    from custom_components.fibbers_bridge.repairs import async_create_fix_flow
+
+    freezer.move_to(NOW)
+    registry = er.async_get(hass)
+    for suffix in ("wallet_today", "wallet_week", "savings_goal"):
+        registry.async_get_or_create(
+            "sensor", DOMAIN, f"{entry.entry_id}_{suffix}", config_entry=entry, suggested_object_id=f"bank_{suffix}"
+        )
+    await _setup(hass, entry)
+    issue_id = f"entities_replaced_{entry.entry_id}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    flow = await async_create_fix_flow(hass, issue_id, issue.data)
+    flow.hass = hass
+    form = await flow.async_step_init()
+    assert form["step_id"] == "confirm"
+    assert form["description_placeholders"]["old"] == (
+        "sensor.bank_wallet_today, sensor.bank_wallet_week, sensor.bank_savings_goal"
+    )
+    done = await flow.async_step_confirm({})
+    assert done["type"] == "create_entry"
+    await hass.async_block_till_done()
+    for suffix in ("wallet_today", "wallet_week", "savings_goal"):
+        assert registry.async_get(f"sensor.bank_{suffix}") is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert hass.states.get("sensor.bank_next_payday") is not None
 
 
 async def test_options_of_0_10_are_migrated(hass: HomeAssistant, pem: str) -> None:

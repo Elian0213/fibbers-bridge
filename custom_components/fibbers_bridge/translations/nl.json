@@ -265,7 +265,14 @@
     },
     "entities_replaced": {
       "title": "Sensoren van Fibbers Bridge zijn vervangen",
-      "description": "Deze sensoren bestaan niet meer: {old}. Hun getallen staan nu in {new}, voor het hele huishouden. Pas de dashboards, automatiseringen en helpers aan die ze gebruiken en verwijder daarna de oude sensoren via **Instellingen → Apparaten en diensten → Entiteiten**. Deze melding verdwijnt als ze weg zijn."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Oude sensoren verwijderen",
+            "description": "Deze sensoren bestaan niet meer: {old}. Hun getallen staan nu in {new}, voor het hele huishouden. Pas eerst de dashboards, automatiseringen en helpers aan die ze gebruiken. **Verzenden** verwijdert de oude sensoren; je kunt ze ook zelf verwijderen via **Instellingen → Apparaten en diensten → Entiteiten**."
+          }
+        }
+      }
     }
   },
   "services": {

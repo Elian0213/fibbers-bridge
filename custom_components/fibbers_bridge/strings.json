@@ -847,7 +847,14 @@
     },
     "entities_replaced": {
       "title": "Fibbers Bridge sensors were replaced",
-      "description": "These sensors no longer exist: {old}. Their numbers are now in {new}, for the whole household. Change the dashboards, automations and helpers that use them, then remove the old sensors under **Settings → Devices & services → Entities**. This message goes away when they're gone."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Remove the old sensors",
+            "description": "These sensors no longer exist: {old}. Their numbers are now in {new}, for the whole household. Change the dashboards, automations and helpers that use them first. **Submit** removes the old sensors; you can also remove them yourself under **Settings → Devices & services → Entities**."
+          }
+        }
+      }
     }
   }
 }
