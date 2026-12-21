@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "fibbers_bridge"
+PLATFORMS = ["sensor"]
 
 # The Home Assistant core Apple TV integration whose connected pyatv object we
 # borrow. We never depend on it being installed — every lookup degrades gracefully.

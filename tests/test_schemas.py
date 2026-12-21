@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import voluptuous as vol
 
-from custom_components.fibbers_bridge import SWEEP_SCHEMA, _TV_SEND_KEYS_FIELDS
+from custom_components.fibbers_bridge.philips.services import SWEEP_SCHEMA, _TV_SEND_KEYS_FIELDS
 
 
 def test_sweep_accepts_a_normal_range():

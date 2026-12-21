@@ -1,0 +1,309 @@
+"""Bank actions: reads of the stored transactions and the household, never of the bank,
+except `bank_refresh`."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from ..actions import ONLY, Service, ws_twin
+from ..const import (
+    BANK_HISTORY_DAYS,
+    BANK_MAX_PERIODS,
+    CONF_KIND,
+    DOMAIN,
+    KIND_BANK,
+    OPT_RULES,
+    OPT_SAVINGS_ACCOUNT,
+)
+from .logic import classify, query, savings, transactions as txview
+from .logic.periods import periods_table
+
+DAY_BUDGET_AHEAD_DAYS = 62
+
+_BANK_REFRESH_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_TRANSACTIONS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("start_date"): cv.date,
+    vol.Optional("end_date"): cv.date,
+    vol.Optional("account"): cv.string,
+    vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
+}
+_STRINGS = vol.All(cv.ensure_list, [cv.string])
+_BANK_RANGE = vol.Any(
+    {vol.Required("period"): vol.All(vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0))},
+    {vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_HISTORY_DAYS))},
+    {vol.Required("months"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS))},
+    {vol.Required("start"): cv.date, vol.Optional("end"): cv.date},
+)
+_BANK_QUERY_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("range"): _BANK_RANGE,
+    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(query.KINDS)]),
+    vol.Optional("categories"): _STRINGS,
+    vol.Optional("exclude_categories"): _STRINGS,
+    vol.Optional("accounts"): _STRINGS,
+    vol.Optional("search"): cv.string,
+    vol.Optional("group_by", default=list): vol.All(
+        cv.ensure_list,
+        [vol.In(query.DIMENSIONS)],
+        vol.Length(max=query.MAX_GROUP_BY),
+        vol.Unique(),
+    ),
+    vol.Optional("order", default="total"): vol.In(query.ORDERS),
+    vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+}
+_MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
+_BANK_BUDGET_FIELDS = {
+    vol.Optional("entry_id"): cv.string,  # accepted; the budget is the household's
+    vol.Optional("goal_amount"): _MONEY,
+    vol.Optional("goal_date"): cv.date,
+    vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=10)),
+}
+_BANK_PERIODS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Optional("count", default=6): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
+}
+_BANK_ACCOUNTS_FIELDS = {vol.Optional("entry_id"): cv.string}
+_BANK_DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
+_BANK_SAVINGS_FIELDS = {
+    vol.Optional("months", default=12): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
+}
+_BANK_SET_SAVINGS_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Required("account"): cv.string,
+}
+_BANK_ADD_RULE_FIELDS = {
+    vol.Optional("entry_id"): cv.string,
+    vol.Required("category"): cv.string,
+    vol.Required("keyword"): cv.string,
+}
+_TRANSACTIONS_FIELDS = {
+    vol.Required("entity_id"): cv.entity_id,
+    vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+    vol.Optional("before"): cv.string,
+    vol.Optional("kind"): vol.In(tuple(sorted(set(txview.KINDS.values())))),
+}
+
+
+def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[Any]:
+    """Loaded bank coordinators, or the one for `entry_id`; raise if none."""
+    found = [
+        entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+        and entry.data.get(CONF_KIND) == KIND_BANK
+        and (entry_id is None or entry.entry_id == entry_id)
+    ]
+    if not found:
+        raise ServiceValidationError(
+            f"No loaded bank entry {entry_id}" if entry_id else "No bank is set up in Fibbers Bridge."
+        )
+    return found
+
+
+def _host(hass: HomeAssistant) -> Any:
+    """The household coordinator, once it has worked something out."""
+    from .household_coordinator import BANKS  # noqa: PLC0415
+
+    banks = hass.data.get(DOMAIN, {}).get(BANKS)
+    if banks is None or banks.host is None or banks.host.data is None:
+        raise ServiceValidationError("No bank is set up in Fibbers Bridge.")
+    return banks.host
+
+
+async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    coordinators = _bank_coordinators(hass, data.get("entry_id"))
+    refused: list[ServiceValidationError] = []
+    for coordinator in coordinators:
+        try:
+            await coordinator.async_force_refresh()
+        except ServiceValidationError as err:  # read too recently; the others still go
+            refused.append(err)
+    if len(refused) == len(coordinators):
+        raise refused[0]
+
+
+async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """From start_date (default: the pay period's start, or all history with a
+    limit) to end_date (default today), newest first."""
+    out: list[dict[str, Any]] = []
+    limit = data.get("limit")
+    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
+        start = data.get("start_date")
+        if start is None and not limit:
+            start = coordinator.data.period_start
+        end = data.get("end_date") or dt_util.now().date()
+        if start is not None and end < start:
+            raise ServiceValidationError("end_date is before start_date")
+        out.extend(coordinator.transactions(start, end, account=data.get("account"), limit=limit))
+    out.sort(key=lambda t: (t["date"], t["time"] or ""), reverse=True)
+    return {"transactions": out[:limit] if limit else out}
+
+
+async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Sum transactions by up to two dimensions over the household's periods; with
+    entry_id only that bank's accounts."""
+    coordinators = _bank_coordinators(hass, data.get("entry_id"))
+    home = _host(hass).data
+    accounts = {k: a for c in coordinators for k, a in c.query_accounts.items()}
+    pairs = [(account, item) for account, item in home.pairs if account in accounts]
+    rules = query.QueryRules(home.today, coordinators[0].brands, accounts)
+    try:
+        return query.run(pairs, data, home.bounds, rules)
+    except query.QueryError as err:
+        raise ServiceValidationError(str(err)) from err
+
+
+async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The household's period and savings goal, for another goal too, with what-ifs."""
+    host = _host(hass)
+    if (goal_date := data.get("goal_date")) is not None and goal_date <= host.data.today:
+        raise ServiceValidationError("goal_date must be after today")
+    return host.budget(data.get("goal_amount"), goal_date, data.get("per_day") or [])
+
+
+async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Per household period: income, fixed costs, variable spending and savings;
+    with entry_id only that bank's accounts."""
+    accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
+    home = _host(hass).data
+    fixed = {key for cost in home.fixed_costs for key in cost.keys}
+    rows = periods_table(
+        (item for account, item in home.pairs if account in accounts),
+        home.bounds[-data["count"] :],
+        lambda item: item.key in fixed,
+        home.flows,
+    )
+    return {"periods": rows}
+
+
+async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The day budget's attributes as that date sees them (default today)."""
+    home = _host(hass).data
+    day = data.get("date") or home.today
+    back, ahead = timedelta(days=BANK_HISTORY_DAYS), timedelta(days=DAY_BUDGET_AHEAD_DAYS)
+    if not home.today - back <= day <= home.today + ahead:
+        raise ServiceValidationError(
+            f"date must be at most {BANK_HISTORY_DAYS} days back and {DAY_BUDGET_AHEAD_DAYS} ahead"
+        )
+    return home.day_budget_on(day)
+
+
+async def _bank_savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """The household's savings per month, and its withdrawals with what each was
+    probably for."""
+    host = _host(hass)
+    home = host.data
+    months = savings.months(home.flows, home.savings["balance"] or 0.0, home.today, data["months"])
+    since = date.fromisoformat(f"{months[0]['month']}-01")
+    return {
+        "balance": home.savings["balance"],
+        "months": months,
+        "withdrawals": savings.withdrawals(home.flows, host.spending(), since),
+    }
+
+
+async def _bank_accounts(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    return {"banks": [c.accounts_view() for c in _bank_coordinators(hass, data.get("entry_id"))]}
+
+
+async def _bank_set_savings_account(
+    hass: HomeAssistant, data: dict[str, Any], context: Context
+) -> None:
+    """Pick the savings account of the goal; the entry reloads with it."""
+    chosen = [
+        c
+        for c in _bank_coordinators(hass, data.get("entry_id"))
+        if data["account"] in c.savings_choices()
+    ]
+    if not chosen:
+        raise ServiceValidationError(f"No bank has an account {data['account']!r}")
+    for coordinator in chosen:
+        entry = coordinator.config_entry
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]}
+        )
+
+
+async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    """Add a keyword to a category's rule line; the entry reloads with it."""
+    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
+        entry = coordinator.config_entry
+        try:
+            rules = classify.add_keyword(
+                entry.options.get(OPT_RULES, classify.DEFAULT_RULES),
+                data["category"],
+                data["keyword"],
+            )
+        except classify.RulesError as err:
+            raise ServiceValidationError(str(err)) from err
+        hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_RULES: rules})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_TRANSACTIONS_FIELDS})
+@callback
+def _ws_transactions(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """One balance sensor's transactions, newest first, a page at a time."""
+    entity = er.async_get(hass).async_get(msg["entity_id"])
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id or "") if entity else None
+    prefix = f"{entry.entry_id}_balance_" if entry else ""
+    if (
+        entity is None
+        or entry is None
+        or entity.platform != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+        or entry.data.get(CONF_KIND) != KIND_BANK
+        or not entity.unique_id.startswith(prefix)
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, f"{msg['entity_id']} isn't a bank balance"
+        )
+        return
+    try:
+        rows = entry.runtime_data.account_transactions(entity.unique_id[len(prefix) :])
+        found, more = txview.page(rows, msg["limit"], msg.get("before"), msg.get("kind"))
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
+        return
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"No transaction {msg['before']}")
+        return
+    connection.send_result(msg["id"], {"transactions": found, "has_more": more})
+
+
+SERVICES = (
+    Service("bank_refresh", _bank_refresh, _BANK_REFRESH_FIELDS, admin=True),
+    Service("bank_transactions", _bank_transactions, _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
+    Service("bank_query", _bank_query, _BANK_QUERY_FIELDS, ONLY, admin=True),
+    Service("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, ONLY, admin=True),
+    Service("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, ONLY, admin=True),
+    Service("bank_day_budget", _bank_day_budget, _BANK_DAY_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, ONLY, admin=True),
+    Service("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, admin=True),
+    Service("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, admin=True),
+)
+WS_COMMANDS = (
+    ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
+    ws_twin("bank_query", _BANK_QUERY_FIELDS, _bank_query, admin=True),
+    ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
+    ws_twin("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
+    ws_twin("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
+    ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
+    ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
+    _ws_transactions,
+)

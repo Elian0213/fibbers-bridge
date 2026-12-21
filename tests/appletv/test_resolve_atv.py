@@ -1,4 +1,4 @@
-"""`_resolve_atv`: device_id -> the core apple_tv entry's runtime_data.atv (internal API)."""
+"""`resolve_atv`: device_id -> the core apple_tv entry's runtime_data.atv (internal API)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from homeassistant.helpers import device_registry as dr
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.fibbers_bridge import _resolve_atv
+from custom_components.fibbers_bridge.appletv.services import resolve_atv
 from custom_components.fibbers_bridge.const import APPLE_TV_DOMAIN
 
 
 class _Manager:
-    """Stand-in for core's AppleTVManager — all `_resolve_atv` wants is `.atv`."""
+    """Stand-in for core's AppleTVManager — all `resolve_atv` wants is `.atv`."""
 
     def __init__(self, atv: object) -> None:
         self.atv = atv
@@ -38,7 +38,7 @@ async def test_resolves_via_runtime_data(hass: HomeAssistant) -> None:
     device_id = _add_apple_tv_device(hass, entry)
     entry.runtime_data = _Manager(atv)
 
-    assert _resolve_atv(hass, device_id) is atv
+    assert resolve_atv(hass, device_id) is atv
 
 
 async def test_non_apple_tv_entry_is_skipped(hass: HomeAssistant) -> None:
@@ -60,7 +60,7 @@ async def test_non_apple_tv_entry_is_skipped(hass: HomeAssistant) -> None:
         identifiers={("light", "x")},
     )
 
-    assert _resolve_atv(hass, device.id) is atv
+    assert resolve_atv(hass, device.id) is atv
 
 
 async def test_no_live_connection_raises(hass: HomeAssistant) -> None:
@@ -70,7 +70,7 @@ async def test_no_live_connection_raises(hass: HomeAssistant) -> None:
     entry.runtime_data = None  # no manager anywhere
 
     with pytest.raises(ServiceValidationError, match="No connected Apple TV"):
-        _resolve_atv(hass, device_id)
+        resolve_atv(hass, device_id)
 
 
 async def test_integration_not_set_up_raises(hass: HomeAssistant) -> None:
@@ -83,10 +83,10 @@ async def test_integration_not_set_up_raises(hass: HomeAssistant) -> None:
     )
 
     with pytest.raises(ServiceValidationError, match="not set up"):
-        _resolve_atv(hass, device.id)
+        resolve_atv(hass, device.id)
 
 
 async def test_unknown_device_raises(hass: HomeAssistant) -> None:
     """A device_id the registry doesn't know is rejected up front."""
     with pytest.raises(ServiceValidationError, match="Unknown device_id"):
-        _resolve_atv(hass, "does-not-exist")
+        resolve_atv(hass, "does-not-exist")

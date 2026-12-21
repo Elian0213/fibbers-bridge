@@ -63,7 +63,7 @@ async def test_promote_writes_inside_the_macros_dir(hass: HomeAssistant, tmp_pat
 async def test_promote_schema_rejects_traversal(hass: HomeAssistant) -> None:
     import voluptuous as vol
 
-    from custom_components.fibbers_bridge import _PROBE_PROMOTE_FIELDS
+    from custom_components.fibbers_bridge.probe.services import _PROBE_PROMOTE_FIELDS
 
     schema = vol.Schema(_PROBE_PROMOTE_FIELDS)
     schema({"notebook": "n", "name": "picture_style"})
