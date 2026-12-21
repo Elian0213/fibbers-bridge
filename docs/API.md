@@ -302,25 +302,30 @@ The contract the Fibbers finance cards read. Entity ids are fixed:
 
 | Entity | State | Attributes |
 | --- | --- | --- |
-| `sensor.bank_<category>_periode` | spent this pay period (refunds subtracted) | `transactions: [{date, amount, shop}]`, `period_start`, `period_end` |
+| `sensor.bank_<category>_periode` | spent this pay period (refunds subtracted) | `transactions: [{date, amount, shop, kind, account}]`, `period_start`, `period_end` |
 | `sensor.bank_extra_inkomen` | running total of extra income since setup (only goes up) | — |
-| `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type` |
+| `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error` |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 | `sensor.bank_next_payday` | this bank's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.household_day_budget` | left to spend today | `today`, `tomorrow`, `week_from_tomorrow`, `last_week`, `period`, `next_income`, `explanation_key`, `explanation_params`, `currency`, `incomes`, `fixed_costs` |
+| `sensor.household_day_budget` | left to spend today | `today`, `tomorrow`, `week_from_tomorrow`, `this_week`, `last_week`, `period`, `next_income`, `explanation_key`, `explanation_params`, `currency`, `incomes`, `fixed_costs` |
 | `sensor.household_money_health` | `good` \| `almost` \| `attention` | `signals: [{level, key, params}]`, `advice: [{key, params}]` |
-| `sensor.household_savings` | savings balance | `goal`, `goal_date`, `progress_pct`, `needed_per_payday`, `paydays_left`, `projected_at_goal_date`, `shortfall`, `last_withdrawal`, `months: [{month, in, out, net, balance}]` |
+| `sensor.household_savings` | savings balance | `goal`, `goal_date`, `progress_pct`, `needed_per_payday`, `paydays_left`, `projected_at_goal_date`, `shortfall`, `avg_per_payday`, `paydays_remaining`, `total_in`, `total_out`, `withdrawn_this_month`, `first_deposit_date`, `last_withdrawal`, `months: [{month, in, out, net, balance}]` |
 
 The household sensors exist once, on the bank entry added first; the shapes, keys
-and params are in [BANKING.md](BANKING.md#the-day-budget). Dates are ISO strings,
+and params are in [BANKING.md](BANKING.md#the-day-budget) and, with examples, in
+[frontend-contract.md](frontend-contract.md). Dates are ISO strings,
 amounts numbers rounded to cents. List and dict attributes are kept out of the
 recorder. Cards refresh their queries when `sensor.<bank>_last_sync` or
 `sensor.household_day_budget` changes.
 
 ### Services and websocket commands
 
-All are admin only (`Unauthorized` for a service, `unauthorized` over the
+`fibbers_bridge/transactions` (websocket only, any logged-in user) pages through
+one balance sensor's transactions: `{entity_id, limit?, before?, kind?}` →
+`{transactions, has_more}`, see [frontend-contract.md](frontend-contract.md#fibbers_bridgetransactions).
+
+The others are admin only (`Unauthorized` for a service, `unauthorized` over the
 websocket) and fail with a validation error (websocket: `fibbers_bridge_error`)
 when no bank is loaded. They read the stored transactions and never call the bank,
 except `bank_refresh`. Every service that returns data is also a websocket command

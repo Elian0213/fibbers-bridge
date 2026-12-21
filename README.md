@@ -99,9 +99,9 @@ Coming from the Fibbers finance packages: **[docs/MIGRATION.md](docs/MIGRATION.m
 | --- | --- |
 | `sensor.bank_<category>_periode` | Spent this pay period, refunds subtracted |
 | `sensor.bank_extra_inkomen` | Income that isn't salary, since setup |
-| `sensor.<bank>_<account>_balance` | Balance per account |
+| `sensor.<bank>_<account>_balance` | Balance per account; the newest 25 transactions in `recent_transactions` |
 | `sensor.bank_next_payday` | This bank's next payday; the period's start, day and days left |
-| `sensor.household_day_budget` | Left to spend today; tomorrow, the week ahead, last week, incomes, fixed costs |
+| `sensor.household_day_budget` | Left to spend today; tomorrow, this week, the week ahead, last week, incomes, fixed costs |
 | `sensor.household_money_health` | Good, almost or attention, with signals and advice |
 | `sensor.household_savings` | Savings, 12 months of history and the pace to the goal |
 | *Last sync* / *Bank access ends* | Diagnostics; `last_error` says why a read failed |
@@ -109,10 +109,15 @@ Coming from the Fibbers finance packages: **[docs/MIGRATION.md](docs/MIGRATION.m
 Transactions are kept in `fibbers_bridge.db` in your configuration directory, so
 history, weeks and months are local queries, never extra bank reads.
 
+The shapes the cards read, with examples, are in
+[docs/frontend-contract.md](docs/frontend-contract.md): transactions per account,
+how the savings projection is worked out (`avg_per_payday`), `this_week`, the
+day budget's explanation keys.
+
 ### Services and websocket commands
 
-All admin only. They read the stored transactions, never the bank, except
-`bank_refresh`.
+All admin only, except `fibbers_bridge/transactions`. They read the stored
+transactions, never the bank, except `bank_refresh`.
 
 | Name | |
 | --- | --- |
@@ -125,6 +130,7 @@ All admin only. They read the stored transactions, never the bank, except
 | `bank_periods` | Income, fixed costs and variable spending per household period |
 | `bank_accounts` | Accounts with balances, roles and persons |
 | `bank_set_savings_account` / `bank_add_rule` | Set the unlinked savings account / add a keyword to a category |
+| `fibbers_bridge/transactions` | Websocket only, any user: one balance sensor's transactions, a page at a time |
 
 Each data service is also a websocket command `fibbers_bridge/<name>`:
 

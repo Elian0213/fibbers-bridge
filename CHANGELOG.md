@@ -3,6 +3,36 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The data the new Fibbers cards read: transactions per account, how the savings
+projection is worked out, and the week budget. Shapes and examples:
+[docs/frontend-contract.md](docs/frontend-contract.md).
+
+### Added
+
+- **Transactions per account**: each balance sensor has `recent_transactions`
+  (the newest 25), and `fibbers_bridge/transactions` pages through the rest by
+  date or id, for any logged-in user. Each is `expense`, `income` or `transfer`;
+  a transfer between own accounts names the other side (`transfer_account`: the
+  person, `Joint`, `Savings X`). IBANs and savings numbers are masked.
+- **Savings**: `avg_per_payday` (the net of the last six complete months, divided
+  by six), `paydays_remaining`, `total_in`, `total_out`, `withdrawn_this_month` and
+  `first_deposit_date` on `sensor.household_savings`.
+- **Day budget**: `this_week` (Monday to Sunday, with what's spent so far), and
+  `budget_source` per day. The explanation adds `over_budget`, `carried_over`,
+  `holiday` and `tight`.
+- The `bank_*_periode` transactions add `kind` and `account`.
+- The Repairs warning for the removed wallet sensors removes them on **Submit**.
+
+### Changed
+
+- `last_week.budget` is filled from the start: days without a kept budget are
+  rebuilt from the transactions up to that day. Money health uses it, so
+  `last_week_under` / `last_week_over` show up right away.
+- `projected_at_goal_date` is worked out from the average rounded to the cent, so
+  it can move by a few cents.
+
 ## [0.11.0] — 2026-12-20
 
 Two partners' banks as one household: a day budget, money health and savings

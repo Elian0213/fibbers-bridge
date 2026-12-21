@@ -1,0 +1,313 @@
+# Frontend contract (bank)
+
+What the Fibbers cards can read from the bridge: attributes on the bank and
+household sensors, and the `fibbers_bridge/transactions` websocket command.
+Everything here is added on top of 0.11.0; no existing entity id, attribute or
+shape changed. Amounts are numbers in the account's currency, dates
+`YYYY-MM-DD`, account numbers always masked (`NL..1234`, `X ···· 2222`). Every
+name, number and id in the examples is made up.
+
+- [Transactions](#transactions): `recent_transactions` on each balance sensor, `fibbers_bridge/transactions`
+- [Savings](#savings): `sensor.household_savings`
+- [Day budget](#day-budget): `sensor.household_day_budget`
+- [Category sensors](#category-sensors): `sensor.bank_<category>_periode`
+- [Removed sensors](#removed-sensors)
+- [Replacing template sensors](#replacing-template-sensors)
+
+## Transactions
+
+### The item
+
+One shape everywhere:
+
+```json
+{
+  "id": "3f9c2a71d04be815",
+  "date": "2026-11-27",
+  "time": "14:32",
+  "amount": -1200.0,
+  "currency": "EUR",
+  "description": "Naar Oranje spaarrekening X ···· 2222",
+  "counterparty": "Joint",
+  "category": null,
+  "category_label": null,
+  "kind": "transfer",
+  "transfer_account": "Savings X",
+  "pending": false,
+  "account": "Joint"
+}
+```
+
+| Field | |
+| --- | --- |
+| `id` | stable per transaction (16 hex characters), for paging and keys |
+| `date`, `time` | booking date; `time` is `HH:MM` when the bank gives one, else null |
+| `amount` | signed: negative is money out |
+| `currency` | the account's |
+| `description` | the bank's description, account numbers masked |
+| `counterparty` | the other side's name, cleaned (`BCK*Bakkerij Jansen fil 3615` → `Bakkerij Jansen`) |
+| `category`, `category_label` | for `expense` only: the slug the `sensor.bank_<category>_periode` sensors use (`boodschappen`, `eten_buiten`, `winkelen`, `vervoer`, `vaste_lasten`, `overig`, …) and its label (`Eten buiten`); null otherwise |
+| `kind` | `expense`, `income` or `transfer` |
+| `transfer_account` | for `transfer`: the own account on the other side, by its display name: the joint account's name, a person's name, or a savings account as its name plus the letter of its number (`"Savings X"`); null when it's an own account the bridge can't name (an extra own IBAN) |
+| `pending` | always `false`: only booked transactions are kept |
+| `account` | the account it's on, named the same way |
+
+**Kinds.** `transfer`: between the household's own accounts, across both bank
+entries (Person A → Joint, Joint → Savings X, Savings X → Joint, Joint → Person A,
+round-ups to Savings Y, Savings Z → Joint). Transfers are never spending or
+income. `income`: the salary (each entry's *Salary keywords*), allowances and
+other money in. `expense`: spending, and refunds from a shop (positive `amount`,
+still `expense`, with the shop's category).
+
+### `recent_transactions` attribute
+
+On every balance sensor (for example `sensor.bank_a_current_account_0001_balance`,
+`sensor.bank_a_partner_account_0002_balance`,
+`sensor.bank_a_joint_account_0003_balance`, and the `_2` ones of a second entry).
+The newest 25 items, newest first, `description` cut at 100 characters.
+`account_type` stays. Not recorded in history.
+
+```json
+{
+  "account_type": "CACC",
+  "recent_transactions": [
+    {"id": "9a1e44c0b2d37f60", "date": "2026-11-29", "time": null, "amount": -37.45, "currency": "EUR",
+     "description": "", "counterparty": "Supermarket", "category": "boodschappen",
+     "category_label": "Boodschappen", "kind": "expense", "transfer_account": null,
+     "pending": false, "account": "Joint"},
+    {"id": "3f9c2a71d04be815", "date": "2026-11-27", "time": null, "amount": -1200.0, "currency": "EUR",
+     "description": "Naar Oranje spaarrekening X ···· 2222", "counterparty": "Joint",
+     "category": null, "category_label": null, "kind": "transfer",
+     "transfer_account": "Savings X", "pending": false, "account": "Joint"},
+    {"id": "c07d5e2a91f84b36", "date": "2026-11-27", "time": null, "amount": 1200.0, "currency": "EUR",
+     "description": "To joint", "counterparty": "Person A", "category": null, "category_label": null,
+     "kind": "transfer", "transfer_account": "Person A", "pending": false, "account": "Joint"}
+  ]
+}
+```
+
+### `fibbers_bridge/transactions`
+
+One balance sensor's transactions, a page at a time, newest first ("Show older
+transactions"). Any logged-in user may call it.
+
+| Param | | |
+| --- | --- | --- |
+| `entity_id` | required | a bridge balance sensor |
+| `limit` | optional, default 50 | 1 to 500 |
+| `before` | optional | a date (`2026-11-01`: everything before that day) or an item `id` (everything after that item in this order) |
+| `kind` | optional | `expense`, `income` or `transfer` |
+
+```js
+const page = await hass.callWS({
+  type: "fibbers_bridge/transactions",
+  entity_id: "sensor.bank_a_joint_account_0003_balance",
+  limit: 50,
+});
+// → { transactions: [item, …], has_more: true }
+const older = await hass.callWS({
+  type: "fibbers_bridge/transactions",
+  entity_id: "sensor.bank_a_joint_account_0003_balance",
+  before: page.transactions.at(-1).id,
+});
+```
+
+`has_more` is true when there are older items than the ones returned. Errors:
+`not_found` for an entity that isn't a bridge balance sensor or a `before` id
+that isn't there, `invalid_format` for a `limit` out of range, and
+`fibbers_bridge_error` before the bank's first read. History reaches as far
+back as the bank gave (up to 400 days on the first read).
+
+## Savings
+
+`sensor.household_savings`: state is the savings balance. Existing attributes:
+`goal`, `goal_date`, `progress_pct`, `needed_per_payday`, `paydays_left`,
+`projected_at_goal_date`, `shortfall`, `last_withdrawal`,
+`months: [{month, in, out, net, balance}]`. Added:
+
+| Attribute | |
+| --- | --- |
+| `avg_per_payday` | what the projection adds per payday |
+| `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts (the main earner's, from the next one up to and including the goal date) |
+| `total_in`, `total_out` | everything into and out of savings, as far as the history reaches |
+| `withdrawn_this_month` | out of savings this calendar month |
+| `first_deposit_date` | the first deposit seen, or null |
+
+`avg_per_payday` is the **net (in − out) of the last six complete calendar
+months, divided by six**, to the cent. Months before the first deposit count as
+zero and the current month doesn't count. It's a month's average, applied once
+per payday. These hold to the cent:
+
+```text
+projected_at_goal_date = state + paydays_left × avg_per_payday
+shortfall              = max(0, goal − projected_at_goal_date)
+needed_per_payday      = max(0, goal − state) / paydays_left
+```
+
+```json
+{
+  "goal": 25000, "goal_date": "2027-05-25", "progress_pct": 49.6,
+  "needed_per_payday": 2520.0, "paydays_left": 5,
+  "projected_at_goal_date": 18983.35, "shortfall": 6016.65,
+  "avg_per_payday": 1316.67,
+  "paydays_remaining": [
+    {"date": "2027-01-25", "person": "Person A"}, {"date": "2027-02-25", "person": "Person A"},
+    {"date": "2027-03-25", "person": "Person A"}, {"date": "2027-04-23", "person": "Person A"},
+    {"date": "2027-05-25", "person": "Person A"}
+  ],
+  "total_in": 14650.0, "total_out": 2250.0, "withdrawn_this_month": 150.0,
+  "first_deposit_date": "2026-02-25", "last_withdrawal": "2026-12-04",
+  "months": [{"month": "2026-12", "in": 1300.0, "out": 150.0, "net": 1150.0, "balance": 12400.0}]
+}
+```
+
+## Day budget
+
+`sensor.household_day_budget`: state is what's left to spend today
+(`today.left`). Existing attributes: `today`, `tomorrow`, `week_from_tomorrow`,
+`last_week`, `period`, `next_income`, `explanation_key`, `explanation_params`,
+`currency`, `incomes`, `fixed_costs`.
+
+### `this_week` (added)
+
+Monday to Sunday of the current week. Days before today have the budget that
+applied then, today and later the plan's. `spent` is what went out per day up to
+today (null for days ahead). `left = total − spent`.
+
+```json
+{
+  "start": "2026-11-30", "end": "2026-12-06",
+  "total": 118.6, "spent": 41.2, "left": 77.4, "days_over": 1,
+  "days": [
+    {"date": "2026-11-30", "budget": 18.4, "spent": 23.9, "note_key": "normal", "note_params": {}, "budget_source": "kept"},
+    {"date": "2026-12-01", "budget": 16.1, "spent": 17.3, "note_key": "normal", "note_params": {}, "budget_source": "plan"},
+    {"date": "2026-12-03", "budget": 16.1, "spent": null, "note_key": "income_expected", "note_params": {"person": "Person B"}, "budget_source": "plan"},
+    {"date": "2026-12-05", "budget": 19.3, "spent": null, "note_key": "holiday", "note_params": {"name": "Sinterklaas"}, "budget_source": "plan"}
+  ]
+}
+```
+
+(`days` always has seven entries; shortened here.)
+
+`week_from_tomorrow` is the seven days from tomorrow with budgets only, nothing
+spent subtracted. `this_week` is the calendar week, so `this_week.total` and
+`week_from_tomorrow.total` differ by design.
+
+### `last_week` budgets (filled)
+
+`last_week.budget` and `last_week.days[].budget` are filled now: the budget kept
+on that day, or, for days before anything was kept (or while Home Assistant was
+off), the same sum rebuilt from the transactions up to the end of that day and
+the balances rolled back to then. `days[].budget_source` is `kept` or
+`reconstructed`. A rebuilt day uses today's options (goal, fixed-cost edits).
+
+```json
+{
+  "start": "2026-11-23", "end": "2026-11-29",
+  "spent": 162.4, "budget": 131.6, "avg_per_day": 23.2, "days_over": 3,
+  "days": [
+    {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed"},
+    {"date": "2026-11-29", "spent": 9.5, "budget": 19.2, "budget_source": "kept"}
+  ]
+}
+```
+
+### Explanation keys
+
+`explanation_key` / `explanation_params` say how today's budget is worked out.
+The first that applies wins:
+
+| Key | When | Params |
+| --- | --- | --- |
+| `no_income_known` | no salary seen yet | `{}` |
+| `over_budget` | spent today is more than today's budget | base + `over`, `per_day_from_tomorrow` |
+| `carried_over` | yesterday's leftover (+) or overspend (−) moves the budget per day by at least a tenth of it | base + `amount`, `per_day_change` |
+| `holiday` | today is a public holiday | base + `name` |
+| `tight` | today's budget is below the *Tight below* option | base + `threshold` |
+| `until_income` | normal: the money lasts until the next income | base (with `person`) |
+| `until_period_end` | normal, without an income before the period ends | base |
+
+Base params: `per_day` (today's budget), `days` (days the money has to last,
+today included), `date` (the next income's day, else the period's last day) and,
+with an income, `person`.
+
+```json
+{"explanation_key": "until_income",
+ "explanation_params": {"per_day": 16.1, "days": 2, "date": "2026-12-03", "person": "Person B"}}
+{"explanation_key": "over_budget",
+ "explanation_params": {"per_day": 16.1, "days": 2, "date": "2026-12-03", "person": "Person B",
+                        "over": 4.75, "per_day_from_tomorrow": 11.35}}
+{"explanation_key": "carried_over",
+ "explanation_params": {"per_day": 14.2, "days": 4, "date": "2026-12-03", "person": "Person B",
+                        "amount": -7.6, "per_day_change": -1.9}}
+```
+
+Per-day notes (`note_key` in `tomorrow`, `week_from_tomorrow.days`,
+`this_week.days`) are unchanged: `income_expected` (`person`), `tight`,
+`holiday` (`name`), `normal`.
+
+## Category sensors
+
+`sensor.bank_<category>_periode` (and `_2`): `transactions` keeps
+`{date, amount, shop}` (spending positive, refunds negative) and adds `kind`
+(always `"expense"`) and `account` (the account's name as above):
+
+```json
+{"date": "2026-11-29", "amount": 37.45, "shop": "Supermarket 0042", "kind": "expense", "account": "Joint"}
+```
+
+## Removed sensors
+
+`sensor.bank_wallet_today`, `sensor.bank_wallet_week`, `sensor.bank_savings_goal`
+(and `_2`) were removed in 0.11.0. They stay in the entity registry, unavailable,
+with a Repairs warning, until they're removed. The repair now has a **Submit**
+that removes them. Use `sensor.household_day_budget` and
+`sensor.household_savings` instead.
+
+## Replacing template sensors
+
+Template sensors that worked out a daily or weekly wallet or a savings balance
+in YAML can read the household sensors instead. Keep each template's own
+`unique_id`, so its entity id and the dashboards stay the same:
+
+```yaml
+template:
+  - sensor:
+      - name: Wallet today
+        unique_id: <your wallet-today unique_id>
+        unit_of_measurement: "€"
+        availability: "{{ has_value('sensor.household_day_budget') }}"
+        state: "{{ states('sensor.household_day_budget') | float(0) }}"
+        attributes:
+          budget: "{{ (state_attr('sensor.household_day_budget', 'today') or {}).get('budget') }}"
+          spent: "{{ (state_attr('sensor.household_day_budget', 'today') or {}).get('spent') }}"
+          next_salary: >
+            {% set p = state_attr('sensor.household_day_budget', 'period') %}
+            {{ (strptime(p.end, '%Y-%m-%d').date() + timedelta(days=1)).isoformat() if p else none }}
+          days_to_salary: >
+            {% set p = state_attr('sensor.household_day_budget', 'period') %}
+            {{ (strptime(p.end, '%Y-%m-%d').date() - now().date()).days + 1 if p else none }}
+
+      - name: Wallet week
+        unique_id: <your wallet-week unique_id>
+        unit_of_measurement: "€"
+        availability: "{{ state_attr('sensor.household_day_budget', 'this_week') is not none }}"
+        state: "{{ state_attr('sensor.household_day_budget', 'this_week').total }}"
+        attributes:
+          spent: "{{ (state_attr('sensor.household_day_budget', 'this_week') or {}).get('spent') }}"
+          left: "{{ (state_attr('sensor.household_day_budget', 'this_week') or {}).get('left') }}"
+          start: "{{ (state_attr('sensor.household_day_budget', 'this_week') or {}).get('start') }}"
+          end: "{{ (state_attr('sensor.household_day_budget', 'this_week') or {}).get('end') }}"
+
+      - name: Savings
+        unique_id: <your savings unique_id>
+        unit_of_measurement: "€"
+        availability: "{{ has_value('sensor.household_savings') }}"
+        state: "{{ states('sensor.household_savings') | float(0) }}"
+```
+
+A flat wallet template (what's left divided by the days to the next salary,
+times seven for a week) comes out higher than the bridge's: the bridge spreads
+the money only until the next income of either partner, takes off the fixed
+costs that fall due first, and starts again from each income. Use `this_week`
+for the calendar week.
