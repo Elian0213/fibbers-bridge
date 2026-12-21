@@ -125,6 +125,12 @@ All notable changes to this project are documented here. This project adheres to
 - **Reload race.** A bank service or websocket command that arrives while a
   bank entry reloads (after an options change) waits up to 30 seconds for it
   instead of failing with "No bank is set up".
+- **Language.** A *Language* option (auto: Home Assistant's, English or Dutch)
+  sets holiday names (from the holidays package, where the country has that
+  language), built-in category labels and allowance labels (`incomes[].label`,
+  new). The contract lists every explanation, note, signal and advice key with
+  its params. *Changed:* in an English Home Assistant, holiday names in
+  `note_params` / `explanation_params` are now English.
 
 ## [0.12.2] — 2026-12-21
 

@@ -184,7 +184,8 @@
           "store_brands": "Winkelketens",
           "savings_pattern": "Patroon voor spaarrekeningen",
           "table_threshold_pct": "Uitgaventabel: markeren vanaf",
-          "table_threshold_min": "Uitgaventabel: en minstens"
+          "table_threshold_min": "Uitgaventabel: en minstens",
+          "language": "Taal"
         },
         "data_description": {
           "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
@@ -194,7 +195,8 @@
           "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
           "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`.",
           "table_threshold_pct": "Een maand (of periode) die zoveel procent boven of onder het gemiddelde van de categorie ligt, wordt gemarkeerd in fibbers_bridge/spending_table.",
-          "table_threshold_min": "…en minstens dit bedrag van het gemiddelde af, zodat kleine categorieën niet oplichten."
+          "table_threshold_min": "…en minstens dit bedrag van het gemiddelde af, zodat kleine categorieën niet oplichten.",
+          "language": "Namen van feestdagen, categorieën en toeslagen. Automatisch volgt de taal van Home Assistant."
         }
       }
     },
@@ -237,6 +239,13 @@
       "options": {
         "last": "Het laatste salaris",
         "median": "De mediaan van de laatste zes"
+      }
+    },
+    "language": {
+      "options": {
+        "auto": "Die van Home Assistant",
+        "en": "Engels",
+        "nl": "Nederlands"
       }
     }
   },

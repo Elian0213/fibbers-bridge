@@ -273,12 +273,68 @@ with an income, `person`.
                         "amount": -7.6, "per_day_change": -1.9}}
 ```
 
+### Every key and its params (0.13)
+
+The bridge sends keys and parameters, never sentences: the card owns the text
+and its language. The params a card may need to translate (holiday `name`,
+category labels, allowance `label`) follow the household's *Language* option:
+*auto* (Home Assistant's language, the default), `en` or `nl`. Holiday names
+come from the [holidays](https://pypi.org/project/holidays/) package in that
+language when the country has it, else in the country's own.
+
+**`explanation_key`** (`sensor.household_day_budget`, base params `per_day`,
+`days`, `date`, and `person` with an income):
+
+| Key | Extra params |
+| --- | --- |
+| `no_income_known` | none (no base params either) |
+| `over_budget` | `over`, `per_day_from_tomorrow` |
+| `carried_over` | `amount`, `per_day_change` |
+| `holiday` | `name` |
+| `tight` | `threshold` |
+| `until_income` | none (`person` in the base) |
+| `until_period_end` | none |
+
+**`note_key`** (each day in `tomorrow`, `week_from_tomorrow.days`,
+`this_week.days`):
+
+| Key | Params |
+| --- | --- |
+| `income_expected` | `person` |
+| `tight` | none |
+| `holiday` | `name` |
+| `normal` | none |
+
+**Money-health signals** (`sensor.household_money_health` attribute `signals`,
+each `{level, key, params}`; level `ok`, `warn` or `bad`):
+
+| Key | Params |
+| --- | --- |
+| `last_week_under` | `amount` |
+| `last_week_over` | `amount`, `days` |
+| `today_over` | `amount` |
+| `savings_on_track` | none |
+| `savings_behind` | `shortfall` |
+| `fixed_costs_covered` | `amount` (`fixed_costs_summary.to_keep`) |
+| `fixed_costs_open` | `amount` (`to_keep`), `count` |
+| `income_late` | `person`, `days` |
+
+**Money-health advice** (attribute `advice`, each `{key, params}`):
+
+| Key | Params |
+| --- | --- |
+| `cover_fixed_costs` | `amount` (what's short), `to_keep` |
+| `max_per_day` | `amount`, `date` |
+| `save_on_payday` | `amount`, `date` |
+| `stop_savings_withdrawals` | `amount` |
+
 ### `incomes` (added: detected allowances)
 
 Each salary and allowance, with the same fields. Recurring Belastingdienst
 payments (zorgtoeslag, huurtoeslag, …) are found without configuring them:
-`kind: "allowance"`, `name` says which (null for salaries and configured
-allowances), `person` is the partner or the joint account's name. An
+`kind: "allowance"`, `name` says which (the Dutch key, null for salaries and
+configured allowances), `label` (0.13) is that name in the household's language
+(`Healthcare allowance` / `Zorgtoeslag`), `person` is the partner or the joint account's name. An
 allowance's day shows up as `income_expected` in the notes and can be the
 `next_income`.
 

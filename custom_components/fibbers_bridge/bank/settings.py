@@ -41,6 +41,8 @@ SAVINGS_PATTERN = "savings_pattern"
 CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
 OWN_COUNTERPARTIES = "own_counterparties"  # wallets and other banks: names or IBANs
 SAVINGS_NAMES = "savings_names"  # {savings account id: name}
+LANGUAGE = "language"  # auto (Home Assistant's), en or nl
+LANGUAGES = ("auto", "en", "nl")
 TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far from its row's average is flagged
 TABLE_MIN = "table_threshold_min"  # and at least this much
 RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
@@ -53,6 +55,7 @@ DEFAULTS: dict[str, Any] = {
     CATEGORIES: "",
     OWN_COUNTERPARTIES: "",
     SAVINGS_NAMES: {},
+    LANGUAGE: "auto",
     TABLE_PCT: 25.0,
     TABLE_MIN: 10.0,
     RULES_VERSION: 2,
@@ -174,8 +177,9 @@ class Settings:
 
     @property
     def language(self) -> str:
-        """`en` or `nl`: Home Assistant's language."""
-        return categories.language(self._hass.config.language)
+        """`en` or `nl`: the *Language* option, else Home Assistant's language."""
+        chosen = str(self.data.get(LANGUAGE) or "auto")
+        return categories.language(self._hass.config.language if chosen == "auto" else chosen)
 
     def own_names(self) -> list[str]:
         """The own counterparties given by name (IBANs count as own IBANs)."""

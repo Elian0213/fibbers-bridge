@@ -144,6 +144,7 @@ def test_monthly_belastingdienst_payments_are_allowances() -> None:
         "amount": 123.0,
         "late": False,
         "name": "zorgtoeslag",
+        "label": "Zorgtoeslag",
     }
     late = inc.detect_allowances([("Joint", tx) for tx in ZORG], date(2027, 1, 22), holiday)
     assert late[0].late
@@ -198,3 +199,10 @@ def test_a_bonus_doesnt_split_the_household_period() -> None:
     assert found is not None
     assert found.starts == (date(2026, 11, 25), date(2026, 12, 18))
     assert inc.household_period(date(2026, 12, 20), found).start == date(2026, 12, 18)
+
+
+def test_allowance_labels_follow_the_language() -> None:
+    found = inc.Income("Joint", "allowance", PaydayRule(), (), None, date(2027, 1, 20), None, False, "zorgtoeslag")
+    assert found.as_dict("en")["label"] == "Healthcare allowance"
+    assert found.as_dict("nl")["label"] == "Zorgtoeslag"
+    assert found.as_dict()["name"] == "zorgtoeslag"

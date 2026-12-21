@@ -36,6 +36,7 @@ from .household_coordinator import BANKS
 from .logic import fixed_costs
 from .logic.health import VERDICTS
 from .logic.household import account_key, account_label
+from .settings import settings
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -349,7 +350,7 @@ class DayBudgetSensor(_HouseholdMoney):
         return {
             **data.day_budget,
             "currency": data.currency,
-            "incomes": [i.as_dict() for i in data.incomes],
+            "incomes": [i.as_dict(settings(self.hass).language) for i in data.incomes],
             "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
             "fixed_costs_due": [d.as_dict() for d in data.fixed_due],
             "fixed_costs_summary": fixed_costs.summary(data.fixed_due),

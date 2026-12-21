@@ -56,7 +56,7 @@ from .logic import day_budget, fixed_costs, health, income, merchants, payday, s
 from .logic.classify import Classified, matches_any
 from .logic.fixed_costs import Due
 from .logic.household import account_key, build
-from .settings import async_load_settings, settings
+from .settings import LANGUAGE, async_load_settings, settings
 from .store import FILENAME, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -103,7 +103,11 @@ def _settings_changed(hass: HomeAssistant, changed: set[str]) -> None:
     if (banks := hass.data.get(DOMAIN, {}).get(BANKS)) is None:
         return
     categories = settings(hass).categories
-    stale = [c for c in banks.coordinators.values() if c.sensor_categories != categories]
+    stale = [
+        c
+        for c in banks.coordinators.values()
+        if c.sensor_categories != categories or LANGUAGE in changed  # holiday names load at setup
+    ]
     for coordinator in stale:
         hass.config_entries.async_schedule_reload(coordinator.config_entry.entry_id)
     if len(stale) < len(banks.coordinators):

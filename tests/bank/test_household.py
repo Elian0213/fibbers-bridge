@@ -597,6 +597,7 @@ async def test_belastingdienst_allowances_are_found(
             "amount": 123,
             "late": False,
             "name": "zorgtoeslag",
+            "label": "Healthcare allowance",
         }
     ]
     assert [i["name"] for i in attributes["incomes"]].count(None) == 3  # two salaries and the allowance rule
@@ -827,3 +828,24 @@ async def test_without_waiting_the_reload_window_fails(
             )
     gate.set()
     await reload
+
+
+async def test_language_option_sets_holiday_names_and_labels(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    from custom_components.fibbers_bridge.bank.coordinator import holiday_names
+
+    assert holiday_names("NL", 2026, "en")(date(2026, 12, 25)) == "Christmas Day"
+    assert holiday_names("NL", 2026, "nl")(date(2026, 12, 25)) == "Eerste kerstdag"
+    assert holiday_names("NL", 2026)(date(2026, 12, 25)) == "Eerste kerstdag"
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    store = settings(hass)
+    assert store.language == "en"  # Home Assistant's
+    await store.async_update({"language": "nl"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert store.language == "nl"
+    days = hass.states.get("sensor.household_day_budget").attributes["week_from_tomorrow"]["days"]
+    christmas = next(d for d in days if d["date"] == "2026-12-25")
+    assert christmas["note_params"]["name"] == "Eerste kerstdag"
+    assert store.describe()[0]["label"] == "Betaalverzoeken"

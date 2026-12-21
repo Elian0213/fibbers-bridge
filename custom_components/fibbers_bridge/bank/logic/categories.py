@@ -48,6 +48,11 @@ class Look:
     icon: str | None = None
 
 
+def holiday_language(lang: str, supported: tuple[str, ...]) -> str | None:
+    """The holidays package's language for ours (`en` → `en_US`), if it has one."""
+    return next((s for s in supported if s.split("_")[0].lower() == lang), None)
+
+
 def language(code: str | None) -> str:
     """`nl-BE` → `nl`; anything we don't have → `en`."""
     short = (code or "").split("-")[0].split("_")[0].lower()

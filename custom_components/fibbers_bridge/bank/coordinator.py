@@ -79,7 +79,7 @@ from .api import (
     EnableBankingRateLimited,
     load_private_key,
 )
-from .logic import classify, income, merchants, payday, query, transactions as txview
+from .logic import categories, classify, income, merchants, payday, query, transactions as txview
 from .logic.household import (
     Household,
     Member,
@@ -188,19 +188,22 @@ def income_rules(
     return tuple(rules)
 
 
-def holiday_names(country: str, year: int) -> Callable[[date], str | None]:
-    """The name of a public holiday of `country` around `year`, or None. Loads the
+def holiday_names(country: str, year: int, lang: str | None = None) -> Callable[[date], str | None]:
+    """The name of a public holiday of `country` around `year`, or None, in `lang`
+    (`en`, `nl`) when the calendar has it, else its own language. Loads the
     country's calendar and its translations from disk: run it in the executor."""
     import holidays  # noqa: PLC0415
 
     first, last = HOLIDAY_YEARS
+    years = range(year + first, year + last + 1)
     try:
-        calendar = holidays.country_holidays(
-            country, years=range(year + first, year + last + 1), expand=False
-        )
+        calendar = holidays.country_holidays(country, years=years, expand=False)
     except NotImplementedError:
         _LOGGER.warning("No public holidays known for %s; only weekends move a payday", country)
         return lambda _: None
+    if lang and (wanted := categories.holiday_language(lang, tuple(calendar.supported_languages))):
+        if wanted != calendar.default_language:
+            calendar = holidays.country_holidays(country, years=years, expand=False, language=wanted)
     return calendar.get
 
 
@@ -312,7 +315,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
         self.holiday_name = await self.hass.async_add_executor_job(
-            holiday_names, self.holiday_country, dt_util.now().year
+            holiday_names, self.holiday_country, dt_util.now().year, settings(self.hass).language
         )
         self._unsubs.append(
             async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)

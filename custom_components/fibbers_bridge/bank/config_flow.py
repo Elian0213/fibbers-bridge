@@ -129,6 +129,8 @@ from .logic import classify, fixed_costs, household, income, payday
 from .logic.household import Member, account_key, account_label, default_savings_account
 from .settings import (
     CATEGORIES,
+    LANGUAGE,
+    LANGUAGES,
     OWN_COUNTERPARTIES,
     OWN_IBANS,
     RULES,
@@ -571,6 +573,7 @@ class BankOptionsFlow(OptionsFlow):
                 OWN_COUNTERPARTIES: user_input.get(OWN_COUNTERPARTIES) or "",
                 STORE_BRANDS: user_input.get(STORE_BRANDS) or "",
                 SAVINGS_PATTERN: (user_input.get(SAVINGS_PATTERN) or "").strip(),
+                LANGUAGE: user_input.get(LANGUAGE) or "auto",
                 TABLE_PCT: float(user_input.get(TABLE_PCT, store.data[TABLE_PCT])),
                 TABLE_MIN: float(user_input.get(TABLE_MIN, store.data[TABLE_MIN])),
             }
@@ -597,6 +600,9 @@ class BankOptionsFlow(OptionsFlow):
                     TextSelectorConfig(multiline=True)
                 ),
                 vol.Required(SAVINGS_PATTERN, default=current[SAVINGS_PATTERN]): TextSelector(),
+                vol.Required(LANGUAGE, default=current[LANGUAGE]): SelectSelector(
+                    SelectSelectorConfig(options=list(LANGUAGES), translation_key="language")
+                ),
                 vol.Required(TABLE_PCT, default=current[TABLE_PCT]): NumberSelector(
                     NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
                 ),
