@@ -94,11 +94,10 @@ from ..const import (
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
-    OPT_SAVINGS_ACCOUNT,
     OPT_UPDATE_HOURS,
 )
 from ..finance import classify, household, income, payday
-from ..finance.household import Member, account_key, account_label, default_savings_account
+from ..finance.household import Member, account_key, account_label
 from ..household.data import finance
 from .api import (
     EnableBankingAuthError,
@@ -444,9 +443,8 @@ class BankFlowMixin:
             await self._close_session(session.session_id)
             return self.async_abort(reason="already_configured")
 
-        options = {OPT_SAVINGS_ACCOUNT: default_savings_account(data[CONF_ACCOUNTS])}
         title = f"{self._bank[CONF_ASPSP]} ({self._bank[CONF_COUNTRY]})"
-        return self.async_create_entry(title=title, data=data, options=options)
+        return self.async_create_entry(title=title, data=data)
 
     async def _close_session(self, session_id: str) -> None:
         try:

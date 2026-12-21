@@ -100,7 +100,7 @@ async def test_full_flow_through_the_real_callback(
     assert data["application_id"] == APP_ID and data["session_id"] == "sess-new"
     assert "name" not in data["accounts"][0]  # the holder's name isn't kept
     assert data["private_key"] == pem  # PKCS8 in, the same PKCS8 out
-    assert result["options"]["savings_account"] == "hash-savings"
+    assert result["options"] == {}  # the goal's savings account is the household's
 
 
 async def test_stored_key_is_normalised(hass: HomeAssistant, pem: str) -> None:

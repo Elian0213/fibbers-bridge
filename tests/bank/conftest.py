@@ -297,7 +297,7 @@ async def household_form(hass: HomeAssistant, **changes: Any) -> dict:
     """Submit the household's options form with what's set and `changes`."""
     found = household(hass)
     result = await hass.config_entries.options.async_init(found.entry_id)
-    assert result["step_id"] == "init"
+    assert result["step_id"] == "household"
     values = {k: v for k, v in {**found.options, **changes}.items() if v not in ("", None)}
     result = await hass.config_entries.options.async_configure(result["flow_id"], values)
     await hass.async_block_till_done(wait_background_tasks=True)
