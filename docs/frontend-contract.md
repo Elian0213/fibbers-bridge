@@ -334,6 +334,44 @@ Per-day notes (`note_key` in `tomorrow`, `week_from_tomorrow.days`,
 `this_week.days`) are unchanged: `income_expected` (`person`), `tight`,
 `holiday` (`name`), `normal`.
 
+## Periods: comparing like with like (0.13)
+
+`bank_periods` (service and `fibbers_bridge/bank_periods`, admin) keeps its
+`periods` rows and adds:
+
+- `to_date` on every row except the running one: the same spending figures for
+  that period's first N days, N being the days the running period has had.
+- `comparison`: the running period so far against the previous one, over as
+  many days (`previous_to_date`) and in full (`previous_full`). `difference` is
+  current minus `previous_to_date`, so negative means less. It is null with
+  fewer than two periods.
+
+For "X less than the previous period", use `comparison.difference.variable`
+(or `.total`), and show `previous_full` only as context.
+
+```json
+{
+  "periods": [
+    {"start": "2026-11-25", "end": "2026-12-17", "days": 23, "income": 3000.0, "fixed": 1455.0,
+     "variable": 640.0, "per_day": 27.83, "savings_net": 200.0, "categories": {"hobby": 40.0},
+     "to_date": {"days": 3, "end": "2026-11-27", "fixed": 0.0, "variable": 70.0, "total": 70.0,
+                 "categories": {"hobby": 30.0}}},
+    {"start": "2026-12-18", "end": "2026-12-20", "days": 3, "income": 3000.0, "fixed": 25.0,
+     "variable": 25.0, "per_day": 8.33, "savings_net": 100.0, "categories": {"hobby": 15.0}}
+  ],
+  "comparison": {
+    "days": 3,
+    "current": {"start": "2026-12-18", "end": "2026-12-20", "fixed": 25.0, "variable": 25.0,
+                "total": 50.0, "categories": {"hobby": 15.0}},
+    "previous_to_date": {"start": "2026-11-25", "end": "2026-11-27", "fixed": 0.0, "variable": 70.0,
+                         "total": 70.0, "categories": {"hobby": 30.0}},
+    "previous_full": {"start": "2026-11-25", "end": "2026-12-17", "fixed": 1455.0, "variable": 640.0,
+                      "total": 2095.0, "categories": {"hobby": 40.0}},
+    "difference": {"variable": -45.0, "total": -20.0, "categories": {"hobby": -15.0}}
+  }
+}
+```
+
 ## Category sensors
 
 `sensor.bank_<category>_periode` (and `_2`): `transactions` keeps

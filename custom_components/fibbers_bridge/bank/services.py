@@ -26,7 +26,7 @@ from ..const import (
     OPT_SAVINGS_ACCOUNT,
 )
 from .logic import classify, query, savings, transactions as txview
-from .logic.periods import periods_table
+from .logic.periods import comparison, periods_table
 
 DAY_BUDGET_AHEAD_DAYS = 62
 
@@ -178,13 +178,9 @@ async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Cont
     accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
     home = _host(hass).data
     fixed = {key for cost in home.fixed_costs for key in cost.keys}
-    rows = periods_table(
-        (item for account, item in home.pairs if account in accounts),
-        home.bounds[-data["count"] :],
-        lambda item: item.key in fixed,
-        home.flows,
-    )
-    return {"periods": rows}
+    items = [item for account, item in home.pairs if account in accounts]
+    rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in fixed, home.flows)
+    return {"periods": rows, "comparison": comparison(items, home.bounds, lambda item: item.key in fixed)}
 
 
 async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:

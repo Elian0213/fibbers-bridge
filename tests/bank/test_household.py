@@ -453,6 +453,16 @@ async def test_periods_split_fixed_costs_from_variable_spending(
     }
     # Insurance, rent, streaming and energy fell in the previous period.
     assert previous["fixed"] == 130 + 1200 + 15 + 110
+    # Three days in: compared with the previous period's first three days.
+    assert previous["to_date"]["days"] == 3 and previous["to_date"]["end"] == "2026-11-27"
+    comparison = result["comparison"]
+    assert comparison["days"] == 3
+    assert comparison["current"]["variable"] == 275
+    assert comparison["previous_to_date"]["total"] == previous["to_date"]["total"]
+    assert comparison["previous_full"]["total"] == previous["fixed"] + previous["variable"]
+    assert comparison["difference"]["total"] == round(
+        comparison["current"]["total"] - comparison["previous_to_date"]["total"], 2
+    )
 
 
 async def test_day_budget_sensor_service_and_history(

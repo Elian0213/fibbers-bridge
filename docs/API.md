@@ -339,7 +339,7 @@ except `bank_refresh`. Every service that returns data is also a websocket comma
 | `bank_day_budget` | response only | yes | the day budget's attributes for a date |
 | `bank_savings` | response only | yes | `{balance, months, withdrawals}` |
 | `bank_budget` | response only | yes | period, goal, what-ifs |
-| `bank_periods` | response only | yes | `{periods}` |
+| `bank_periods` | response only | yes | `{periods, comparison}` |
 | `bank_accounts` | response only | yes | `{banks}` |
 | `bank_set_savings_account` | yes | — | nothing (the entry reloads) |
 | `bank_add_rule` | yes | — | nothing (the entry reloads) |
@@ -482,6 +482,12 @@ oldest first, over the household's periods. The running period ends today. Befor
 the main earner's salary is seen the periods follow the payday number. `fixed` is
 what the [fixed costs](BANKING.md#fixed-costs) took; the rest of the spending is
 `variable`.
+
+Every finished period also has `to_date: { days, end, fixed, variable, total, categories }`:
+its first N days, N being the days the running period has had. The top-level
+`comparison: { days, current, previous_to_date, previous_full, difference }` sets
+the running period against the previous one over the same days (null with fewer
+than two periods); see [the contract](frontend-contract.md#periods-comparing-like-with-like-013).
 
 #### `bank_accounts`
 → `{ banks: [{ entry_id, bank, last_sync, accounts: [{ key, name, number, type, balance, currency, linked, savings_goal, role, person }] }] }`.

@@ -43,6 +43,10 @@ All notable changes to this project are documented here. This project adheres to
   `spent_without_budget` and `days[].no_money`; `budget`, `days_over` and the
   `last_week_over` / `last_week_under` signal all count only the days that had a
   budget. *Changed:* "over on 7 days" before payday no longer happens.
+- **Fair comparisons.** `bank_periods` adds `to_date` to every finished period
+  (its first N days, as many as the running period has had) and `comparison`
+  (current, `previous_to_date`, `previous_full`, `difference`), so "less than the
+  previous period" compares the same number of days.
 
 ## [0.12.2] — 2026-12-21
 
