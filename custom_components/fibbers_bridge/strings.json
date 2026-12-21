@@ -765,12 +765,14 @@
         "data": {
           "rules": "Category rules",
           "own_ibans": "Other own IBANs",
+          "categories": "Category labels and icons",
           "store_brands": "Store brands",
           "savings_pattern": "Savings account pattern"
         },
         "data_description": {
           "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
           "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
+          "categories": "One line per category: `key = Label, mdi:icon` (`hobby = Hobby, mdi:palette`). Either part may be left out. Built-in categories have a label in Home Assistant's language and an icon already.",
           "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
           "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."
         }
@@ -780,7 +782,8 @@
       "invalid_rules": "Every non-empty line needs the form `category: keyword, keyword`.",
       "invalid_store_brands": "Every non-empty line needs the form `needle: Brand`.",
       "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number.",
-      "invalid_fixed_costs": "Every line starts with - or +, or has the form `name = new name`; an added one needs `+ name, day, amount`."
+      "invalid_fixed_costs": "Every line starts with - or +, or has the form `name = new name`; an added one needs `+ name, day, amount`.",
+      "invalid_categories": "Every line needs the form `key = Label, mdi:icon`."
     }
   },
   "selector": {

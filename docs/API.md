@@ -325,6 +325,10 @@ recorder. Cards refresh their queries when `sensor.<bank>_last_sync` or
 one balance sensor's transactions: `{entity_id, limit?, before?, kind?}` →
 `{transactions, has_more}`, see [frontend-contract.md](frontend-contract.md#fibbers_bridgetransactions).
 
+`fibbers_bridge/categories` (websocket only, any logged-in user) → `{language,
+categories: [{key, label, icon, order, builtin}]}`, see
+[frontend-contract.md](frontend-contract.md#categories-013).
+
 The others are admin only (`Unauthorized` for a service, `unauthorized` over the
 websocket) and fail with a validation error (websocket: `fibbers_bridge_error`)
 when no bank is loaded. They read the stored transactions and never call the bank,

@@ -120,6 +120,7 @@ the bank again.
 | --- | --- | --- |
 | Category rules | Dutch merchants | See below. |
 | Other own IBANs | — | Your accounts at banks that aren't linked, so transfers to them aren't spending. |
+| Category labels and icons | built-in labels in Home Assistant's language | `key = Label, mdi:icon` per line, for the cards (`fibbers_bridge/categories`). |
 | Store brands | Dutch supermarkets | `needle: Brand` lines, for [queries](#queries) grouped by store. |
 | Savings account pattern | ING's *Oranje Spaarrekening* | Finds own savings accounts in transfers. |
 

@@ -377,6 +377,33 @@ For "X less than the previous period", use `comparison.difference.variable`
 }
 ```
 
+## Categories (0.13)
+
+`fibbers_bridge/categories` (any logged-in user) lists the household's
+categories in the order of the rules, with a label and an icon. Build menus,
+legends and pickers from it; don't hard-code the list.
+
+```js
+const { language, categories } = await hass.callWS({ type: "fibbers_bridge/categories" });
+// language: "en" | "nl" (Home Assistant's language)
+// categories: [
+//   { key: "hobby", label: "Hobby", icon: "mdi:palette", order: 0, builtin: false },
+//   { key: "boodschappen", label: "Groceries", icon: "mdi:cart-outline", order: 1, builtin: true },
+//   { key: "overig", label: "Other", icon: "mdi:dots-horizontal-circle-outline", order: 2, builtin: true }
+// ]
+```
+
+- `key` is what `category` holds on transactions and in
+  `sensor.bank_<key>_periode`.
+- Built-in keys have a label in Home Assistant's language (English or Dutch)
+  and an icon.
+- The *Category labels and icons* option (`key = Label, mdi:icon` per line)
+  overrides either part for any key. A key of your own without a line gets its
+  key as label (`my_thing` → `My thing`) and `mdi:tag-outline`.
+- `category_label` on transaction items uses the same label. *Changed:* it used
+  to be the key capitalised (`Boodschappen`); in an English Home Assistant it's
+  now `Groceries`.
+
 ## Category sensors
 
 `sensor.bank_<category>_periode` (and `_2`): `transactions` keeps

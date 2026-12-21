@@ -118,7 +118,8 @@ async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, househo
         (-42.1, "expense", None),
     }
     groceries = next(r for r in joint if r["kind"] == "expense")
-    assert (groceries["category"], groceries["category_label"]) == ("boodschappen", "Boodschappen")
+    # Labels follow Home Assistant's language (English here).
+    assert (groceries["category"], groceries["category_label"]) == ("boodschappen", "Groceries")
     assert groceries["account"] == "Joint"
 
     b = hass.states.get(_entity(hass, "entry-b", "hash-b")).attributes["recent_transactions"]

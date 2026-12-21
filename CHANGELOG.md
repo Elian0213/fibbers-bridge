@@ -62,6 +62,12 @@ All notable changes to this project are documented here. This project adheres to
   own IBANs. The old per-bank options stay but are no longer read, and the
   *Bank* page no longer shows them. `bank_add_rule` now edits the household's
   rules instead of every entry's options, so it no longer reloads.
+- **Categories as data.** New websocket command `fibbers_bridge/categories`:
+  every category's `key`, `label`, `icon`, `order` and `builtin`. Built-in
+  keys have English and Dutch labels and icons; the new *Category labels and
+  icons* option (`key = Label, mdi:icon`) overrides them. *Changed:*
+  `category_label` on transactions follows that label and Home Assistant's
+  language.
 
 ## [0.12.2] — 2026-12-21
 

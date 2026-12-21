@@ -26,7 +26,7 @@ from ..const import (
     OPT_SAVINGS_PATTERN,
     OPT_STORE_BRANDS,
 )
-from .logic import classify, merchants
+from .logic import categories, classify, merchants
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,12 +38,14 @@ RULES = "rules"
 STORE_BRANDS = "store_brands"
 OWN_IBANS = "own_ibans"
 SAVINGS_PATTERN = "savings_pattern"
+CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
 
 DEFAULTS: dict[str, Any] = {
     RULES: classify.DEFAULT_RULES,
     STORE_BRANDS: merchants.DEFAULT_STORE_BRANDS,
     OWN_IBANS: "",
     SAVINGS_PATTERN: merchants.DEFAULT_SAVINGS_PATTERN,
+    CATEGORIES: "",
 }
 
 
@@ -66,6 +68,11 @@ def errors(values: dict[str, Any]) -> dict[str, str]:
             merchants.compile_savings_pattern(values[SAVINGS_PATTERN])
         except (re.error, ValueError):
             found[SAVINGS_PATTERN] = "invalid_savings_pattern"
+    if CATEGORIES in values:
+        try:
+            categories.parse(values[CATEGORIES])
+        except categories.CategoriesError:
+            found[CATEGORIES] = "invalid_categories"
     return found
 
 
@@ -134,6 +141,23 @@ class Settings:
         except (re.error, ValueError) as err:
             _LOGGER.warning("Savings account pattern ignored: %s", err)
             self.savings_pattern = merchants.SAVINGS_RE
+        try:
+            self.looks = categories.parse(self.data[CATEGORIES])
+        except categories.CategoriesError as err:
+            _LOGGER.warning("Category labels ignored: %s", err)
+            self.looks = {}
+
+    @property
+    def language(self) -> str:
+        """`en` or `nl`: Home Assistant's language."""
+        return categories.language(self._hass.config.language)
+
+    def labels(self) -> dict[str, str]:
+        return {key: categories.label(key, self.language, self.looks) for key in self.categories}
+
+    def describe(self) -> list[dict[str, Any]]:
+        """Every category with its label, icon and order, for the cards."""
+        return categories.describe(self.categories, self.language, self.looks)
 
     async def async_update(self, changes: dict[str, Any]) -> None:
         """Save `changes` and tell the listeners which keys changed."""

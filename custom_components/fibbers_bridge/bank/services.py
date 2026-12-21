@@ -243,6 +243,14 @@ async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Con
     await store.async_update({RULES: rules})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
+@callback
+def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The household's categories in their order, with label and icon; any user."""
+    store = settings(hass)
+    connection.send_result(msg["id"], {"language": store.language, "categories": store.describe()})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_TRANSACTIONS_FIELDS})
 @callback
 def _ws_transactions(
@@ -299,4 +307,5 @@ WS_COMMANDS = (
     ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
     ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
     _ws_transactions,
+    _ws_categories,
 )

@@ -706,3 +706,27 @@ async def test_settings_are_taken_over_once_from_every_entry(
     assert data.IBAN_ELSEWHERE in hass.data[DOMAIN][HOUSEHOLD].own_ibans
     assert b.options["extra_own_ibans"] == data.IBAN_ELSEWHERE
     assert {e.runtime_data.categories == store.categories for e in entries} == {True}
+
+
+async def test_categories_command_lists_labels_icons_and_order(
+    hass: HomeAssistant, entries, hass_ws_client
+) -> None:
+    await _setup_both(hass, entries)
+    await settings(hass).async_update(
+        {"rules": "hobby: example shop\nboodschappen: lidl\n", "categories": "hobby = Hobby, mdi:palette"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fibbers_bridge/categories"})
+    reply = await client.receive_json()
+    assert reply["success"]
+    assert reply["result"]["language"] == "en"
+    assert [(c["key"], c["label"], c["icon"], c["order"]) for c in reply["result"]["categories"]] == [
+        ("hobby", "Hobby", "mdi:palette", 0),
+        ("boodschappen", "Groceries", "mdi:cart-outline", 1),
+        ("overig", "Other", "mdi:dots-horizontal-circle-outline", 2),
+    ]
+    hass.config.language = "nl"
+    await client.send_json_auto_id({"type": "fibbers_bridge/categories"})
+    reply = await client.receive_json()
+    assert reply["result"]["categories"][1]["label"] == "Boodschappen"

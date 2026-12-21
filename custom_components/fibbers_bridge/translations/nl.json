@@ -179,12 +179,14 @@
         "data": {
           "rules": "Categorieregels",
           "own_ibans": "Andere eigen IBAN's",
+          "categories": "Namen en iconen van categorieën",
           "store_brands": "Winkelketens",
           "savings_pattern": "Patroon voor spaarrekeningen"
         },
         "data_description": {
           "rules": "Eén regel per categorie: `categorie: trefwoord, trefwoord`. Een trefwoord past op de tegenpartij of de omschrijving (hele woorden, hoofdletters maken niet uit; een * aan het eind past op het begin van een woord). De eerste regel die past wint; de rest gaat naar `overig`. Elke categorie wordt sensor.bank_CATEGORIE_periode.",
           "own_ibans": "IBAN's van je eigen rekeningen bij andere banken (één per regel of met komma's). Overboekingen van en naar die rekeningen zijn geen uitgaven of inkomen.",
+          "categories": "Eén regel per categorie: `sleutel = Naam, mdi:icoon` (`hobby = Hobby, mdi:palette`). Een van beide mag ontbreken. Ingebouwde categorieën hebben al een naam in de taal van Home Assistant en een icoon.",
           "store_brands": "Eén regel per keten: `zoekwoord: Keten`. Een zoekwoord past op hele woorden van de naam van de tegenpartij; de eerste regel die past wint. Groepeert winkels in bank_query (`group_by: store`).",
           "savings_pattern": "Reguliere expressie (hoofdletters maken niet uit) die je eigen spaarrekening vindt in de naam of omschrijving van een overboeking. De groepen tussen haakjes zijn het rekeningnummer, de tekst ervoor de naam. De standaard vindt ING's `Oranje Spaarrekening A1234567`."
         }
@@ -194,7 +196,8 @@
       "invalid_rules": "Elke niet-lege regel moet de vorm `categorie: trefwoord, trefwoord` hebben.",
       "invalid_store_brands": "Elke niet-lege regel moet de vorm `zoekwoord: Keten` hebben.",
       "invalid_savings_pattern": "Geen geldige reguliere expressie, of er is geen groep voor het rekeningnummer.",
-      "invalid_fixed_costs": "Elke regel begint met - of +, of heeft de vorm `naam = nieuwe naam`; een toegevoegde heeft `+ naam, dag, bedrag` nodig."
+      "invalid_fixed_costs": "Elke regel begint met - of +, of heeft de vorm `naam = nieuwe naam`; een toegevoegde heeft `+ naam, dag, bedrag` nodig.",
+      "invalid_categories": "Elke regel heeft de vorm `sleutel = Naam, mdi:icoon`."
     }
   },
   "selector": {

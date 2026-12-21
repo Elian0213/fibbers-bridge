@@ -46,6 +46,7 @@ class Names:
     by_iban: Mapping[str, str] = field(default_factory=dict)
     pattern: re.Pattern[str] = SAVINGS_RE
     savings_prefix: str = DEFAULT_SAVINGS_NAME
+    labels: Mapping[str, str] = field(default_factory=dict)  # category key → label
 
     def account(self, key: str) -> str | None:
         return self.by_key.get(key)
@@ -57,7 +58,9 @@ class Names:
         return self.by_iban.get(tx.get("iban") or "")
 
 
-def names(home: Household, pattern: re.Pattern[str] = SAVINGS_RE) -> Names:
+def names(
+    home: Household, pattern: re.Pattern[str] = SAVINGS_RE, labels: Mapping[str, str] | None = None
+) -> Names:
     by_key: dict[str, str] = {}
     by_iban: dict[str, str] = {}
     for account in home.accounts:
@@ -70,7 +73,7 @@ def names(home: Household, pattern: re.Pattern[str] = SAVINGS_RE) -> Names:
         by_key[account.key] = name
         if account.iban:
             by_iban[account.iban] = name
-    return Names(by_key, by_iban, pattern, home.savings_name)
+    return Names(by_key, by_iban, pattern, home.savings_name, dict(labels or {}))
 
 
 def item_id(key: str) -> str:
@@ -112,7 +115,7 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "title": title(counterparty),
         "note": note,
         "category": category,
-        "category_label": category_label(category) if category else None,
+        "category_label": (names.labels.get(category) or category_label(category)) if category else None,
         "kind": kind,
         "transfer_account": names.counterparty(tx) if kind == "transfer" else None,
         "pending": False,

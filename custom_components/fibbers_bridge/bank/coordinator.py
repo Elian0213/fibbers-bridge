@@ -746,7 +746,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
         currency = next((c for _, c in balances.values()), "EUR")
-        names = txview.names(household(self.hass), self.savings_pattern)
+        names = txview.names(household(self.hass), self.savings_pattern, settings(self.hass).labels())
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))

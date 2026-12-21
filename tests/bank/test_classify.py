@@ -290,3 +290,22 @@ def test_merge_rules_adds_what_the_other_has() -> None:
     ]
     assert "# mine" in merged
     assert bl.merge_rules(merged, other) == merged
+
+
+def test_categories_have_labels_icons_and_order() -> None:
+    from custom_components.fibbers_bridge.bank.logic import categories as cat
+
+    looks = cat.parse("hobby = Hobby, mdi:palette\nboodschappen = Food\nvervoer = mdi:bus\n")
+    found = cat.describe(["boodschappen", "hobby", "vervoer", "overig"], "nl", looks)
+    assert found == [
+        {"key": "boodschappen", "label": "Food", "icon": "mdi:cart-outline", "order": 0, "builtin": True},
+        {"key": "hobby", "label": "Hobby", "icon": "mdi:palette", "order": 1, "builtin": False},
+        {"key": "vervoer", "label": "Vervoer", "icon": "mdi:bus", "order": 2, "builtin": True},
+        {"key": "overig", "label": "Overig", "icon": "mdi:dots-horizontal-circle-outline", "order": 3, "builtin": True},
+    ]
+    assert cat.label("eten_buiten", "en-GB") == "Eating out"
+    assert cat.label("my_own_thing", "nl") == "My own thing"
+    assert cat.language("nl-BE") == "nl" and cat.language("fr") == "en" and cat.language(None) == "en"
+    for bad in ("hobby Hobby", "= Hobby", "hobby = Hobby, palette"):
+        with pytest.raises(cat.CategoriesError, match="line 1"):
+            cat.parse(bad)
