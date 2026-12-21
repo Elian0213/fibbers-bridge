@@ -172,7 +172,8 @@ needed_per_payday      = max(0, goal − state) / paydays_left
 `sensor.household_day_budget`: state is what's left to spend today
 (`today.left`). Existing attributes: `today`, `tomorrow`, `week_from_tomorrow`,
 `last_week`, `period`, `next_income`, `explanation_key`, `explanation_params`,
-`currency`, `incomes`, `fixed_costs`.
+`currency`, `incomes`, `fixed_costs`. Added in 0.13: `fixed_costs_due`,
+`fixed_costs_summary`.
 
 ### `this_week` (added)
 
@@ -267,6 +268,44 @@ allowance's day shows up as `income_expected` in the notes and can be the
    "next_date": "2026-12-18", "amount": 98.0, "late": false, "name": "zorgtoeslag"}
 ]
 ```
+
+### Fixed costs: one list (0.13)
+
+`fixed_costs_due`, `fixed_costs_summary` and the money-health numbers all come
+from one schedule: every expected payment of every fixed cost in the current
+pay period. A bill that was expected just before the period counts when it is
+still unpaid, or when it was paid inside the period. Use `fixed_costs_summary`
+for "N still to pay (amount)" and "keep X aside"; don't add up `fixed_costs`
+yourself.
+
+```json
+{
+  "fixed_costs_due": [
+    {"name": "Phone Company", "owner": "Person A", "due_date": "2026-12-19", "amount": 25.0,
+     "status": "paid", "paid_on": "2026-12-19"},
+    {"name": "Example Shop", "owner": null, "due_date": "2027-01-02", "amount": 10.0,
+     "status": "open", "paid_on": null}
+  ],
+  "fixed_costs_summary": {
+    "paid": {"count": 1, "total": 25.0},
+    "open": {"count": 1, "total": 10.0},
+    "late": {"count": 0, "total": 0.0},
+    "to_keep": 10.0
+  }
+}
+```
+
+- `fixed_costs` keeps one row per cost (`name`, `owner`, `day`, `amount`,
+  `status`). It adds `due_date` and `paid_on` (from its first unpaid payment this
+  period, else its last paid one) and `last_paid`. Its `status` now comes from
+  the same schedule. A cost due twice in a long period is `open` while the second
+  payment is still to come.
+- `to_keep` is what isn't paid yet: open plus late. The money-health signal
+  `fixed_costs_open` / `fixed_costs_covered` uses the same number as `amount`,
+  and its `count` is the open plus late payments. The advice `cover_fixed_costs`
+  has `amount` (what the current accounts are short) and `to_keep` (the same
+  `to_keep`).
+- The day budget sets aside exactly these unpaid payments.
 
 Per-day notes (`note_key` in `tomorrow`, `week_from_tomorrow.days`,
 `this_week.days`) are unchanged: `income_expected` (`person`), `tight`,

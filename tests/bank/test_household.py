@@ -473,7 +473,16 @@ async def test_day_budget_sensor_service_and_history(
     assert attributes["explanation_key"] == "until_income"
     assert attributes["period"]["days_total"] == 38
     assert attributes["currency"] == "EUR"
-    assert {c["name"]: c["status"] for c in attributes["fixed_costs"]}["Phone Company"] == "paid"
+    # Paid on the 19th; January's falls in this 38-day period too, so it's open again.
+    phone = {c["name"]: c for c in attributes["fixed_costs"]}["Phone Company"]
+    assert (phone["status"], phone["due_date"]) == ("open", "2027-01-19")
+    due = [(d["name"], d["due_date"], d["status"]) for d in attributes["fixed_costs_due"]]
+    assert ("Phone Company", "2026-12-19", "paid") in due
+    summary = attributes["fixed_costs_summary"]
+    assert summary["to_keep"] == sum(d["amount"] for d in attributes["fixed_costs_due"] if d["status"] != "paid")
+    signals = hass.states.get("sensor.household_money_health").attributes["signals"]
+    fixed = next(s for s in signals if s["key"].startswith("fixed_costs"))
+    assert fixed["params"]["amount"] == summary["to_keep"]
     assert [i["person"] for i in attributes["incomes"]] == ["Person A", "Person A", "Person B"]
 
     ahead = await hass.services.async_call(

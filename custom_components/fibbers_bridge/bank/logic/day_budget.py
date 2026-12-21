@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from .fixed_costs import FixedCost, open_total
+from .fixed_costs import Due, FixedCost, open_total, unpaid_total
 
 WEEK = 7
 CARRY_NOTICE = 0.1  # what yesterday's leftover or overspend moves the budget per day, of it
@@ -68,6 +68,7 @@ class Inputs:
     period_end: date  # the day before the main earner's next salary
     incomes: tuple[Expected, ...]  # expected after today, soonest first
     fixed_costs: tuple[FixedCost, ...] = ()
+    dues: tuple[Due, ...] | None = None  # this period's fixed-cost list; wins over fixed_costs
     savings_needed: float = 0.0  # still to save this period
     next_period: NextPeriod | None = None
     tight_below: float = 0.0
@@ -132,8 +133,10 @@ def plan(
     segments: list[Segment] = []
     carry = 0.0  # what today leaves when an income comes tomorrow
     for index, (start, stop) in enumerate(zip(starts, ends)):
-        money = (inputs.available if index == 0 else arrivals[start] + carry) - open_total(
-            inputs.fixed_costs, start, stop, today
+        money = (inputs.available if index == 0 else arrivals[start] + carry) - (
+            unpaid_total(inputs.dues, start, stop, today)
+            if inputs.dues is not None
+            else open_total(inputs.fixed_costs, start, stop, today)
         )
         if index == (1 if arrivals else 0):
             money -= inputs.savings_needed

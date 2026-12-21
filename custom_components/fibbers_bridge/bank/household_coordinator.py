@@ -47,6 +47,7 @@ from ..const import (
 from .coordinator import HOUSEHOLD, HOUSEHOLD_PERIOD, BankCoordinator, household, period_view
 from .logic import day_budget, fixed_costs, health, income, merchants, payday, savings
 from .logic.classify import Classified, matches_any
+from .logic.fixed_costs import Due
 from .logic.household import account_key, build
 from .store import FILENAME, TransactionStore
 
@@ -188,6 +189,7 @@ class HouseholdData:
     spent: dict[date, float]  # variable spending per day
     day_budget: dict[str, Any]  # day_budget.view for today
     health: dict[str, Any]  # verdict, signals, advice
+    fixed_due: list[Due] = field(default_factory=list)  # this period's fixed-cost list
 
     def day_budget_on(self, day: date) -> dict[str, Any]:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
@@ -199,6 +201,7 @@ class _Derived:
     incomes: list[income.Income]
     main: income.Income | None
     costs: list[fixed_costs.FixedCost]
+    dues: list[fixed_costs.Due]
     pairs: list[tuple[str, Classified]]
     bounds: list[tuple[date, date]]
     balances: dict[str, float]
@@ -279,7 +282,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             plan=plan,
             spent=d.spent,
             day_budget=today_view,
-            health=self._health(plan, today_view, d.period, d.incomes, d.costs, d.saved, d.flows),
+            health=self._health(plan, today_view, d.period, d.incomes, d.dues, d.saved, d.flows),
+            fixed_due=d.dues,
         )
 
     def _share_period(self, period: payday.Period) -> None:
@@ -352,6 +356,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 _LOGGER.warning("Fixed-cost edits ignored: %s", err)
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
+        period_end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
+        dues = fixed_costs.schedule(costs, debits, period.start, period_end)
         flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
         saved = self._savings(flows, balances, period, main, today)
         fixed_keys = {key for cost in costs for key in cost.keys}
@@ -360,9 +366,10 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if item.kind in ("spend", "refund") and item.key not in fixed_keys:
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
-        plan = self._plan(today, period, main, incomes, costs, balances, saved, spent)
+        plan = self._plan(today, period, main, incomes, costs, dues, balances, saved, spent)
         return _Derived(
-            period, incomes, main, costs, list(pairs.values()), bounds, balances, currency, flows, saved, spent, plan
+            period, incomes, main, costs, dues, list(pairs.values()), bounds, balances, currency, flows, saved,
+            spent, plan,
         )
 
     def _health(
@@ -371,13 +378,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         view: dict[str, Any],
         period: payday.Period,
         incomes: list[income.Income],
-        costs: list[fixed_costs.FixedCost],
+        dues: list[fixed_costs.Due],
         saved: dict[str, Any],
         flows: list[savings.Flow],
     ) -> dict[str, Any]:
-        today, end = plan.inputs.today, plan.inputs.period_end
+        today = plan.inputs.today
         tomorrow = today + timedelta(days=1)
-        due = [c for c in costs if c.due(today, end, today)]
+        unpaid = [d for d in dues if d.unpaid]
         return health.evaluate(
             health.Inputs(
                 last_week_spent=view["last_week"]["spent"],
@@ -390,8 +397,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 shortfall=saved["shortfall"],
                 needed_per_payday=saved["needed_per_payday"],
                 next_payday=max(period.next_payday, tomorrow),
-                fixed_open=fixed_costs.open_total(due, today, end, today),
-                fixed_open_count=len(due),
+                fixed_open=fixed_costs.summary(dues)["to_keep"],
+                fixed_open_count=len(unpaid),
                 current=plan.inputs.available - plan.inputs.spent_today,
                 withdrawn=-sum(a for d, a in flows if a < 0 and d >= period.start),
                 late=[
@@ -407,6 +414,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         main: income.Income | None,
         incomes: list[income.Income],
         costs: list[fixed_costs.FixedCost],
+        dues: list[fixed_costs.Due],
         balances: dict[str, float],
         saved: dict[str, Any],
         spent: dict[date, float],
@@ -437,6 +445,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             period_end=end,
             incomes=tuple(expected),
             fixed_costs=tuple(costs),
+            dues=tuple(dues),
             savings_needed=saved["needed_this_period"] or 0.0,
             next_period=next_period,
             tight_below=float(

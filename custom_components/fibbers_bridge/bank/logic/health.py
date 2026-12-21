@@ -133,7 +133,9 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     candidates: list[Advice] = []
     if i.fixed_open > i.current:
         missing = i.fixed_open - i.current
-        candidates.append((missing, "cover_fixed_costs", {"amount": _money(missing)}))
+        candidates.append(
+            (missing, "cover_fixed_costs", {"amount": _money(missing), "to_keep": _money(i.fixed_open)})
+        )
     if overspent > 0:
         candidates.append((overspent, "max_per_day", keep_to))
     if i.goal is not None and i.shortfall:

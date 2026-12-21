@@ -33,6 +33,7 @@ from ..const import DOMAIN, ISSUE_ENTITIES_REPLACED, MIGRATION_DOCS_URL
 from .coordinator import BankCoordinator, period_view
 from .entity import BankEntity, HouseholdEntity
 from .household_coordinator import BANKS
+from .logic import fixed_costs
 from .logic.health import VERDICTS
 from .logic.household import account_key, account_label
 
@@ -333,6 +334,8 @@ class DayBudgetSensor(_HouseholdMoney):
             "explanation_params",
             "incomes",
             "fixed_costs",
+            "fixed_costs_due",
+            "fixed_costs_summary",
         }
     )
 
@@ -347,7 +350,9 @@ class DayBudgetSensor(_HouseholdMoney):
             **data.day_budget,
             "currency": data.currency,
             "incomes": [i.as_dict() for i in data.incomes],
-            "fixed_costs": [c.as_dict(data.period.start) for c in data.fixed_costs],
+            "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
+            "fixed_costs_due": [d.as_dict() for d in data.fixed_due],
+            "fixed_costs_summary": fixed_costs.summary(data.fixed_due),
         }
 
 

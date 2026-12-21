@@ -234,7 +234,11 @@ expects.
 A counterparty (its IBAN, else its cleaned name) is a fixed cost when its last
 three debits are 26–35 days apart, within 10 % (at least 2) of each other, and the
 last is at most 45 days old. It falls due on the day of the month it was last paid,
-for the median amount, and is `paid` when that happened this period, else `open`.
+for the median amount. For the pay period the household makes one list of every
+expected payment: `paid` when one of its debits came within 10 days of the
+expected day, else `open`. A payment expected just before the period belongs to
+it while unpaid. The day budget, `fixed_costs_summary` and money health all read
+that list.
 The weekly supermarket isn't one; rent, insurance and subscriptions are.
 
 The *Fixed costs* option corrects what's found, one line each:

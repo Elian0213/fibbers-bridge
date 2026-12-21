@@ -103,3 +103,42 @@ def test_an_added_cost_is_paid_by_debits_that_name_it() -> None:
 def test_bad_edits(text: str) -> None:
     with pytest.raises(fc.EditsError, match="line 1"):
         fc.parse_edits(text)
+
+
+def test_one_list_for_the_period() -> None:
+    """Paid, open and the totals come from one schedule: a bill paid in the period
+    is never also still to pay."""
+    found = debits()
+    costs = fc.detect(found, data.TODAY)
+    dues = fc.schedule(costs, found, *PERIOD)
+    seen = [(d.cost.name, d.day, d.status) for d in dues]
+    assert seen == [
+        ("Phone Company", date(2026, 12, 19), "paid"),
+        ("Insurer", date(2026, 12, 26), "open"),
+        ("Landlord", date(2027, 1, 2), "open"),
+        ("Streaming Service", date(2027, 1, 10), "open"),
+        ("Energy Company", date(2027, 1, 15), "open"),
+        ("Phone Company", date(2027, 1, 19), "open"),
+    ]
+    summary = fc.summary(dues)
+    assert summary["paid"] == {"count": 1, "total": 25}
+    assert summary["open"] == {"count": 5, "total": 1480}
+    assert summary["to_keep"] == 1480
+    assert fc.unpaid_total(dues, data.TODAY, PERIOD[1], data.TODAY) == 1480
+    rows = {r["name"]: r for r in fc.rows(costs, dues)}
+    assert rows["Phone Company"]["status"] == "open"  # January's is still to pay
+    assert rows["Phone Company"]["due_date"] == "2027-01-19"
+    assert rows["Energy Company"]["last_paid"] == "2026-12-15"
+
+
+def test_a_bill_due_before_the_period_but_unpaid_belongs_to_it() -> None:
+    cost = fc.FixedCost("Example Shop", None, 15, 10.0)
+    dues = fc.schedule([cost], [], date(2026, 12, 18), date(2027, 1, 17))
+    assert [(d.day, d.status) for d in dues] == [(date(2026, 12, 15), "open"), (date(2027, 1, 15), "open")]
+    paid = fc.Debit("k", date(2026, 12, 19), 10.0, "Example Shop", "example shop", None)
+    cost = fc.FixedCost("Example Shop", None, 15, 10.0, paid.day, frozenset({"k"}))
+    dues = fc.schedule([cost], [paid], date(2026, 12, 18), date(2027, 1, 17))
+    assert [(d.day, d.status, d.paid_on) for d in dues] == [
+        (date(2026, 12, 15), "paid", date(2026, 12, 19)),
+        (date(2027, 1, 15), "open", None),
+    ]

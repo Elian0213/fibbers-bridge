@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
@@ -32,6 +32,7 @@ MIN_GAP_DAYS, MAX_GAP_DAYS = 26, 35
 STALE_DAYS = 45  # no debit this long: it stopped
 TOLERANCE = 0.10
 MIN_TOLERANCE = 2.0
+WINDOW_DAYS = 10  # a debit this close to the expected day pays it
 
 
 @dataclass(slots=True, frozen=True)
@@ -191,8 +192,116 @@ def apply(costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit]) -> 
     return sorted(out, key=lambda c: c.name.lower())
 
 
+# --- one list for the period -------------------------------------------------------
+
+
+@dataclass(slots=True, frozen=True)
+class Due:
+    """One expected payment of a fixed cost in the period, and how it stands."""
+
+    cost: FixedCost
+    day: date  # expected
+    status: str  # paid | open
+    paid_on: date | None = None
+    paid_amount: float | None = None
+
+    @property
+    def unpaid(self) -> bool:
+        return self.status != "paid"
+
+    @property
+    def amount(self) -> float:
+        return self.cost.amount if self.paid_amount is None else self.paid_amount
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.cost.name,
+            "owner": self.cost.owner,
+            "due_date": self.day.isoformat(),
+            "amount": round(self.amount, 2),
+            "status": self.status,
+            "paid_on": self.paid_on.isoformat() if self.paid_on else None,
+        }
+
+
+def expected_days(cost: FixedCost, start: date, end: date) -> list[date]:
+    out = []
+    year, month = start.year, start.month
+    while (day := clamped(year, month, cost.day)) <= end:
+        if day >= start:
+            out.append(day)
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return out
+
+
+def schedule(
+    costs: Iterable[FixedCost], debits: Iterable[Debit], start: date, end: date
+) -> list[Due]:
+    """Every expected payment in the period [start, end], paid by the nearest of
+    the cost's debits within `WINDOW_DAYS`. One expected just before the period
+    belongs to it while it isn't paid, or when it was paid inside the period."""
+    by_key = {d.key: d for d in debits}
+    out = []
+    for cost in costs:
+        paid = sorted((by_key[k] for k in cost.keys if k in by_key), key=lambda d: d.day)
+        used: set[str] = set()
+        for day in expected_days(cost, start - timedelta(days=WINDOW_DAYS), end):
+            near = [d for d in paid if d.key not in used and abs((d.day - day).days) <= WINDOW_DAYS]
+            match = min(near, key=lambda d: (abs((d.day - day).days), d.day), default=None)
+            if match is not None:
+                used.add(match.key)
+                if day < start and match.day < start:
+                    continue
+                out.append(Due(cost, day, "paid", match.day, match.amount))
+            else:
+                out.append(Due(cost, day, "open"))
+    return sorted(out, key=lambda d: (d.day, d.cost.name.lower()))
+
+
+def unpaid_total(dues: Iterable[Due], start: date, end: date, today: date) -> float:
+    """What's still to pay with its day (an overdue one today) in [start, end]."""
+    return round(sum(d.amount for d in dues if d.unpaid and start <= max(d.day, today) <= end), 2)
+
+
+def summary(dues: Iterable[Due]) -> dict[str, Any]:
+    """Counts and totals per status, and `to_keep`: everything not paid yet."""
+    out: dict[str, Any] = {s: {"count": 0, "total": 0.0} for s in ("paid", "open", "late")}
+    for due in dues:
+        out[due.status]["count"] += 1
+        out[due.status]["total"] += due.amount
+    for bucket in out.values():
+        bucket["total"] = round(bucket["total"], 2)
+    out["to_keep"] = round(out["open"]["total"] + out["late"]["total"], 2)
+    return out
+
+
+def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]]:
+    """The attribute: one row per cost. Its status is its first unpaid payment's,
+    else its last paid one's; costs with nothing due this period are paid."""
+    by_cost: dict[int, list[Due]] = {}
+    for due in dues:
+        by_cost.setdefault(id(due.cost), []).append(due)
+    out = []
+    for cost in costs:
+        found = by_cost.get(id(cost), [])
+        pick = next((d for d in found if d.unpaid), found[-1] if found else None)
+        out.append(
+            {
+                "name": cost.name,
+                "owner": cost.owner,
+                "day": cost.day,
+                "amount": round(cost.amount, 2),
+                "status": pick.status if pick else "paid",
+                "due_date": pick.day.isoformat() if pick else None,
+                "paid_on": pick.paid_on.isoformat() if pick and pick.paid_on else None,
+                "last_paid": cost.last_paid.isoformat() if cost.last_paid else None,
+            }
+        )
+    return out
+
+
 def open_total(costs: Iterable[FixedCost], start: date, end: date, today: date) -> float:
-    """What the costs still ask in [start, end]."""
+    """What the costs still ask in [start, end], stepping on from the last payment."""
     return round(sum(c.amount * len(c.due(start, end, today)) for c in costs), 2)
 
 

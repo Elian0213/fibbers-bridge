@@ -82,7 +82,7 @@ def test_fixed_costs_not_covered_come_first() -> None:
     assert {"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1480, "count": 5}} in result["signals"]
     # The largest amount at stake first, three at most.
     assert result["advice"] == [
-        {"key": "cover_fixed_costs", "params": {"amount": 480}},
+        {"key": "cover_fixed_costs", "params": {"amount": 480, "to_keep": 1480}},
         {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}},
         {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
     ]

@@ -28,6 +28,12 @@ All notable changes to this project are documented here. This project adheres to
   typical salary, 20 days or more after the last, opens a period. *Changed:* a
   bonus, advance or holiday pay no longer starts a short period, and a second
   earner's category sensors no longer run on their own salary.
+- **One fixed-cost list.** The day budget, money health and the new
+  `fixed_costs_due` / `fixed_costs_summary` attributes read one schedule of the
+  period's expected payments. *Changed:* "N fixed costs still to pay" no longer
+  counts bills already paid, and `fixed_costs[].status` follows the same list
+  (a cost due twice in a long period stays `open` until the second payment).
+  `cover_fixed_costs` advice adds `to_keep`.
 
 ## [0.12.2] — 2026-12-21
 
