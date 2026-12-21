@@ -60,6 +60,7 @@ _BANK_QUERY_FIELDS = {
         vol.Unique(),
     ),
     vol.Optional("order", default="total"): vol.In(query.ORDERS),
+    vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
     vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
 }
 _MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
@@ -157,7 +158,7 @@ async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Contex
     home = _host(hass).data
     accounts = {k: a for c in coordinators for k, a in c.query_accounts.items()}
     pairs = [(account, item) for account, item in home.pairs if account in accounts]
-    rules = query.QueryRules(home.today, coordinators[0].brands, accounts)
+    rules = query.QueryRules(home.today, coordinators[0].brands, accounts, home.due_months)
     try:
         return query.run(pairs, data, home.bounds, rules)
     except query.QueryError as err:

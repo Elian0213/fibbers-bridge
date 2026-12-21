@@ -21,7 +21,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -32,6 +32,7 @@ KINDS = ("spend", "refund", "own", "savings", "salary", "extra_income")
 DEFAULT_KINDS = ("spend", "refund")
 DIMENSIONS = ("day", "week", "month", "period", "category", "shop", "store", "account", "kind")
 ORDERS = ("total", "key")
+MONTH_BASES = ("paid", "due")
 MAX_GROUP_BY = 2
 
 Bounds = list[tuple[date, date]]
@@ -66,6 +67,8 @@ class QueryRules:
     today: date
     brands: Brands = STORE_BRANDS
     accounts: Mapping[str, Account] = field(default_factory=dict)
+    due_months: Mapping[str, str] = field(default_factory=dict)  # fixed-cost payment key → month it was for
+    month_basis: str = "paid"  # month by booking date, or `due`: a fixed cost's by the month it was for
 
 
 def resolve_range(spec: Mapping[str, Any] | None, periods: Bounds, today: date) -> tuple[date, date]:
@@ -115,6 +118,8 @@ def _dimension(
     if name == "week":
         return (day - timedelta(days=day.weekday())).isoformat()
     if name == "month":
+        if rules.month_basis == "due" and item.key in rules.due_months:
+            return rules.due_months[item.key]
         return day.isoformat()[:7]
     if name == "period":
         return _period_of(day, periods, starts)
@@ -170,6 +175,8 @@ def run(
 ) -> dict[str, Any]:
     """Answer one query. `transactions` are (account key, classified) pairs."""
     start, end = resolve_range(spec.get("range"), periods, rules.today)
+    if basis := spec.get("month_basis"):
+        rules = replace(rules, month_basis=basis)
     dims = list(spec.get("group_by") or ())
     if len(dims) > MAX_GROUP_BY or len(set(dims)) != len(dims):
         raise QueryError(f"group_by takes up to {MAX_GROUP_BY} different dimensions")

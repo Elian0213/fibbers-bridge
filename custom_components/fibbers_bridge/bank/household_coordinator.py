@@ -190,6 +190,7 @@ class HouseholdData:
     day_budget: dict[str, Any]  # day_budget.view for today
     health: dict[str, Any]  # verdict, signals, advice
     fixed_due: list[Due] = field(default_factory=list)  # this period's fixed-cost list
+    due_months: dict[str, str] = field(default_factory=dict)  # fixed-cost payment key → month it was for
 
     def day_budget_on(self, day: date) -> dict[str, Any]:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
@@ -202,6 +203,7 @@ class _Derived:
     main: income.Income | None
     costs: list[fixed_costs.FixedCost]
     dues: list[fixed_costs.Due]
+    due_months: dict[str, str]
     pairs: list[tuple[str, Classified]]
     bounds: list[tuple[date, date]]
     balances: dict[str, float]
@@ -284,6 +286,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             day_budget=today_view,
             health=self._health(plan, today_view, d.period, d.incomes, d.dues, d.saved, d.flows),
             fixed_due=d.dues,
+            due_months=d.due_months,
         )
 
     def _share_period(self, period: payday.Period) -> None:
@@ -368,7 +371,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
         plan = self._plan(today, period, main, incomes, costs, dues, balances, saved, spent)
         return _Derived(
-            period, incomes, main, costs, dues, list(pairs.values()), bounds, balances, currency, flows, saved,
+            period, incomes, main, costs, dues, fixed_costs.due_months(costs, debits), list(pairs.values()), bounds, balances, currency, flows, saved,
             spent, plan,
         )
 

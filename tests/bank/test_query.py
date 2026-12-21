@@ -226,3 +226,20 @@ def test_ties_keep_key_order() -> None:
 def test_group_by_limits(group_by: list) -> None:
     with pytest.raises(q.QueryError, match="group_by"):
         run(group_by=group_by)
+
+
+def test_month_basis_due_groups_fixed_costs_by_the_month_they_were_for() -> None:
+    pairs = [
+        ("a", Classified("a:oct", {"d": "2026-09-30", "a": -10.0, "shop": "Example Shop"}, "spend", "vaste_lasten")),
+        ("a", Classified("a:nov", {"d": "2026-11-02", "a": -10.0, "shop": "Example Shop"}, "spend", "vaste_lasten")),
+        ("a", Classified("a:x", {"d": "2026-11-05", "a": -5.0, "shop": "Example Shop"}, "spend", "hobby")),
+    ]
+    rules = q.QueryRules(date(2026, 12, 20), due_months={"a:oct": "2026-10", "a:nov": "2026-11"})
+    spec = {"range": {"start": "2026-09-01"}, "group_by": ["month"], "order": "key"}
+    paid = q.run(pairs, spec, [], rules)
+    assert [(r["key"]["month"], r["total"]) for r in paid["rows"]] == [("2026-09", 10), ("2026-11", 15)]
+    due = q.run(pairs, {**spec, "month_basis": "due"}, [], rules)
+    assert [(r["key"]["month"], r["total"]) for r in due["rows"]] == [
+        ("2026-10", 10),
+        ("2026-11", 15),
+    ]

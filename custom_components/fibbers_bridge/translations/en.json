@@ -569,6 +569,10 @@
         "limit": {
           "name": "Limit",
           "description": "At most this many rows."
+        },
+        "month_basis": {
+          "name": "Month basis",
+          "description": "paid (default): group month by booking date. due: a fixed cost's payment by the month it was for."
         }
       }
     },

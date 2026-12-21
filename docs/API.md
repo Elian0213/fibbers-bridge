@@ -412,6 +412,11 @@ today; both ends count.
           {"key": {"day": "2026-12-20"}, "total": 100.0, "count": 1}]}
 ```
 
+`month_basis` (`paid` | `due`, default `paid`): with `due`, the `month`
+dimension puts each [fixed-cost](BANKING.md#fixed-costs) payment under the month
+it was for (a bill due on the 1st and paid on the 30th counts for the next
+month). The range still selects by booking date.
+
 #### `bank_day_budget`
 
 | Field | Type | Default |

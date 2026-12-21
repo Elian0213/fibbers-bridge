@@ -184,3 +184,16 @@ def test_a_changed_amount_or_a_late_debit_still_pays_it() -> None:
     other = found + [fc.Debit("new", date(2026, 12, 16), 20.0, "Example Shop", "example shop", None)]
     (due,) = fc.schedule([cost], other, *period, date(2026, 12, 20))
     assert due.status == "late"
+
+
+def test_a_payment_belongs_to_the_month_it_was_for() -> None:
+    """Rent due on the 1st, paid on the 30th, is next month's; paid on the 3rd,
+    this month's: never two in one month and none in the next."""
+    found = [
+        fc.Debit("oct", date(2026, 9, 30), 10.0, "Example Shop", "example shop", None),
+        fc.Debit("nov", date(2026, 11, 2), 10.0, "Example Shop", "example shop", None),
+        fc.Debit("dec", date(2026, 11, 30), 10.0, "Example Shop", "example shop", None),
+    ]
+    cost = fc.FixedCost("Example Shop", None, 1, 10.0, date(2026, 11, 30), frozenset({"oct", "nov", "dec"}))
+    assert fc.due_months([cost], found) == {"oct": "2026-10", "nov": "2026-11", "dec": "2026-12"}
+    assert fc.rows([cost], [])[0]["due_month"] == "2026-12"

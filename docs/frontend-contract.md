@@ -323,6 +323,11 @@ yourself.
   from the expected day, for an amount up to 30% off, pays it; then
   `amount_changed` is true and `amount` is what was paid. `fixed_costs` rows
   carry `days_late` too.
+- `due_month` (`YYYY-MM`) is the month a payment was for: the month of the
+  expected day nearest to it. Rent due on the 1st and paid on the 30th belongs to
+  the next month. `fixed_costs` rows carry `due_month` for `last_paid`.
+  `bank_query` with `month_basis: "due"` groups each fixed-cost payment under
+  that month; the default `paid` uses the booking date.
 - `to_keep` is what isn't paid yet: open plus late. The money-health signal
   `fixed_costs_open` / `fixed_costs_covered` uses the same number as `amount`,
   and its `count` is the open plus late payments. The advice `cover_fixed_costs`

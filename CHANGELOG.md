@@ -47,6 +47,9 @@ All notable changes to this project are documented here. This project adheres to
   (its first N days, as many as the running period has had) and `comparison`
   (current, `previous_to_date`, `previous_full`, `difference`), so "less than the
   previous period" compares the same number of days.
+- **Month of a recurring bill.** Fixed-cost payments get `due_month`, the month
+  they were for, and `bank_query` takes `month_basis: paid|due` (default `paid`)
+  to group by it.
 
 ## [0.12.2] — 2026-12-21
 

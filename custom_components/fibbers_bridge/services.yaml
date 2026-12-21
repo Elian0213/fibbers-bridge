@@ -740,6 +740,16 @@ bank_query:
           options:
             - total
             - key
+    month_basis:
+      name: Month basis
+      description: paid (default) groups month by booking date; due groups a fixed cost's payment by the month it was for.
+      required: false
+      default: paid
+      selector:
+        select:
+          options:
+            - paid
+            - due
     limit:
       name: Limit
       description: At most this many rows.

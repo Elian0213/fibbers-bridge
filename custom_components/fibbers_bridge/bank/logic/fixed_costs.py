@@ -230,7 +230,27 @@ class Due:
             "paid_on": self.paid_on.isoformat() if self.paid_on else None,
             "days_late": self.days_late,
             "amount_changed": self.amount_changed,
+            "due_month": self.day.isoformat()[:7],
         }
+
+
+def due_day(cost: FixedCost, paid: date) -> date:
+    """The expected day a payment on `paid` was for: the nearest in its month or
+    the months around it."""
+    around = [clamped(paid.year, paid.month + offset, cost.day) for offset in (-1, 0, 1)]
+    return min(around, key=lambda day: (abs((day - paid).days), day))
+
+
+def due_months(costs: Iterable[FixedCost], debits: Iterable[Debit]) -> dict[str, str]:
+    """{debit key: `YYYY-MM`}: the month each fixed-cost payment was for. A rent
+    paid on the 30th for the 1st belongs to the next month."""
+    by_key = {d.key: d for d in debits}
+    return {
+        key: due_day(cost, by_key[key].day).isoformat()[:7]
+        for cost in costs
+        for key in cost.keys
+        if key in by_key
+    }
 
 
 def expected_days(cost: FixedCost, start: date, end: date) -> list[date]:
@@ -337,6 +357,7 @@ def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]
                 "paid_on": pick.paid_on.isoformat() if pick and pick.paid_on else None,
                 "days_late": pick.days_late if pick else 0,
                 "last_paid": cost.last_paid.isoformat() if cost.last_paid else None,
+                "due_month": due_day(cost, cost.last_paid).isoformat()[:7] if cost.last_paid else None,
             }
         )
     return out
