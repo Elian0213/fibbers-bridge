@@ -573,6 +573,14 @@
         "month_basis": {
           "name": "Month basis",
           "description": "paid (default): group month by booking date. due: a fixed cost's payment by the month it was for."
+        },
+        "sign": {
+          "name": "Sign",
+          "description": "flow (default): as booked. saved: transfers into savings count positive."
+        },
+        "fill": {
+          "name": "Fill",
+          "description": "Add a zero row for every day, week, month or period in the range without transactions."
         }
       }
     },

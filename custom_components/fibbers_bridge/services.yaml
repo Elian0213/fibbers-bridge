@@ -750,6 +750,23 @@ bank_query:
           options:
             - paid
             - due
+    sign:
+      name: Sign
+      description: flow (default) keeps the booked sign; saved counts transfers into savings positive.
+      required: false
+      default: flow
+      selector:
+        select:
+          options:
+            - flow
+            - saved
+    fill:
+      name: Fill
+      description: A zero row for every day, week, month or period in the range without transactions.
+      required: false
+      default: false
+      selector:
+        boolean:
     limit:
       name: Limit
       description: At most this many rows.

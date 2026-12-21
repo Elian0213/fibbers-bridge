@@ -33,6 +33,8 @@ DEFAULT_KINDS = ("spend", "refund")
 DIMENSIONS = ("day", "week", "month", "period", "category", "shop", "store", "account", "kind")
 ORDERS = ("total", "key")
 MONTH_BASES = ("paid", "due")
+SIGNS = ("flow", "saved")  # saved: transfers into savings positive
+TIME_DIMENSIONS = ("day", "week", "month", "period")
 MAX_GROUP_BY = 2
 
 Bounds = list[tuple[date, date]]
@@ -167,6 +169,39 @@ def _sort_key(row: tuple[tuple[Any, ...], list[float]]) -> tuple[str, ...]:
     return tuple("" if v is None else str(v) for v in row[0])
 
 
+def _time_keys(dimension: str, start: date, end: date, periods: Bounds) -> list[str]:
+    if dimension == "period":
+        return [s.isoformat() for s, e in periods if s <= end and e >= start]
+    keys: list[str] = []
+    day = start
+    while day <= end:
+        if dimension == "day":
+            key = day.isoformat()
+        elif dimension == "week":
+            key = (day - timedelta(days=day.weekday())).isoformat()
+        else:
+            key = day.isoformat()[:7]
+        if not keys or keys[-1] != key:
+            keys.append(key)
+        day += timedelta(days=1)
+    return keys
+
+
+def _fill(groups: dict[tuple[Any, ...], list[float]], dims: list[str], start: date, end: date, periods: Bounds) -> None:
+    """A zero row for every day, week, month or period in the range that had
+    nothing, for each value of the other dimension seen."""
+    times = [i for i, d in enumerate(dims) if d in TIME_DIMENSIONS]
+    if not times:
+        return
+    at = times[0]
+    others = {key[:at] + key[at + 1 :] for key in groups} or {tuple(None for _ in dims[1:])}
+    for value in _time_keys(dims[at], start, end, periods):
+        for rest in others:
+            key = (*rest[:at], value, *rest[at:])
+            if key not in groups:
+                groups[key] = [0.0, 0]
+
+
 def run(
     transactions: Iterable[tuple[str, Classified]],
     spec: Mapping[str, Any],
@@ -185,16 +220,19 @@ def run(
 
     groups: dict[tuple[Any, ...], list[float]] = defaultdict(lambda: [0.0, 0])
     total, count = 0.0, 0
+    saved = spec.get("sign") == "saved"
     for account, item in transactions:
         if not keep(account, item):
             continue
-        value = amount(item)
+        value = -amount(item) if saved and item.kind == "savings" else amount(item)
         key = tuple(_dimension(d, account, item, periods, starts, rules) for d in dims)
         groups[key][0] += value
         groups[key][1] += 1
         total += value
         count += 1
 
+    if spec.get("fill"):
+        _fill(groups, dims, start, end, periods)
     ordered = sorted(groups.items(), key=_sort_key)
     if spec.get("order", "total") == "total":
         ordered.sort(key=lambda row: -row[1][0])  # stable: ties stay in key order

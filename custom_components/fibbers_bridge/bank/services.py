@@ -62,6 +62,8 @@ _BANK_QUERY_FIELDS = {
     ),
     vol.Optional("order", default="total"): vol.In(query.ORDERS),
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
+    vol.Optional("sign", default="flow"): vol.In(query.SIGNS),
+    vol.Optional("fill", default=False): cv.boolean,
     vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
 }
 _MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))

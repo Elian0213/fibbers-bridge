@@ -243,3 +243,41 @@ def test_month_basis_due_groups_fixed_costs_by_the_month_they_were_for() -> None
         ("2026-10", 10),
         ("2026-11", 15),
     ]
+
+
+def test_savings_saved_sign_and_filled_months() -> None:
+    """Deposits into savings come out positive with `sign: saved`, and months
+    without a transfer are there with 0."""
+    pairs = [
+        ("a", Classified("a:1", {"d": "2026-09-25", "a": -100.0, "shop": "Savings"}, "savings", None)),
+        ("a", Classified("a:2", {"d": "2026-11-25", "a": -150.0, "shop": "Savings"}, "savings", None)),
+        ("a", Classified("a:3", {"d": "2026-11-28", "a": 20.0, "shop": "Savings"}, "savings", None)),
+    ]
+    rules = q.QueryRules(date(2026, 12, 20))
+    spec = {"range": {"start": "2026-09-01"}, "kinds": ["savings"], "group_by": ["month"], "order": "key"}
+    flow = q.run(pairs, spec, [], rules)
+    assert [(r["key"]["month"], r["total"]) for r in flow["rows"]] == [("2026-09", -100), ("2026-11", -130)]
+    saved = q.run(pairs, {**spec, "sign": "saved", "fill": True}, [], rules)
+    assert [(r["key"]["month"], r["total"], r["count"]) for r in saved["rows"]] == [
+        ("2026-09", 100, 1),
+        ("2026-10", 0, 0),
+        ("2026-11", 130, 2),
+        ("2026-12", 0, 0),
+    ]
+    assert saved["total"] == 230
+
+
+def test_fill_with_a_second_dimension_and_periods() -> None:
+    pairs = [
+        ("a", Classified("a:1", {"d": "2026-11-26", "a": -10.0, "shop": "Example Shop"}, "spend", "hobby")),
+    ]
+    periods = [(date(2026, 10, 23), date(2026, 11, 24)), (date(2026, 11, 25), date(2026, 12, 20))]
+    rules = q.QueryRules(date(2026, 12, 20))
+    spec = {"range": {"start": "2026-10-23"}, "group_by": ["period", "category"], "order": "key", "fill": True}
+    result = q.run(pairs, spec, periods, rules)
+    assert [(r["key"]["period"], r["key"]["category"], r["total"]) for r in result["rows"]] == [
+        ("2026-10-23", "hobby", 0),
+        ("2026-11-25", "hobby", 10),
+    ]
+    empty = q.run([], {**spec, "group_by": ["week"]}, periods, rules)
+    assert len(empty["rows"]) == 9 and all(r["total"] == 0 for r in empty["rows"])

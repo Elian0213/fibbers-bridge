@@ -105,6 +105,10 @@ All notable changes to this project are documented here. This project adheres to
   per-cell `above` / `below` / `normal` flags against the row average, a total
   row and a savings row (`in`, `out`, net). The running month is `partial` and
   never flagged. The thresholds (25% and 10) are options.
+- **Savings sign and gaps.** `bank_query` takes `sign: flow|saved` (`saved`:
+  deposits into savings positive) and `fill: true` (zero rows for every day,
+  week, month or period without transactions). The defaults keep today's
+  output.
 
 ## [0.12.2] — 2026-12-21
 

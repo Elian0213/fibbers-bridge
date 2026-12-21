@@ -436,6 +436,24 @@ const t = await hass.callWS({ type: "fibbers_bridge/spending_table", months: 4 }
 - **Savings.** The savings row is net into savings (positive means saved), with
   `in` and `out` per column.
 
+## Savings per month from `bank_query` (0.13)
+
+`bank_query` (admin) takes `sign` and `fill`:
+
+```js
+await hass.callWS({
+  type: "fibbers_bridge/bank_query",
+  range: { months: 6 }, kinds: ["savings"], group_by: ["month"], order: "key",
+  sign: "saved", fill: true,
+});
+// rows: [{key: {month: "2026-07"}, total: 100.0, count: 1}, {key: {month: "2026-08"}, total: 0, count: 0}, …]
+```
+
+- `sign: "saved"` makes a deposit into savings positive. The default `flow`
+  keeps the booked sign, so a deposit is negative.
+- `fill: true` gives every day, week, month or period of the range a row, even
+  when there was nothing (total 0, count 0).
+
 ## Setting one transaction's category (0.13)
 
 Rules can't fix a one-off. `fibbers_bridge/set_category` (websocket, any

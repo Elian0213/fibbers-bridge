@@ -426,6 +426,12 @@ today; both ends count.
           {"key": {"day": "2026-12-20"}, "total": 100.0, "count": 1}]}
 ```
 
+`sign` (`flow` | `saved`, default `flow`): with `saved`, transfers into savings
+count positive and withdrawals negative (with `flow` they keep the booked sign,
+so deposits are negative). `fill` (default false): a zero row (`total: 0, count:
+0`) for every day, week, month or period of the range that had no transactions,
+for each value of the other dimension that appears.
+
 `month_basis` (`paid` | `due`, default `paid`): with `due`, the `month`
 dimension puts each [fixed-cost](BANKING.md#fixed-costs) payment under the month
 it was for (a bill due on the 1st and paid on the 30th counts for the next
