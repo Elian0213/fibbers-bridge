@@ -200,6 +200,8 @@ def test_classify_kinds() -> None:
             raw(2500, out=False, name="Werkgever BV", text="Salaris december", ref="3"),
             raw(19.99, out=False, name="Zalando SE", text="Retour", ref="4"),
             raw(50, out=False, name="Oma", text="Verjaardag", ref="5"),
+            raw(19.99, name="Zalando SE", ref="6"),
+            raw(12, out=False, name="Alex", text="Zalando", ref="7"),
         ],
         own={"NL01OWN0000000001"},
     )
@@ -208,8 +210,11 @@ def test_classify_kinds() -> None:
         "id:1": ("spend", "boodschappen"),
         "id:2": ("own", None),
         "id:3": ("salary", None),
+        # Zalando was paid: its money back is a refund. Alex wasn't: a reimbursement.
         "id:4": ("refund", "kleding"),
         "id:5": ("extra_income", None),
+        "id:6": ("spend", "kleding"),
+        "id:7": ("reimbursement", "kleding"),
     }
 
 
@@ -381,3 +386,27 @@ def test_an_override_wins_and_sets_the_kind() -> None:
     assert bl.override(spend, "hobby") == bl.Classified(spend.key, spend.tx, "spend", "hobby", "override")
     back = bl.Classified("k", {"d": "2026-12-01", "a": 10.0, "shop": "Alex"}, "extra_income", None)
     assert (bl.override(back, "hobby").kind, bl.override(back, "hobby").category) == ("refund", "hobby")
+
+
+def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
+    """A shop's refund is taken off the category; a friend paying their share of
+    a dinner is a reimbursement that keeps the category for reporting."""
+    rules, cats = bl.parse_rules("eten_buiten: restaurant\nhobby: example shop\n")
+    txs = {
+        "dinner": {"d": "2026-12-01", "a": -60.0, "shop": "Restaurant Example", "text": "", "iban": None},
+        "share": {"d": "2026-12-02", "a": 30.0, "shop": "Alex", "text": "restaurant", "iban": "NL00TEST0000000005"},
+        "buy": {"d": "2026-11-20", "a": -25.0, "shop": "Example Shop", "text": "", "iban": None},
+        "return": {"d": "2026-12-03", "a": 25.0, "shop": "Example Shop 0042", "text": "", "iban": None},
+        "chargeback": {"d": "2026-12-04", "a": 60.0, "shop": "Payments Ltd", "text": "restaurant", "iban": None},
+        "old": {"d": "2026-12-05", "a": 5.0, "shop": "Other", "text": "example shop", "iban": None},
+    }
+    classified = bl.classify(txs, rules=rules, categories=cats, own_ibans=set(), salary_keywords=[])
+    found = {c.key: (c.kind, c.category) for c in classified}
+    assert found["share"] == ("reimbursement", "eten_buiten")
+    assert found["return"] == ("refund", "hobby")
+    # The same amount back within a week reverses the dinner.
+    assert found["chargeback"] == ("refund", "eten_buiten")
+    assert found["old"] == ("reimbursement", "hobby")
+    totals = bl.category_totals(classified, cats, date(2026, 11, 1), date(2026, 12, 31))
+    assert totals["eten_buiten"]["total"] == 0  # 60 out, 60 reversed; the share isn't subtracted
+    assert totals["hobby"]["total"] == 0

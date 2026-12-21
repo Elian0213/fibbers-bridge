@@ -23,6 +23,7 @@ DESCRIPTION_CAP = 100
 KINDS = {
     "spend": "expense",
     "refund": "expense",
+    "reimbursement": "reimbursement",
     "own": "transfer",
     "savings": "transfer",
     "salary": "income",
@@ -102,7 +103,7 @@ def parties(tx: Mapping[str, Any], names: Names) -> tuple[str, str | None]:
 def to_item(account: str, item: Classified, names: Names, currency: str) -> dict[str, Any]:
     tx = item.tx
     kind = KINDS[item.kind]
-    category = item.category if kind == "expense" else None
+    category = item.category if kind in ("expense", "reimbursement") else None
     counterparty, note = parties(tx, names)
     return {
         "id": item_id(item.key),

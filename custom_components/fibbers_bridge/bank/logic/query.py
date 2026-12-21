@@ -28,7 +28,7 @@ from typing import Any
 from .classify import Classified, iban
 from .merchants import STORE_BRANDS, Brands, clean_name, store_brand
 
-KINDS = ("spend", "refund", "own", "savings", "salary", "extra_income")
+KINDS = ("spend", "refund", "reimbursement", "own", "savings", "salary", "extra_income")
 DEFAULT_KINDS = ("spend", "refund")
 DIMENSIONS = ("day", "week", "month", "period", "category", "shop", "store", "account", "kind")
 ORDERS = ("total", "key")

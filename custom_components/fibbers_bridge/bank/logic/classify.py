@@ -15,7 +15,7 @@ import hashlib
 import re
 from typing import Any
 
-from .merchants import SAVINGS_RE, parse_time, savings_key, savings_number
+from .merchants import SAVINGS_RE, clean_name, parse_time, savings_key, savings_number
 from .redact import redact
 
 # The Fibbers finance categories, in display order. `overig` is the fallback.
@@ -456,9 +456,37 @@ class Classified:
 
     key: str
     tx: dict[str, Any]
-    kind: str  # "spend" | "refund" | "own" | "savings" | "salary" | "extra_income"
+    kind: str  # "spend" | "refund" | "reimbursement" | "own" | "savings" | "salary" | "extra_income"
     category: str | None
     source: str = "rule"  # or "override": the category was set by hand
+
+
+REFUND_DAYS = 120  # a refund comes from a counterparty paid within this many days
+REVERSAL_DAYS = 7  # or reverses a payment of the same amount this recently
+
+
+def _counterparty(tx: Mapping[str, Any]) -> str:
+    return tx.get("iban") or clean_name(tx.get("shop")).lower()
+
+
+def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
+    paid: dict[str, list[date]] = {}
+    amounts: dict[float, list[date]] = {}
+    for item in items:
+        if item.kind == "spend":
+            day = date.fromisoformat(item.tx["d"])
+            paid.setdefault(_counterparty(item.tx), []).append(day)
+            amounts.setdefault(round(-item.tx["a"], 2), []).append(day)
+    out = []
+    for item in items:
+        if item.kind != "refund":
+            out.append(item)
+            continue
+        day = date.fromisoformat(item.tx["d"])
+        same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(_counterparty(item.tx), ()))
+        reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(round(item.tx["a"], 2), ()))
+        out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
+    return out
 
 
 def override(item: Classified, category: str) -> Classified:
@@ -479,6 +507,12 @@ def classify(
     savings_pattern: re.Pattern[str] = SAVINGS_RE,
 ) -> list[Classified]:
     """Tell spending, refunds, own transfers, salary and extra income apart.
+
+    Money in that matches a category is a `refund` only when it comes from a
+    counterparty that was paid before (within `REFUND_DAYS`) or reverses a
+    payment of the same amount (within `REVERSAL_DAYS`); otherwise it's a
+    `reimbursement`: a friend paying their share keeps the category for reporting
+    but isn't taken off the spending.
 
     Transfers to or from the savings account of the goal (`savings_ibans` for a
     linked one, `savings_keys` for one only known from transfers) are `savings`;
@@ -507,7 +541,7 @@ def classify(
             out.append(Classified(key, tx, "refund", category))
         else:
             out.append(Classified(key, tx, "extra_income", None))
-    return out
+    return _refunds_or_reimbursements(out)
 
 
 def category_totals(

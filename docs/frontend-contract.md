@@ -52,7 +52,7 @@ One shape everywhere:
 | `note` | a payment request's own text (`hobby`), masked like `description`; null otherwise |
 | `category`, `category_label` | for `expense` only: the slug the `sensor.bank_<category>_periode` sensors use (`boodschappen`, `eten_buiten`, `winkelen`, `vervoer`, `vaste_lasten`, `overig`, …) and its label (`Eten buiten`); null otherwise |
 | `category_source` | for `expense`: `rule` (the rules or the MCC code decided) or `override` (set by hand with `fibbers_bridge/set_category`); null otherwise |
-| `kind` | `expense`, `income` or `transfer` |
+| `kind` | `expense`, `income`, `transfer` or `reimbursement` (0.13) |
 | `transfer_account` | for `transfer`: the own account on the other side, by its display name: the joint account's name, a person's name, or a savings account as its name plus the letter of its number (`"Savings X"`); null when it's an own account the bridge can't name (an extra own IBAN) |
 | `pending` | always `false`: only booked transactions are kept |
 | `account` | the account it's on, named the same way |
@@ -61,8 +61,14 @@ One shape everywhere:
 entries (Person A → Joint, Joint → Savings X, Savings X → Joint, Joint → Person A,
 round-ups to Savings Y, Savings Z → Joint). Transfers are never spending or
 income. `income`: the salary (each entry's *Salary keywords*), allowances and
-other money in. `expense`: spending, and refunds from a shop (positive `amount`,
-still `expense`, with the shop's category).
+other money in. `expense`: spending, and refunds (positive `amount`, still
+`expense`, with the category): money back from a counterparty that was paid in
+the last 120 days, or the same amount back within 7 days of a payment.
+`reimbursement` (0.13): other money in whose text matches a category, such as a
+friend paying their share of a dinner. It has `category` (for reporting) but is
+**not** taken off that category's spending: the category sensors, `bank_periods`,
+the day budget and `bank_query`'s default kinds leave it out. Ask `bank_query`
+for `kinds: ["reimbursement"]` to see them (positive amounts).
 
 ### `recent_transactions` attribute
 

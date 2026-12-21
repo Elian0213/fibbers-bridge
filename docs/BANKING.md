@@ -173,8 +173,11 @@ overig:
   bank provides one (groceries, restaurants, fuel…), otherwise it's `overig`.
 - Each line becomes a `sensor.bank_<category>_periode`. A new category also needs
   its helpers in the Fibbers package: copy an existing one.
-- Money coming back from a shop that matches a category is a **refund** and is
-  subtracted from that category.
+- Money coming back that matches a category is a **refund**, subtracted from
+  that category, only when it comes from a counterparty paid in the last 120
+  days or is the same amount as a payment in the last 7 days. Otherwise it's a
+  **reimbursement** (a friend paying their share): it keeps the category for
+  reporting but isn't subtracted from the spending.
 - Other incoming money is extra income unless it matches anyone's salary or
   allowance keywords or comes from one of the household's own IBANs. A salary
   without *salaris*/*loon* in the description, or Tikkie repayments, count as

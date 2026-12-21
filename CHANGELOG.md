@@ -86,6 +86,12 @@ All notable changes to this project are documented here. This project adheres to
   command `fibbers_bridge/set_category` set or clear the category of one
   transaction by its id. Stored by transaction key (survives a re-sync) and wins
   over the rules; items show `category_source: rule|override`.
+- **Refunds and reimbursements.** Money in that matches a category is a refund
+  only when it comes from a counterparty paid in the last 120 days, or reverses
+  a payment of the same amount within 7 days. Otherwise it's the new kind
+  `reimbursement`: category kept, but left out of the spending totals by
+  default. *Changed:* a friend paying their share no longer makes a category go
+  down or negative; transaction items can have `kind: "reimbursement"`.
 
 ## [0.12.2] — 2026-12-21
 
