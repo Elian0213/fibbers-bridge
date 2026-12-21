@@ -87,7 +87,36 @@ def slug(text: str) -> str:
 class Rule:
     category: str
     pattern: re.Pattern[str]
-    keyword: str
+    keyword: str  # as written: `lidl`, `parking @2.50|3.00`, `[fuel] @40-80`
+    amounts: tuple[float, ...] = ()  # exact absolute amounts
+    low: float | None = None  # an absolute amount range, both ends included
+    high: float | None = None
+
+    @property
+    def by_amount(self) -> bool:
+        return bool(self.amounts) or self.low is not None
+
+    def matches(self, haystack: str, amount: float) -> bool:
+        if not self.pattern.search(haystack):
+            return False
+        size = round(abs(amount), 2)
+        if self.amounts:
+            return size in self.amounts
+        if self.low is not None and self.high is not None:
+            return self.low <= size <= self.high
+        return True
+
+
+# Shops of one kind, for `[group]` in a rule; a `[name]: kw, kw` line in the
+# rules adds to them or defines new ones.
+DEFAULT_GROUPS: dict[str, tuple[str, ...]] = {
+    "fuel": ("shell", "bp", "esso", "tango", "tinq", "texaco", "totalenergies", "avia", "gulf", "argos"),
+    "public_transport": ("ns", "ns groep", "ov-chipkaart", "ovpay", "translink", "arriva", "connexxion", "qbuzz", "keolis"),
+    "pharmacy": ("apotheek", "pharmacy", "kruidvat", "etos", "trekpleister", "da drogist", "holland & barrett"),
+    "supermarket": ("albert heijn", "jumbo", "lidl", "aldi", "plus", "dirk", "coop", "spar", "picnic", "vomar", "hoogvliet"),
+}
+_GROUP_RE = re.compile(r"^\[([a-z0-9_ ]+)\]$")
+_AMOUNT_RE = re.compile(r"^\d+(?:\.\d{1,2})?$")
 
 
 class RulesError(ValueError):
@@ -118,14 +147,50 @@ def _haystack(tx: Mapping[str, Any]) -> str:
     return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
 
 
+def _amounts(spec: str, lineno: int) -> tuple[tuple[float, ...], float | None, float | None]:
+    """`12.50|13.00` (exact) or `10-15` (a range)."""
+    if "-" in spec:
+        low, _, high = (p.strip() for p in spec.partition("-"))
+        if not (_AMOUNT_RE.match(low) and _AMOUNT_RE.match(high)) or float(low) > float(high):
+            raise RulesError(f"line {lineno}: an amount range looks like @10-15")
+        return (), float(low), float(high)
+    parts = [p.strip() for p in spec.split("|")]
+    if not parts or not all(_AMOUNT_RE.match(p) for p in parts):
+        raise RulesError(f"line {lineno}: amounts look like @12.50 or @12.50|13.00")
+    return tuple(round(float(p), 2) for p in parts), None, None
+
+
+def _group_pattern(keywords: Iterable[str]) -> re.Pattern[str]:
+    return re.compile("|".join(f"(?:{_keyword_pattern(k).pattern})" for k in keywords) or r"(?!)")
+
+
+def _rule(category: str, token: str, groups: Mapping[str, tuple[str, ...]], lineno: int) -> Rule:
+    """One keyword of a line: `kw`, `kw @12.50|13.00`, `kw @10-15`, `[group] @…`."""
+    word, at, spec = (p.strip() for p in token.partition("@"))
+    amounts, low, high = _amounts(spec, lineno) if at else ((), None, None)
+    if not word:
+        raise RulesError(f"line {lineno}: a keyword before @")
+    if match := _GROUP_RE.match(word):
+        name = slug(match[1])
+        if name not in groups:
+            raise RulesError(f"line {lineno}: no group [{name}]")
+        pattern = _group_pattern(groups[name])
+    else:
+        pattern = _keyword_pattern(word)
+    return Rule(category, pattern, token, amounts, low, high)
+
+
 def parse_rules(text: str) -> tuple[list[Rule], list[str]]:
     """Parse `category: kw, kw` lines into (ordered rules, categories).
 
     Categories keep the order they appear in. A category with no keywords still
     exists (it can be filled by hand or by MCC codes). `overig` is always there.
+    A keyword may take amounts (`parking @2.50|3.00`, `parking @2-5`, on the
+    absolute amount) and may be a `[group]` of shops; `[group]: kw, kw` lines
+    define or extend groups. Rules with amounts are tried before the others.
     """
-    rules: list[Rule] = []
-    categories: list[str] = []
+    groups = dict(DEFAULT_GROUPS)
+    lines: list[tuple[int, str, str]] = []
     for lineno, raw in enumerate((text or "").splitlines(), start=1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -133,15 +198,23 @@ def parse_rules(text: str) -> tuple[list[Rule], list[str]]:
         if ":" not in line:
             raise RulesError(f"line {lineno}: expected 'category: keyword, keyword'")
         name, _, rest = line.partition(":")
+        if match := _GROUP_RE.match(name.strip().lower()):
+            group = slug(match[1])
+            groups[group] = (*groups.get(group, ()), *parse_keywords(rest))
+            continue
+        lines.append((lineno, name, rest))
+    rules: list[Rule] = []
+    categories: list[str] = []
+    for lineno, name, rest in lines:
         category = slug(name)
         if not category:
             raise RulesError(f"line {lineno}: empty category name")
         if category not in categories:
             categories.append(category)
-        for keyword in parse_keywords(rest):
-            rules.append(Rule(category, _keyword_pattern(keyword), keyword))
+        rules += [_rule(category, keyword, groups, lineno) for keyword in parse_keywords(rest)]
     if FALLBACK_CATEGORY not in categories:
         categories.append(FALLBACK_CATEGORY)
+    rules.sort(key=lambda r: not r.by_amount)  # stable: the order within each kind stays
     return rules, categories
 
 
@@ -154,6 +227,7 @@ def add_keyword(text: str, category: str, keyword: str) -> str:
     rules, categories = parse_rules(text)
     if category not in categories:
         raise RulesError(f"no category {category!r} in the rules")
+    _rule(category, keyword, {**DEFAULT_GROUPS, **_groups(text)}, 1)  # raises on a bad @ or [group]
     if any(r.category == category and r.keyword == keyword for r in rules):
         return text
     lines = (text or "").splitlines()
@@ -181,11 +255,22 @@ def merge_rules(base: str, other: str) -> str:
     return text
 
 
+def _groups(text: str) -> dict[str, tuple[str, ...]]:
+    found: dict[str, tuple[str, ...]] = {}
+    for raw in (text or "").splitlines():
+        name, colon, rest = raw.split("#", 1)[0].partition(":")
+        if colon and (match := _GROUP_RE.match(name.strip().lower())):
+            found[slug(match[1])] = (*found.get(slug(match[1]), ()), *parse_keywords(rest))
+    return found
+
+
 def categorize(tx: dict[str, Any], rules: list[Rule], categories: Iterable[str]) -> str:
-    """First matching keyword wins; then the MCC code; then `overig`."""
+    """First matching rule wins (those with amounts first); then the MCC code;
+    then `overig`."""
     haystack = _haystack(tx)
+    amount = float(tx.get("a") or 0.0)
     for rule in rules:
-        if rule.pattern.search(haystack):
+        if rule.matches(haystack, amount):
             return rule.category
     mcc = MCC_CATEGORIES.get(str(tx.get("mcc") or ""))
     if mcc and mcc in categories:

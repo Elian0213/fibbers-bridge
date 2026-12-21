@@ -309,3 +309,44 @@ def test_categories_have_labels_icons_and_order() -> None:
     for bad in ("hobby Hobby", "= Hobby", "hobby = Hobby, palette"):
         with pytest.raises(cat.CategoriesError, match="line 1"):
             cat.parse(bad)
+
+
+def _tx(shop: str, amount: float) -> dict:
+    return {"shop": shop, "text": "", "a": amount}
+
+
+def test_rules_with_amounts_and_groups() -> None:
+    rules, categories = bl.parse_rules(
+        "hobby: example shop @12.50|13.00, [fuel] @40-80\n"
+        "vervoer: [fuel], example shop\n"
+        "[fuel]: example station\n"
+    )
+    assert categories == ["hobby", "vervoer", "overig"]
+    # Rules with amounts come first, whatever their line.
+    assert [r.keyword for r in rules] == ["example shop @12.50|13.00", "[fuel] @40-80", "[fuel]", "example shop"]
+    assert bl.categorize(_tx("Example Shop", -12.5), rules, categories) == "hobby"
+    assert bl.categorize(_tx("Example Shop", -10.0), rules, categories) == "vervoer"
+    assert bl.categorize(_tx("Shell Example", -55.0), rules, categories) == "hobby"
+    assert bl.categorize(_tx("Shell Example", -20.0), rules, categories) == "vervoer"
+    # A group extended by a line of the rules.
+    assert bl.categorize(_tx("Example Station", -45.0), rules, categories) == "hobby"
+    # Only keywords: as before.
+    plain, cats = bl.parse_rules("boodschappen: lidl")
+    assert bl.categorize(_tx("Lidl 0042", -10.0), plain, cats) == "boodschappen"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["hobby: shop @", "hobby: shop @ten", "hobby: shop @15-10", "hobby: [nope]", "hobby: @12"],
+)
+def test_bad_amount_rules(text: str) -> None:
+    with pytest.raises(bl.RulesError, match="line 1"):
+        bl.parse_rules(text)
+
+
+def test_add_keyword_takes_amounts_and_groups() -> None:
+    text = bl.add_keyword("hobby: club\n", "hobby", "Example Shop @10-15")
+    assert text == "hobby: club, example shop @10-15\n"
+    assert bl.add_keyword(text, "hobby", "[fuel]") == "hobby: club, example shop @10-15, [fuel]\n"
+    with pytest.raises(bl.RulesError):
+        bl.add_keyword(text, "hobby", "shop @x")

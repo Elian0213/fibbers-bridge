@@ -68,6 +68,12 @@ All notable changes to this project are documented here. This project adheres to
   icons* option (`key = Label, mdi:icon`) overrides them. *Changed:*
   `category_label` on transactions follows that label and Home Assistant's
   language.
+- **Amount-aware rules and groups.** `keyword @12.50|13.00` (exact amounts) and
+  `keyword @10-15` (a range) match on the absolute amount and are tried before
+  keyword-only rules; `[fuel]`, `[public_transport]`, `[pharmacy]` and
+  `[supermarket]` stand for a class of shops, and `[name]: kw, kw` lines add or
+  define groups. Keyword-only rules behave as before. `bank_add_rule` and the
+  options check accept the new syntax.
 
 ## [0.12.2] — 2026-12-21
 

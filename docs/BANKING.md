@@ -150,6 +150,15 @@ overig:
   case, as a whole word: `ns` matches "NS Groep" but not "Hornbach".
 - Lines are tried top to bottom; the **first match wins**. Put specific keywords
   (`uber eats`) above general ones (`uber`).
+- **Amounts.** `keyword @12.50|13.00` matches only those amounts, `keyword @10-15`
+  amounts from 10 to 15 (both on the amount without its sign). A rule with
+  amounts is tried before every rule without, so `example shop @12.50` can send a
+  regular 12.50 at a shop to `hobby` while the rest of that shop's payments go
+  to its own line. A rule without `@` works as before.
+- **Groups.** `[fuel]` stands for a whole class of shops: `hobby: [fuel] @40-80`.
+  Built in are `[fuel]`, `[public_transport]`, `[pharmacy]` and `[supermarket]`.
+  A line `[fuel]: example station` adds to a group, or defines a new one:
+  `[club]: example club, example sports`. Group lines aren't categories.
 - No keyword matched? The card's merchant category code (MCC) decides when the
   bank provides one (groceries, restaurants, fuel…), otherwise it's `overig`.
 - Each line becomes a `sensor.bank_<category>_periode`. A new category also needs
