@@ -310,7 +310,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         next_period = day_budget.NextPeriod(
             end + timedelta(days=1),
             after_end - timedelta(days=1),
-            per_period - fixed_costs.per_month(costs) - (saved["needed_per_payday"] or 0.0),
+            income=per_period,
+            bills=fixed_costs.per_month(costs),
+            to_savings=saved["needed_per_payday"] or 0.0,
         )
         current = sum(balances[k] for k in home.keys("person", "joint") if k in balances)
         expected = [

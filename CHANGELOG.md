@@ -5,6 +5,19 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Day budget** — `period_flow` (the bills, savings and free money until the
+  period ends) and `next_period` (a normal pay period, line by line), for the
+  money-flow and period-math cards.
+- **`spending_table`** — an `income` row: salary and extra income per column.
+
+### Changed
+
+- **`spending_table`** — a cell is flagged against the average of the row's
+  other complete columns, so one heavy month no longer raises its own usual and
+  hides itself. `average` is unchanged.
+
 ### Fixed
 
 - **Day budget** — the days after today no longer also get what today leaves

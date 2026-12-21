@@ -431,6 +431,8 @@ the same as the day budget's `period`.
 | `period` | `{start, end, day_index, days_total}` |
 | `next_income` | `{date, person, amount}` or null |
 | `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
+| `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what today has left plus the budgets of the days after it. Null while no income is known |
+| `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
 | `currency` | the accounts' currency |
 | `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
 | `fixed_costs` | one row per fixed cost, below |
@@ -846,6 +848,8 @@ user.
   ],
   "total": {"values": [10.0, 40.0, 5.0], "flags": ["below", "above", null],
             "total": 50.0, "total_with_partial": 55.0, "average": 25.0},
+  "income": {"values": [3000.0, 3150.0, 0.0], "flags": ["normal", "normal", null],
+             "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
   "threshold": {"pct": 25.0, "min": 10.0}
@@ -858,9 +862,12 @@ user.
   reimbursements and own or savings transfers are left out.
 - `total` and `average` cover the complete columns; `total_with_partial` includes
   the running one.
-- A cell is `above` or `below` when it's further from the row's average than both
-  `threshold.pct` percent of the average and `threshold.min`, else `normal`. The
-  partial column is always `null`. The thresholds are household options.
+- A cell is `above` or `below` when it's further from its usual, the average of
+  the row's other complete columns, than both `threshold.pct` percent of that
+  usual and `threshold.min`, else `normal`; one heavy month doesn't raise its own
+  usual. The partial column is always `null`. The thresholds are household
+  options.
+- The income row is salary and extra income per column.
 - The savings row is net into savings (positive is saved), with `in` and `out`.
 
 #### `bank_periods`

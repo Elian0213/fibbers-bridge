@@ -106,6 +106,8 @@ class DayBudgetSensor(_MoneySensor):
             "period",
             "next_income",
             "explanation_params",
+            "period_flow",
+            "next_period",
             "incomes",
             "fixed_costs",
             "fixed_costs_due",

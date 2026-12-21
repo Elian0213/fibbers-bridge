@@ -53,11 +53,18 @@ class NextPeriod:
 
     start: date
     end: date
-    money: float  # its income, minus a month of fixed costs and a payday's savings
+    income: float
+    bills: float = 0.0  # a month of fixed costs
+    to_savings: float = 0.0  # a payday's savings
 
     @property
     def days(self) -> int:
         return (self.end - self.start).days + 1
+
+    @property
+    def money(self) -> float:
+        """What is left to spend in it."""
+        return self.income - self.bills - self.to_savings
 
 
 @dataclass(slots=True, frozen=True)
@@ -134,10 +141,8 @@ def plan(
     segments: list[Segment] = []
     carry = 0.0  # what today leaves when an income comes tomorrow
     for index, (start, stop) in enumerate(zip(starts, ends)):
-        cash = (inputs.available if index == 0 else arrivals[start] + carry) - (
-            unpaid_total(inputs.dues, start, stop, today)
-            if inputs.dues is not None
-            else open_total(inputs.fixed_costs, start, stop, today)
+        cash = (inputs.available if index == 0 else arrivals[start] + carry) - _due(
+            inputs, start, stop
         )
         if index == (1 if arrivals else 0):
             cash -= inputs.savings_needed
@@ -162,6 +167,13 @@ def plan(
     kept = dict(history or {})
     extra = {day: b for day, b in (rebuilt or {}).items() if day not in kept}
     return Plan(inputs, tuple(segments), ends[0], {**extra, **kept}, frozenset(extra))
+
+
+def _due(inputs: Inputs, start: date, stop: date) -> float:
+    """The fixed costs still to pay in [start, stop]."""
+    if inputs.dues is not None:
+        return unpaid_total(inputs.dues, start, stop, inputs.today)
+    return open_total(inputs.fixed_costs, start, stop, inputs.today)
 
 
 def _share(cash: float, days: int) -> float:
@@ -290,6 +302,41 @@ def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
     }
 
 
+def flow(plan: Plan) -> dict[str, Any]:
+    """Where the money goes until the period ends: the bills still to pay, what
+    the goal still asks to save, and what is free to spend: what today has left
+    and the budgets of the days after it."""
+    inputs = plan.inputs
+    today, end = inputs.today, max(inputs.period_end, inputs.today)
+    days = (end - today).days + 1
+    left = max(0.0, (plan.budget(today) or 0.0) - inputs.spent_today)
+    after = sum(plan.budget(today + timedelta(days=n)) or 0.0 for n in range(1, days))
+    return {
+        "until": end.isoformat(),
+        "days": days,
+        "bills": money(_due(inputs, today, end)),
+        "to_savings": money(inputs.savings_needed),
+        "free": money(left + after),
+    }
+
+
+def next_period(plan: Plan) -> dict[str, Any] | None:
+    """A normal pay period: the next one, line by line."""
+    after = plan.inputs.next_period
+    if after is None:
+        return None
+    return {
+        "start": after.start.isoformat(),
+        "end": after.end.isoformat(),
+        "days": after.days,
+        "income": money(after.income),
+        "bills": money(after.bills),
+        "to_savings": money(after.to_savings),
+        "free": money(after.money),
+        "per_day": plan.budget(after.start),
+    }
+
+
 def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
     """The day budget as `day` sees it: that day, the next and the week after it,
     the week before, and how the budget is worked out now."""
@@ -327,4 +374,6 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
         else {"date": soonest.day.isoformat(), "person": soonest.person, "amount": soonest.amount},
         "explanation_key": key,
         "explanation_params": params,
+        "period_flow": flow(plan) if inputs.income_known else None,
+        "next_period": next_period(plan),
     }

@@ -30,7 +30,7 @@ INPUTS = db.Inputs(
     incomes=INCOMES,
     fixed_costs=COSTS,
     savings_needed=342.86,
-    next_period=db.NextPeriod(date(2027, 1, 25), date(2027, 2, 24), 5300 - 1480 - 500),
+    next_period=db.NextPeriod(date(2027, 1, 25), date(2027, 2, 24), 5300, 1480, 500),
     tight_below=20,
     holiday=CHRISTMAS.get,
 )
@@ -273,3 +273,29 @@ def test_days_without_money_have_no_budget_to_be_over() -> None:
     assert (last["spent"], last["spent_budgeted"], last["spent_without_budget"]) == (90, 55, 35)
     assert (last["days_over"], last["days_without_budget"]) == (1, 3)
     assert [day["no_money"] for day in last["days"]] == [False] * 4 + [True] * 3
+
+
+def test_where_the_money_goes_until_the_period_ends() -> None:
+    plan = db.plan(INPUTS)
+    flow = db.flow(plan)
+    assert (flow["until"], flow["days"]) == ("2027-01-24", 36)
+    assert flow["to_savings"] == 342.86
+    # Free is what today has left and the budgets of the days after it.
+    days = [data.TODAY + timedelta(days=n) for n in range(1, 36)]
+    assert flow["free"] == round(TODAYS - 180 + sum(plan.budget(day) for day in days), 2)
+    assert flow["bills"] > 0
+
+
+def test_the_next_period_line_by_line() -> None:
+    after = db.next_period(db.plan(INPUTS))
+    assert after == {
+        "start": "2027-01-25",
+        "end": "2027-02-24",
+        "days": 31,
+        "income": 5300,
+        "bills": 1480,
+        "to_savings": 500,
+        "free": 3320,
+        "per_day": round(3320 / 31, 2),
+    }
+    assert db.next_period(db.plan(db.Inputs(**{**_fields(INPUTS), "next_period": None}))) is None
