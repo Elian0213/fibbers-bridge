@@ -12,7 +12,7 @@ Errors keep the last good data on screen, with `last_error` set.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
@@ -41,7 +41,6 @@ from ..const import (
     DEFAULT_ALLOWANCE_DAY,
     DEFAULT_DECEMBER_DAY,
     DEFAULT_DECEMBER_WEEKDAY,
-    DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_INCOME_AMOUNT,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
@@ -58,7 +57,6 @@ from ..const import (
     OPT_ALLOWANCE_PERSON,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
-    OPT_HOLIDAY_COUNTRY,
     OPT_INCOME_AMOUNT,
     OPT_INCOME_MATCH,
     OPT_INCOME_MIN_GAP_DAYS,
@@ -66,21 +64,14 @@ from ..const import (
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
-    OPT_SAVINGS_ACCOUNT,
     OPT_UPDATE_HOURS,
     REAUTH_BEFORE_DAYS,
 )
-from ..finance import categories, classify, income, merchants, payday, query, transactions as txview
-from ..finance.household import (
-    Household,
-    Member,
-    account_key,
-    account_label,
-    account_tail,
-    default_savings_account,
-)
+from ..finance import classify, income, merchants, payday, query, transactions as txview
+from ..finance.household import Member, account_key, account_label, account_tail
 from ..finance.kinds import DEFAULT_CURRENCY
 from ..finance.redact import redact
+from ..household.data import FinanceData, account_names
 from .api import (
     MAX_TRANSACTION_PAGES,
     EnableBankingAuthError,
@@ -91,31 +82,19 @@ from .api import (
     load_private_key,
 )
 from .settings import settings
-from .store import FILENAME, Rows, TransactionStore
+from .store import FILENAME, Rows
 
 _LOGGER = logging.getLogger(__name__)
 
-HOLIDAY_YEARS = (-2, 12)  # years around this one whose holidays are loaded
-
-
 def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
-
-
-HOUSEHOLD = "household"  # hass.data[DOMAIN] key
-HOUSEHOLD_PERIOD = "household_period"  # the household's pay period, once known
-OVERRIDES = "overrides"  # hass.data[DOMAIN] key: {namespaced key: category} set by hand
-
-
-def household(hass: HomeAssistant) -> Household:
-    return hass.data.get(DOMAIN, {}).get(HOUSEHOLD) or Household()
 
 
 async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the stored read stamps and close the session (revokes the consent
     where the bank allows)."""
     if (coordinator := getattr(entry, "runtime_data", None)) is not None:
-        coordinator._closed = True
+        coordinator.closed = True
     await Store(hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}").async_remove()
     for kind in (ISSUE_CONSENT_EXPIRING, ISSUE_KEY_REJECTED):
         ir.async_delete_issue(hass, DOMAIN, issue_id(kind, entry))
@@ -135,9 +114,8 @@ async def async_remove_bank(hass: HomeAssistant, entry: ConfigEntry) -> None:
 class BankData:
     """Everything the sensors show, derived from the cache."""
 
-    period_start: date
+    period_start: date  # the household's period (this entry's own before that is known)
     period_end: date
-    categories: dict[str, dict[str, Any]]
     balances: dict[str, tuple[float, str]]
     extra_income_total: float
     currency: str
@@ -189,23 +167,6 @@ def income_rules(
     return tuple(rules)
 
 
-def holiday_names(country: str, year: int, lang: str | None = None) -> Callable[[date], str | None]:
-    """The name of a public holiday of `country` around `year`, or None, in `lang`
-    (`en`, `nl`) when the calendar has it, else its own language. Loads the
-    country's calendar and its translations from disk: run it in the executor."""
-    import holidays  # noqa: PLC0415
-
-    first, last = HOLIDAY_YEARS
-    years = range(year + first, year + last + 1)
-    try:
-        calendar = holidays.country_holidays(country, years=years, expand=False)
-    except NotImplementedError:
-        _LOGGER.warning("No public holidays known for %s; only weekends move a payday", country)
-        return lambda _: None
-    if lang and (wanted := categories.holiday_language(lang, tuple(calendar.supported_languages))):
-        if wanted != calendar.default_language:
-            calendar = holidays.country_holidays(country, years=years, expand=False, language=wanted)
-    return calendar.get
 
 
 class BankCoordinator(DataUpdateCoordinator[BankData]):
@@ -213,7 +174,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     config_entry: ConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, db: TransactionStore) -> None:
+    def __init__(self, hass: HomeAssistant, entry: BankConfigEntry, data: FinanceData) -> None:
         hours = int(entry.options.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS))
         super().__init__(
             hass,
@@ -228,29 +189,26 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}", private=True
         )
         self._cache: dict[str, Any] = {}  # read stamps, balances, extra income
-        self._db = db
+        self._finance = data
+        self._db = data.db
         self._transactions: dict[str, Rows] = {}  # per account, as in the database
         self._client: EnableBankingClient | None = None
         self._force_next = False
         self._sync_lock = asyncio.Lock()
         self._reauth_started = False
-        self._closed = False  # set when the entry is removed: don't write its store again
+        self.closed = False  # set when the entry is removed: don't write its store again
         self._cancelled: set[str] = set()
         self.last_error: str | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
 
         options = entry.options
         self.options_snapshot = dict(options)
-        self.sensor_categories = list(settings(hass).categories)  # the category sensors it set up
         self.salary_keywords = classify.parse_keywords(
             options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS)
         )
         self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
-        self.savings_key: str = options.get(
-            OPT_SAVINGS_ACCOUNT, default_savings_account(self.accounts)
-        )
         self.payday_rule = payday_rule(options)
         self.income_rules = income_rules(options, self.person, self.salary_keywords, self.payday_rule)
         self.member = Member(
@@ -258,14 +216,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             person=self.person,
             accounts=tuple(self.accounts),
             roles=dict(options.get(OPT_ACCOUNT_ROLES) or {}),
-            savings_account=self.savings_key,
             income_keywords=tuple(k for rule in self.income_rules for k in rule.keywords),
         )
         self._by_key = {account_key(a): a for a in self.accounts}
-        self.holiday_country = str(
-            options.get(OPT_HOLIDAY_COUNTRY) or hass.config.country or DEFAULT_HOLIDAY_COUNTRY
-        )
-        self.holiday_name: Callable[[date], str | None] = lambda _: None
         self.query_accounts = {
             key: query.Account(
                 key,
@@ -316,12 +269,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
-        self.holiday_name = await self.hass.async_add_executor_job(
-            holiday_names, self.holiday_country, dt_util.now().year, settings(self.hass).language
-        )
-        self._unsubs.append(
-            async_track_time_change(self.hass, self._rederive, hour=0, minute=0, second=10)
-        )
+        self._unsubs.append(async_track_time_change(self.hass, self.rederive, hour=0, minute=0, second=10))
         payday_entity = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
         if payday_entity:
             self._unsubs.append(
@@ -343,10 +291,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def async_shutdown_listeners(self) -> None:
         while self._unsubs:
             self._unsubs.pop()()
-
-    @property
-    def client(self) -> EnableBankingClient | None:
-        return self._client
 
     async def async_force_refresh(self) -> dict[str, Any]:
         """Read the bank now (the bank_refresh service), at most once an hour, and
@@ -393,14 +337,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             new and new.state,
             new and new.attributes.get("day"),
         ):
-            self._rederive()
+            self.rederive()
 
     def stored(self, account: str) -> Rows:
         """One account's transactions as stored."""
         return self._transactions.get(account) or {}
 
     def is_holiday(self, day: date) -> bool:
-        return self.holiday_name(day) is not None
+        return self._finance.holiday(day) is not None
 
     @property
     def view(self) -> _View | None:
@@ -408,13 +352,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return self._view
 
     @callback
-    def rederive(self) -> None:
-        """Derive again from what's stored, without reading the bank."""
-        self._rederive()
-
-    @callback
-    def _rederive(self, *_: Any) -> None:
-        # Not async_set_updated_data: that would reset the sync timer.
+    def rederive(self, *_: Any) -> None:
+        """Derive again from what's stored, without reading the bank. Not
+        async_set_updated_data: that would reset the sync timer."""
         if self.data is not None:
             self.data = self._derive()
             self.async_update_listeners()
@@ -526,7 +466,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 self._count_extra_income()
                 self._cache["last_sync"] = dt_util.utcnow().isoformat()
         finally:
-            if not self._closed:
+            if not self.closed:
                 await self._store.async_save(self._cache)
         if failures:
             raise failures[0]
@@ -623,17 +563,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         raw = self.config_entry.data.get(CONF_VALID_UNTIL)
         return dt_util.parse_datetime(raw) if isinstance(raw, str) else None
 
-    @property
-    def session_id(self) -> str | None:
-        return self.config_entry.data.get(CONF_SESSION_ID)
-
     # --- derive ----------------------------------------------------------------------
 
-    def fallback_payday(self) -> int:
-        """The payday's day number while no salary is known."""
-        return self._payday()
-
-    def _payday(self) -> int:
+    def payday_day(self) -> int:
+        """The payday's day number while no salary is known: the helper's, else the option."""
         options = self.config_entry.options
         fallback = int(options.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY))
         entity_id = options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
@@ -667,13 +600,17 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def _checking_items(self, *, savings: bool = False) -> list[tuple[str, str, dict[str, Any]]]:
         """(account key, namespaced key, transaction) outside the savings accounts,
         or with `savings` only in them."""
-        keys = household(self.hass).keys("savings") | {self.savings_key}
+        keys = self._finance.home.keys("savings") | {self._goal_account}
         return [
             (acc_key, f"{acc_key}:{tx_key}", tx)
             for acc_key, rows in self._transactions.items()
             if (acc_key in keys) == savings and acc_key in self._account_keys
             for tx_key, tx in rows.items()
         ]
+
+    @property
+    def _goal_account(self) -> str | None:
+        return self._finance.config.savings_account if self._finance.config else None
 
     def savings_accounts(self) -> dict[str, tuple[str, str]]:
         """Own savings accounts the transfers name: {option value: (name, number)}."""
@@ -696,7 +633,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def accounts_view(self) -> dict[str, Any]:
         """Accounts with balances, and which one holds the goal; no full IBANs."""
         cache = self._cache.get("accounts", {})
-        home = household(self.hass)
+        home = self._finance.home
         accounts = [
             {
                 "key": key,
@@ -706,7 +643,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 "balance": (cache.get(key) or {}).get("balance"),
                 "currency": (cache.get(key) or {}).get("currency", account.get("currency")),
                 "linked": True,
-                "savings_goal": key == self.savings_key,
+                "savings_goal": key == self._goal_account,
                 "role": known.role if (known := home.account(key)) else self.member.role(account),
                 "person": known.person if known else None,
             }
@@ -721,7 +658,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 "balance": None,
                 "currency": None,
                 "linked": False,
-                "savings_goal": key == self.savings_key,
+                "savings_goal": key == self._goal_account,
                 "role": "savings",
                 "person": None,
             }
@@ -740,7 +677,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         `savings` for the linked savings accounts' own."""
         items = self._checking_items(savings=savings)
         account_of = {key: acc_key for acc_key, key, _ in items}
-        home = household(self.hass)
+        home = self._finance.home
         classified = classify.classify(
             {key: tx for _, key, tx in items},
             rules=self.rules,
@@ -752,10 +689,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings_pattern=self.savings_pattern,
             own_names=settings(self.hass).own_names(),
         )
-        fixed: dict[str, str] = self.hass.data.get(DOMAIN, {}).get(OVERRIDES) or {}
-        if fixed and not savings:
+        overrides = self._finance.overrides
+        if overrides and not savings:
             classified = [
-                classify.override(item, fixed[item.key]) if item.key in fixed else item for item in classified
+                classify.override(item, overrides[item.key]) if item.key in overrides else item
+                for item in classified
             ]
         return [(account_of[item.key], item) for item in classified]
 
@@ -777,7 +715,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             today,
             salary_days,
             override=self._override(),
-            fallback_day=self._payday(),
+            fallback_day=self.payday_day(),
             rule=self.payday_rule,
             is_holiday=self.is_holiday,
         )
@@ -785,7 +723,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
         # The household's period when it's known, else this entry's own; a late
         # salary keeps it open past the predicted payday.
-        shared: payday.Period = self.hass.data.get(DOMAIN, {}).get(HOUSEHOLD_PERIOD) or period
+        shared = self._finance.period or period
         start, end = shared.start, shared.last_day(today) + timedelta(days=1)
         accounts = self._cache.get("accounts", {})
         balances = {
@@ -794,10 +732,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
         currency = next((c for _, c in balances.values()), DEFAULT_CURRENCY)
-        store = settings(self.hass)
-        names = self._names = txview.names(
-            household(self.hass), self.savings_pattern, store.labels(), store.savings_names()
-        )
+        names = self._names = account_names(self.hass)
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))
@@ -809,13 +744,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return BankData(
             period_start=start,
             period_end=end,
-            categories=classify.category_totals(
-                classified,
-                self.categories,
-                start,
-                end,
-                accounts={item.key: names.account(acc_key) for acc_key, item in pairs},
-            ),
             balances=balances,
             extra_income_total=float(self._cache["extra_income"].get("total", 0.0)),
             currency=currency,
@@ -883,15 +811,5 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return out[:limit] if limit else out
 
 
-def period_view(period: payday.Period, today: date) -> dict[str, Any]:
-    """The pay period as the next-payday sensor and bank_budget show it."""
-    return {
-        "start": period.start.isoformat(),
-        "next_payday": period.next_payday.isoformat(),
-        "days": period.days(),
-        "day": period.day(today),
-        "days_left": period.days_left(today),
-        "late": period.late,
-        "override": period.override,
-        "from_salary": period.from_salary,
-    }
+
+type BankConfigEntry = ConfigEntry[BankCoordinator]

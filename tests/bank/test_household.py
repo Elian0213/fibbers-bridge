@@ -7,7 +7,6 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 
 from __future__ import annotations
 
-import asyncio
 from datetime import date
 import sqlite3
 from unittest.mock import patch
@@ -16,11 +15,11 @@ from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.fibbers_bridge.bank.coordinator import HOUSEHOLD
-from custom_components.fibbers_bridge.bank.household_coordinator import BANKS
 from custom_components.fibbers_bridge.bank.settings import settings
 from custom_components.fibbers_bridge.const import DOMAIN
 from custom_components.fibbers_bridge.finance import household as hh
+from custom_components.fibbers_bridge.household.data import finance, household_entry
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
@@ -37,11 +36,11 @@ MEMBER_A = hh.Member(
     (data.ACCOUNT_A, data.ACCOUNT_JOINT, data.ACCOUNT_SAVINGS),
     roles={"hash-joint": "joint"},
 )
-MEMBER_B = hh.Member("entry-b", "Person B", (data.ACCOUNT_B,), extra_ibans=data.IBAN_ELSEWHERE)
+MEMBER_B = hh.Member("entry-b", "Person B", (data.ACCOUNT_B,))
 
 
 def test_every_linked_account_and_extra_iban_is_own() -> None:
-    home = hh.build([MEMBER_A, MEMBER_B])
+    home = hh.build([MEMBER_A, MEMBER_B], extra_ibans=data.IBAN_ELSEWHERE)
     assert home.own_ibans == {
         data.IBAN_A,
         data.IBAN_B,
@@ -78,11 +77,10 @@ def test_an_account_both_link_is_kept_once_with_the_first_entry() -> None:
     assert [(a.entry_id, a.role) for a in joint] == [("entry-a", "joint")]
 
 
-def test_the_options_savings_account_counts_as_savings() -> None:
-    picked = hh.Member("entry-a", "Person A", (data.ACCOUNT_A,), savings_account="hash-a")
-    assert hh.build([picked]).keys("savings") == {"hash-a"}
-    unlinked = hh.Member("entry-a", "Person A", (), savings_account="cp:0123456789abcdef")
-    assert hh.build([unlinked]).savings_keys == {"cp:0123456789abcdef"}
+def test_the_goals_savings_account_counts_as_savings() -> None:
+    member = hh.Member("entry-a", "Person A", (data.ACCOUNT_A,))
+    assert hh.build([member], savings_account="hash-a").keys("savings") == {"hash-a"}
+    assert hh.build([member], savings_account="cp:0123456789abcdef").savings_keys == {"cp:0123456789abcdef"}
 
 
 def test_account_key_is_stable_without_a_hash() -> None:
@@ -182,7 +180,7 @@ async def test_transfers_between_partners_are_internal(
 ) -> None:
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
-    home = hass.data[DOMAIN][HOUSEHOLD]
+    home = finance(hass).home
     assert home.persons == ("Person A", "Person B")
 
     a = await _kinds(hass, "entry-a")
@@ -206,7 +204,7 @@ async def test_unloading_a_partner_rebuilds_the_household(
     await _setup_both(hass, entries)
     assert await hass.config_entries.async_unload("entry-b")
     await hass.async_block_till_done(wait_background_tasks=True)
-    home = hass.data[DOMAIN][HOUSEHOLD]
+    home = finance(hass).home
     assert home.persons == ("Person A",)
     assert data.IBAN_B not in home.own_ibans
     a = await _kinds(hass, "entry-a")
@@ -236,7 +234,7 @@ async def test_person_options_set_the_name_and_roles(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     result = await hass.config_entries.options.async_init("entry-a")
-    assert result["menu_options"] == ["general", "person", "household", "categories"]
+    assert result["menu_options"] == ["general", "person"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "person"}
     )
@@ -262,13 +260,13 @@ async def test_person_options_set_the_name_and_roles(
     entry = hass.config_entries.async_get_entry("entry-a")
     assert entry.options["person_name"] == "Person C"
     assert entry.options["account_roles"]["hash-joint"] == "person"
-    home = hass.data[DOMAIN][HOUSEHOLD]
+    home = finance(hass).home
     assert home.persons == ("Person C", "Person B")
     assert home.account("hash-joint").person == "Person C"
 
 
 def _household(hass: HomeAssistant):
-    return hass.data[DOMAIN][BANKS].host.data
+    return finance(hass).household.data
 
 
 async def test_incomes_period_and_fixed_costs_of_the_household(
@@ -277,7 +275,7 @@ async def test_incomes_period_and_fixed_costs_of_the_household(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     home = _household(hass)
-    assert hass.data[DOMAIN][BANKS].host.config_entry.entry_id == "entry-a"
+    assert finance(hass).household.config_entry is household_entry(hass)
     assert [(i.person, i.kind, i.next_date, i.amount) for i in home.incomes] == [
         ("Person A", "salary", date(2027, 1, 25), 3000),
         ("Person A", "allowance", date(2027, 1, 15), 300),
@@ -340,15 +338,20 @@ async def test_every_entry_uses_the_household_period(
     assert budget["start"] == "2026-12-18"
 
 
-async def test_household_options_only_on_the_host(
+async def test_household_options_live_on_the_household_entry(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
-    result = await hass.config_entries.options.async_init("entry-b")
-    assert "household" not in result["menu_options"]
+    for entry in entries:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["menu_options"] == ["general", "person"]
 
-    result = await hass.config_entries.options.async_init("entry-a")
+    household = household_entry(hass)
+    assert household is not None and household.title == "Household"
+    # The bank entry added first carried them until 0.14.
+    assert household.options["goal_amount"] == 8000
+    result = await hass.config_entries.options.async_init(household.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "household"}
     )
@@ -369,15 +372,15 @@ async def test_household_options_only_on_the_host(
     assert "Streaming Service" not in [c.name for c in home.fixed_costs]
 
 
-async def test_the_next_entry_hosts_when_the_host_is_removed(
+async def test_removing_a_bank_keeps_the_household(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
+    household = household_entry(hass)
     await hass.config_entries.async_remove("entry-a")
     await hass.async_block_till_done(wait_background_tasks=True)
-    banks = hass.data[DOMAIN][BANKS]
-    assert banks.host is not None and banks.host.config_entry.entry_id == "entry-b"
+    assert household_entry(hass) is household and household.options["goal_amount"] == 8000
     assert _household(hass).main.person == "Person B"
 
 
@@ -412,9 +415,9 @@ async def test_household_savings_sensor_and_service(
     assert len(remaining) == attributes["paydays_left"]
     assert remaining[0] == {"date": "2027-01-25", "person": "Person A"}
     assert 5000 + 6 * attributes["avg_per_payday"] == attributes["projected_at_goal_date"]
-    # Only the host has the household's sensors, on one Household device.
+    # The household entry has the household's sensors, on one Household device.
     entity = er.async_get(hass).async_get("sensor.household_savings")
-    assert entity.config_entry_id == "entry-a" and entity.unique_id == "household_savings"
+    assert entity.config_entry_id == household_entry(hass).entry_id and entity.unique_id == "household_savings"
 
     result = await hass.services.async_call(
         DOMAIN, "bank_savings", {"months": 2}, blocking=True, return_response=True
@@ -556,7 +559,7 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
 
     # A day rebuilt afterwards comes out as the budget kept on it.
     kept = attributes["today"]["budget"]
-    host = hass.data[DOMAIN][BANKS].host
+    host = finance(hass).household
     freezer.move_to("2026-12-21T12:00:00+01:00")
     assert host._derive(date(2026, 12, 20), as_of=True).plan.budget(date(2026, 12, 20)) == kept
     async_fire_time_changed(hass)
@@ -661,18 +664,19 @@ async def test_diagnostics_keep_the_household_out(
     )
     await _setup_both(hass, entries)
     diag = await async_get_config_entry_diagnostics(hass, entries[0])
-    household = diag["household"]
-    assert household["entries"] == 2 and household["persons"] == 2
+    shared = await async_get_config_entry_diagnostics(hass, household_entry(hass))
+    household = shared["household"]
+    assert household["persons"] == 2
     assert household["accounts_by_role"] == {"person": 2, "joint": 1, "savings": 1}
     assert household["fixed_costs"] == 6 and household["explanation"] == "until_income"
     for key in ("person_name", "income_match", "allowance_match", "fixed_costs", "main_earner",
                 "account_roles", "extra_own_ibans", "goal_amount", "savings_anchor_amount"):
         assert diag["options"].get(key, "**REDACTED**") == "**REDACTED**", key
-    text = repr(diag)
+        assert shared["options"].get(key, "**REDACTED**") == "**REDACTED**", key
+    text = repr(diag) + repr(shared)
     for secret in ("Person", "Employer", "Landlord", "Gym", "NL00TEST", "hash-", "3000", "4321", "8000"):
         assert secret not in text, secret
-    # Only the host has the household.
-    assert (await async_get_config_entry_diagnostics(hass, entries[1]))["household"] is None
+    assert "household" not in diag
 
 
 async def test_budget_projects_the_household_to_the_goal_date(
@@ -706,7 +710,7 @@ async def test_settings_are_taken_over_once_from_every_entry(
     assert store.categories == ["hobby", "boodschappen", "betaalverzoek", "bezorgd", "drogist_apotheek", "bankkosten", "overig"]
     assert [r.keyword for r in store.rules][:3] == ["example shop", "club", "lidl"]
     assert data.IBAN_ELSEWHERE in store.data["own_ibans"]
-    assert data.IBAN_ELSEWHERE in hass.data[DOMAIN][HOUSEHOLD].own_ibans
+    assert data.IBAN_ELSEWHERE in finance(hass).home.own_ibans
     assert b.options["extra_own_ibans"] == data.IBAN_ELSEWHERE
     assert {e.runtime_data.categories == store.categories for e in entries} == {True}
 
@@ -744,7 +748,7 @@ async def test_own_counterparties_are_not_spending(
     await store.async_update({"own_counterparties": "Example Wallet\nNL00TEST0000000077"})
     await hass.async_block_till_done(wait_background_tasks=True)
     assert store.own_names() == ["example wallet"]
-    assert "NL00TEST0000000077" in hass.data[DOMAIN][HOUSEHOLD].own_ibans
+    assert "NL00TEST0000000077" in finance(hass).home.own_ibans
 
 
 async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_client) -> None:
@@ -767,77 +771,14 @@ async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_clie
     assert not (await client.receive_json())["success"]
 
 
-async def _held_reload(hass: HomeAssistant, entry: MockConfigEntry, gate: asyncio.Event):
-    """Reload `entry`, its setup waiting at `gate`: the window an options change
-    opens. Returns the reload task once the entry is unloaded and waiting."""
-    from custom_components.fibbers_bridge.bank import entry as bank_entry
-
-    original = bank_entry.async_setup_entry
-    started = asyncio.Event()
-
-    async def held(hass_: HomeAssistant, entry_: MockConfigEntry) -> bool:
-        started.set()
-        await gate.wait()
-        return await original(hass_, entry_)
-
-    patcher = patch.object(bank_entry, "async_setup_entry", held)
-    patcher.start()
-    task = hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
-    await started.wait()
-    patcher.stop()
-    return task
-
-
-async def test_a_query_during_a_reload_waits_for_it(
-    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
-) -> None:
-    """An options change reloads the entry; a query in that window is answered
-    once the bank is back instead of failing with "No bank is set up"."""
-    freezer.move_to(NOW)
-    await _setup_both(hass, entries)
-    gate = asyncio.Event()
-    reload = await _held_reload(hass, entries[0], gate)
-    assert hass.data[DOMAIN][BANKS].host is None
-    query = hass.async_create_task(
-        hass.services.async_call(
-            DOMAIN, "bank_query", {"group_by": ["category"]}, blocking=True, return_response=True
-        )
-    )
-    await asyncio.sleep(0)
-    assert not query.done()
-    gate.set()
-    await reload
-    freezer.tick(1)  # the wait polls on the loop clock
-    async_fire_time_changed(hass)
-    result = await query
-    assert result["range"]["start"] == "2026-12-18"
-
-
-async def test_without_waiting_the_reload_window_fails(
-    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
-) -> None:
-    """The window the wait covers: the host reloading leaves no household."""
-    freezer.move_to(NOW)
-    await _setup_both(hass, entries)
-    gate = asyncio.Event()
-    reload = await _held_reload(hass, entries[0], gate)
-    with patch("custom_components.fibbers_bridge.bank.services.SETTLE_S", 0):
-        with pytest.raises(ServiceValidationError, match="No bank"):
-            await hass.services.async_call(
-                DOMAIN, "bank_query", {"group_by": ["category"]}, blocking=True, return_response=True
-            )
-    gate.set()
-    await reload
-
-
 async def test_language_option_sets_holiday_names_and_labels(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:
-    from custom_components.fibbers_bridge.bank.coordinator import holiday_names
+    from custom_components.fibbers_bridge.household.coordinator import holiday_names
 
     assert holiday_names("NL", 2026, "en")(date(2026, 12, 25)) == "Christmas Day"
     assert holiday_names("NL", 2026, "nl")(date(2026, 12, 25)) == "Eerste kerstdag"
-    assert holiday_names("NL", 2026)(date(2026, 12, 25)) == "Eerste kerstdag"
+    assert holiday_names("NL", 2026, None)(date(2026, 12, 25)) == "Eerste kerstdag"
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     store = settings(hass)
@@ -849,3 +790,15 @@ async def test_language_option_sets_holiday_names_and_labels(
     christmas = next(d for d in days if d["date"] == "2026-12-25")
     assert christmas["note_params"]["name"] == "Eerste kerstdag"
     assert store.describe()[0]["label"] == "Betaalverzoeken"
+
+
+async def test_the_first_bank_adds_the_household_once(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    households = [e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("kind") == "household"]
+    assert len(households) == 1 and households[0].state is ConfigEntryState.LOADED
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "household"})
+    assert result["type"] == FlowResultType.ABORT and result["reason"] == "already_configured"

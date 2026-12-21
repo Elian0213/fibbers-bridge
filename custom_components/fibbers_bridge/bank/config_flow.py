@@ -39,7 +39,6 @@ import voluptuous as vol
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    DateSelector,
     EntitySelector,
     EntitySelectorConfig,
     FileSelector,
@@ -52,7 +51,6 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
-    TextSelectorConfig,
 )
 from homeassistant.util import dt as dt_util
 
@@ -74,48 +72,34 @@ from ..const import (
     DEFAULT_CONSENT_DAYS,
     DEFAULT_DECEMBER_DAY,
     DEFAULT_DECEMBER_WEEKDAY,
-    DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_INCOME_AMOUNT,
-    DEFAULT_JOINT_NAME,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
-    DEFAULT_SAVINGS_NAME,
-    DEFAULT_TIGHT_THRESHOLD,
     DEFAULT_UPDATE_HOURS,
     KIND_BANK,
     MAX_KEY_FILE_BYTES,
     MAX_UPDATE_HOURS,
     MIN_UPDATE_HOURS,
-    NO_SAVINGS_ACCOUNT,
     OPT_ACCOUNT_ROLES,
     OPT_ALLOWANCE_DAY,
     OPT_ALLOWANCE_MATCH,
     OPT_ALLOWANCE_PERSON,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
-    OPT_FIXED_COSTS,
-    OPT_GOAL_AMOUNT,
-    OPT_GOAL_DATE,
-    OPT_HOLIDAY_COUNTRY,
     OPT_INCOME_AMOUNT,
     OPT_INCOME_MATCH,
     OPT_INCOME_MIN_GAP_DAYS,
-    OPT_JOINT_NAME,
-    OPT_MAIN_EARNER,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
     OPT_SAVINGS_ACCOUNT,
-    OPT_SAVINGS_ANCHOR_AMOUNT,
-    OPT_SAVINGS_ANCHOR_DATE,
-    OPT_SAVINGS_NAME,
-    OPT_TIGHT_THRESHOLD,
     OPT_UPDATE_HOURS,
 )
-from ..finance import classify, fixed_costs, household, income, payday
+from ..finance import classify, household, income, payday
 from ..finance.household import Member, account_key, account_label, default_savings_account
+from ..household.data import finance
 from .api import (
     EnableBankingAuthError,
     EnableBankingClient,
@@ -124,22 +108,6 @@ from .api import (
     InvalidPrivateKey,
     load_private_key,
     private_key_pem,
-)
-from .coordinator import household as household_of
-from .household_coordinator import host_entry_id
-from .settings import (
-    CATEGORIES,
-    LANGUAGE,
-    LANGUAGES,
-    OWN_COUNTERPARTIES,
-    OWN_IBANS,
-    RULES,
-    SAVINGS_PATTERN,
-    STORE_BRANDS,
-    TABLE_MIN,
-    TABLE_PCT,
-    errors as settings_errors,
-    settings,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -204,13 +172,6 @@ def _reason(value: Any) -> str:
     """An error code fit for an abort message; free text from outside never is."""
     text = value.code if isinstance(value, EnableBankingError) else value
     return text if isinstance(text, str) and _REASON.fullmatch(text) else "unknown"
-
-
-def _holiday_countries() -> list[str]:
-    """Country codes the holidays package knows (it imports its registry: executor)."""
-    import holidays  # noqa: PLC0415
-
-    return sorted(holidays.list_supported_countries())
 
 
 def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
@@ -549,186 +510,31 @@ def _role_fields(accounts: list[dict[str, Any]]) -> dict[str, str]:
 
 
 class BankOptionsFlow(OptionsFlow):
-    """The bank itself (savings account, sync, rules), the person and their accounts
-    and income, and on the entry that hosts it the household."""
+    """The bank login (sync, payday helper), and the person with their accounts and income."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        pages = ["general", "person"]
-        if host_entry_id(self.hass) == self.config_entry.entry_id:
-            pages += ["household", "categories"]
-        return self.async_show_menu(step_id="init", menu_options=pages)
-
-    async def async_step_categories(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """The household's rules, store brands, own accounts and savings pattern:
-        kept once for every bank entry, applied without a reload."""
-        store = settings(self.hass)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            values = {
-                RULES: user_input.get(RULES) or "",
-                OWN_IBANS: user_input.get(OWN_IBANS) or "",
-                CATEGORIES: user_input.get(CATEGORIES) or "",
-                OWN_COUNTERPARTIES: user_input.get(OWN_COUNTERPARTIES) or "",
-                STORE_BRANDS: user_input.get(STORE_BRANDS) or "",
-                SAVINGS_PATTERN: (user_input.get(SAVINGS_PATTERN) or "").strip(),
-                LANGUAGE: user_input.get(LANGUAGE) or "auto",
-                TABLE_PCT: float(user_input.get(TABLE_PCT, store.data[TABLE_PCT])),
-                TABLE_MIN: float(user_input.get(TABLE_MIN, store.data[TABLE_MIN])),
-            }
-            errors = settings_errors(values)
-            if not errors:
-                await store.async_update(values)
-                return self.async_create_entry(data=dict(self.config_entry.options))
-        current = {**store.data, **(user_input or {})}
-        schema = vol.Schema(
-            {
-                vol.Required(RULES, default=current[RULES]): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Optional(OWN_IBANS, description={"suggested_value": current[OWN_IBANS]}): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Optional(
-                    OWN_COUNTERPARTIES, description={"suggested_value": current[OWN_COUNTERPARTIES]}
-                ): TextSelector(TextSelectorConfig(multiline=True)),
-                vol.Optional(CATEGORIES, description={"suggested_value": current[CATEGORIES]}): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Required(STORE_BRANDS, default=current[STORE_BRANDS]): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Required(SAVINGS_PATTERN, default=current[SAVINGS_PATTERN]): TextSelector(),
-                vol.Required(LANGUAGE, default=current[LANGUAGE]): SelectSelector(
-                    SelectSelectorConfig(options=list(LANGUAGES), translation_key="language")
-                ),
-                vol.Required(TABLE_PCT, default=current[TABLE_PCT]): NumberSelector(
-                    NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required(TABLE_MIN, default=current[TABLE_MIN]): NumberSelector(MONEY),
-            }
-        )
-        return self.async_show_form(step_id="categories", data_schema=schema, errors=errors)
-
-    async def async_step_household(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """What the whole household shares; only on the entry that hosts it."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            try:
-                fixed_costs.parse_edits(user_input.get(OPT_FIXED_COSTS, ""))
-            except fixed_costs.EditsError as err:
-                errors[OPT_FIXED_COSTS] = "invalid_fixed_costs"
-                _LOGGER.debug("Invalid fixed-cost edits: %s", err)
-            else:
-                return self._save(
-                    {
-                        OPT_GOAL_AMOUNT: float(user_input.get(OPT_GOAL_AMOUNT) or 0),
-                        OPT_GOAL_DATE: user_input.get(OPT_GOAL_DATE) or "",
-                        OPT_MAIN_EARNER: user_input.get(OPT_MAIN_EARNER) or "",
-                        OPT_FIXED_COSTS: user_input.get(OPT_FIXED_COSTS) or "",
-                        OPT_SAVINGS_ANCHOR_AMOUNT: float(
-                            user_input.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0
-                        ),
-                        OPT_SAVINGS_ANCHOR_DATE: user_input.get(OPT_SAVINGS_ANCHOR_DATE) or "",
-                        OPT_TIGHT_THRESHOLD: float(
-                            user_input.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)
-                        ),
-                        OPT_JOINT_NAME: str(user_input.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME).strip(),
-                        OPT_SAVINGS_NAME: str(
-                            user_input.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME
-                        ).strip(),
-                    }
-                )
-
-        opts = {**self.config_entry.options, **(user_input or {})}
-        persons = list(household_of(self.hass).persons)
-
-        def suggested(key: str) -> dict[str, Any]:
-            return {"suggested_value": opts.get(key) or None}
-
-        schema = vol.Schema(
-            {
-                vol.Optional(OPT_GOAL_AMOUNT, description=suggested(OPT_GOAL_AMOUNT)): (
-                    NumberSelector(MONEY)
-                ),
-                vol.Optional(OPT_GOAL_DATE, description=suggested(OPT_GOAL_DATE)): DateSelector(),
-                vol.Optional(OPT_MAIN_EARNER, description=suggested(OPT_MAIN_EARNER)): SelectSelector(
-                    SelectSelectorConfig(options=persons)
-                ),
-                vol.Optional(OPT_FIXED_COSTS, description=suggested(OPT_FIXED_COSTS)): TextSelector(
-                    TextSelectorConfig(multiline=True)
-                ),
-                vol.Optional(
-                    OPT_SAVINGS_ANCHOR_AMOUNT, description=suggested(OPT_SAVINGS_ANCHOR_AMOUNT)
-                ): NumberSelector(MONEY),
-                vol.Optional(
-                    OPT_SAVINGS_ANCHOR_DATE, description=suggested(OPT_SAVINGS_ANCHOR_DATE)
-                ): DateSelector(),
-                vol.Required(
-                    OPT_TIGHT_THRESHOLD,
-                    default=opts.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD),
-                ): NumberSelector(MONEY),
-                vol.Required(
-                    OPT_JOINT_NAME, default=opts.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME
-                ): TextSelector(),
-                vol.Required(
-                    OPT_SAVINGS_NAME, default=opts.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME
-                ): TextSelector(),
-            }
-        )
-        return self.async_show_form(step_id="household", data_schema=schema, errors=errors)
+        return self.async_show_menu(step_id="init", menu_options=["general", "person"])
 
     def _save(self, values: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **values})
 
-    def _savings_options(self, current: str) -> list[SelectOptionDict]:
-        """No account, the linked accounts, and savings accounts the transfers name."""
-        entry = self.config_entry
-        if (coordinator := getattr(entry, "runtime_data", None)) is not None:
-            choices = coordinator.savings_choices()
-        else:
-            choices = {NO_SAVINGS_ACCOUNT: "—"} | {
-                account_key(a): account_label(a) for a in entry.data.get(CONF_ACCOUNTS) or []
-            }
-        # An unlinked account whose transfers aged out of the history (or an entry
-        # that isn't loaded) must stay selectable, or the page can't be saved as is.
-        choices.setdefault(current, "Savings account (no recent transfers)")
-        return [SelectOptionDict(value=k, label=v) for k, v in choices.items()]
-
     async def async_step_general(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        entry = self.config_entry
-        errors: dict[str, str] = {}
         if user_input is not None:
             cleaned = dict(user_input)
             cleaned[OPT_UPDATE_HOURS] = int(cleaned[OPT_UPDATE_HOURS])
             cleaned.setdefault(OPT_PAYDAY_ENTITY, "")
             return self._save(cleaned)
 
-        opts = {**entry.options, **(user_input or {})}
-        accounts = entry.data.get(CONF_ACCOUNTS) or []
+        opts = self.config_entry.options
         payday_entity = opts.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
-        savings = opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts))
-        countries = await self.hass.async_add_executor_job(_holiday_countries)
-        country = opts.get(OPT_HOLIDAY_COUNTRY) or self.hass.config.country
-        if country not in countries:
-            country = DEFAULT_HOLIDAY_COUNTRY
         schema = vol.Schema(
             {
-                vol.Required(OPT_SAVINGS_ACCOUNT, default=savings): SelectSelector(
-                    SelectSelectorConfig(options=self._savings_options(savings))
-                ),
                 vol.Optional(
                     OPT_PAYDAY_ENTITY, description={"suggested_value": payday_entity}
                 ): EntitySelector(
                     EntitySelectorConfig(domain=["input_datetime", "input_number", "sensor"])
-                ),
-                vol.Required(OPT_HOLIDAY_COUNTRY, default=country): SelectSelector(
-                    SelectSelectorConfig(options=countries, mode=SelectSelectorMode.DROPDOWN)
                 ),
                 vol.Required(
                     OPT_UPDATE_HOURS, default=opts.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
@@ -740,7 +546,7 @@ class BankOptionsFlow(OptionsFlow):
                 ),
             }
         )
-        return self.async_show_form(step_id="general", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="general", data_schema=schema)
 
     async def async_step_person(
         self, user_input: dict[str, Any] | None = None
@@ -765,8 +571,9 @@ class BankOptionsFlow(OptionsFlow):
             person="",
             accounts=tuple(accounts),
             roles=opts.get(OPT_ACCOUNT_ROLES) or {},
-            savings_account=opts.get(OPT_SAVINGS_ACCOUNT, default_savings_account(accounts)),
         )
+        shared = finance(self.hass)
+        goal_account = shared.config.savings_account if shared and shared.config else None
         roles = SelectSelector(
             SelectSelectorConfig(options=list(household.ROLES), translation_key="account_role")
         )
@@ -776,7 +583,7 @@ class BankOptionsFlow(OptionsFlow):
             ): TextSelector()
         }
         for field, account in zip(fields, accounts):
-            schema[vol.Required(field, default=member.role(account))] = roles
+            schema[vol.Required(field, default=member.role(account, goal_account))] = roles
 
         def day(key: str, default: int, low: int = 1) -> dict[Any, Any]:
             return {

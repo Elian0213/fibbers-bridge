@@ -7,7 +7,8 @@
         "menu_options": {
           "bridge": "Fibbers Bridge (herbruikbare services)",
           "philips": "Philips Ambilight-tv (kleurbron)",
-          "bank": "Bank (Enable Banking, voor de financiënkaarten)"
+          "bank": "Bank (Enable Banking, voor de financiënkaarten)",
+          "household": "Huishouden (gedeelde instellingen en sensoren)"
         }
       },
       "philips": {
@@ -59,6 +60,10 @@
       "bank_auth": {
         "title": "Keur goed bij je bank",
         "description": "Er opent een nieuw tabblad bij je bank. Keur daar alleen-lezen toegang goed; dit venster gaat verder als de bank je terugstuurt."
+      },
+      "household": {
+        "title": "Huishouden",
+        "description": "Het huishouden: wat alle bankkoppelingen delen — het doel, de regels en categorieën, en de sensoren van het huishouden. Wordt vanzelf toegevoegd met de eerste bank."
       }
     },
     "error": {
@@ -378,6 +383,20 @@
           "description": "Hoeveel, tot 13 (standaard 6)."
         }
       }
+    }
+  },
+  "exceptions": {
+    "no_bank": {
+      "message": "Er is geen bank ingesteld in Fibbers Bridge."
+    },
+    "no_household": {
+      "message": "Het huishouden van Fibbers Bridge is niet ingesteld of heeft nog niets."
+    },
+    "no_account": {
+      "message": "Geen enkele bank heeft een rekening {account}."
+    },
+    "key_unusable": {
+      "message": "De opgeslagen Enable Banking-sleutel is onbruikbaar ({error}); verwijder de bank en voeg hem opnieuw toe."
     }
   }
 }

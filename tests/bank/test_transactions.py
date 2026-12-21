@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.fibbers_bridge.finance import household as hh, transactions as tv
 from custom_components.fibbers_bridge.finance.classify import Classified
+from custom_components.fibbers_bridge.household.data import finance
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -144,7 +145,7 @@ async def test_transfers_are_not_spending(hass: HomeAssistant, household) -> Non
     registry = er.async_get(hass)
 
     def periode(category: str):
-        entity_id = registry.async_get_entity_id("sensor", "fibbers_bridge", f"entry-a_category_{category}")
+        entity_id = registry.async_get_entity_id("sensor", "fibbers_bridge", f"household_category_{category}")
         return hass.states.get(entity_id)
 
     total = sum(float(periode(c).state) for c in ("boodschappen", "eten_buiten", "overig", "winkelen", "vaste_lasten", "wonen"))
@@ -287,7 +288,7 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
     again = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["id"] == cafe["id"])
     assert (again["category"], again["category_source"]) == ("uitjes", "override")
     # Stored: a fresh load of the overrides still has it.
-    db = hass.data["fibbers_bridge"]["banks"].db
+    db = finance(hass).db
     assert list((await db.async_overrides()).values()) == ["uitjes"]
     # Cleared: the rules decide again.
     await hass.services.async_call(

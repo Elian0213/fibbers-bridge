@@ -1,7 +1,9 @@
 """Config flow for Fibbers Bridge.
 
-Three kinds of entry share this flow:
+Four kinds of entry share this flow:
 
+* the **household** — what the bank entries share: settings, the household's
+  sensors. Added by the first bank entry, or from the menu.
 * the **base bridge** (no data) — registers the reusable services/websocket
   commands. Adding it is a one-click confirm, as before.
 * a **Philips Ambilight TV source** (carries host + paired credentials) — reads
@@ -36,14 +38,18 @@ from .const import (
     CONF_SYSTEM,
     DOMAIN,
     KIND_BANK,
+    KIND_HOUSEHOLD,
     PAIR_APP_ID,
     PAIR_APP_NAME,
 )
+from .household.config_flow import HouseholdFlowMixin, HouseholdOptionsFlow
 
 _LOGGER = logging.getLogger(__name__)
 
+OPTIONS_FLOWS: dict[str, type[OptionsFlow]] = {KIND_BANK: BankOptionsFlow, KIND_HOUSEHOLD: HouseholdOptionsFlow}
 
-class FibbersBridgeConfigFlow(BankFlowMixin, ConfigFlow, domain=DOMAIN):
+
+class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Fibbers Bridge."""
 
     VERSION = 1
@@ -69,19 +75,18 @@ class FibbersBridgeConfigFlow(BankFlowMixin, ConfigFlow, domain=DOMAIN):
         """Let the user add the base bridge or a Philips Ambilight TV."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=["bridge", "philips", "bank"],
+            menu_options=["bank", "household", "philips", "bridge"],
         )
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return BankOptionsFlow()
+        return OPTIONS_FLOWS[config_entry.data[CONF_KIND]]()
 
     @classmethod
     @callback
     def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        """Only bank entries have options (categories, payday, savings account)."""
-        return config_entry.data.get(CONF_KIND) == KIND_BANK
+        return config_entry.data.get(CONF_KIND) in OPTIONS_FLOWS
 
     async def async_step_bridge(
         self, user_input: dict[str, Any] | None = None

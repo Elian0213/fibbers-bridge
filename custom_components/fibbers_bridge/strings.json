@@ -7,7 +7,8 @@
         "menu_options": {
           "bridge": "Fibbers Bridge (reusable services)",
           "philips": "Philips Ambilight TV (colour source)",
-          "bank": "Bank (Enable Banking, for the finance cards)"
+          "bank": "Bank (Enable Banking, for the finance cards)",
+          "household": "Household (shared settings and sensors)"
         }
       },
       "philips": {
@@ -59,6 +60,10 @@
       "bank_auth": {
         "title": "Approve at your bank",
         "description": "A new tab opens at your bank. Approve read-only access there; this dialog continues when the bank sends you back."
+      },
+      "household": {
+        "title": "Household",
+        "description": "The household: what every bank entry shares — the goal, the rules and categories, and the household's sensors. Added on its own with the first bank."
       }
     },
     "error": {
@@ -936,6 +941,20 @@
           }
         }
       }
+    }
+  },
+  "exceptions": {
+    "no_bank": {
+      "message": "No bank is set up in Fibbers Bridge."
+    },
+    "no_household": {
+      "message": "The Fibbers Bridge household isn't set up or has nothing yet."
+    },
+    "no_account": {
+      "message": "No bank has an account {account}."
+    },
+    "key_unusable": {
+      "message": "The stored Enable Banking key is unusable ({error}); remove the bank and add it again."
     }
   }
 }

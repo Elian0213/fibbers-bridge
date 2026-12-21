@@ -21,8 +21,8 @@ from .const import (
     CONF_PRIVATE_KEY,
     CONF_REDIRECT_URL,
     CONF_SESSION_ID,
-    DOMAIN,
     KIND_BANK,
+    KIND_HOUSEHOLD,
     OPT_ACCOUNT_ROLES,
     OPT_ALLOWANCE_MATCH,
     OPT_ALLOWANCE_PERSON,
@@ -84,6 +84,8 @@ async def async_get_config_entry_diagnostics(
 
     if entry.data.get(CONF_KIND) == KIND_BANK:
         return _bank_diagnostics(hass, entry, async_redact_data)
+    if entry.data.get(CONF_KIND) == KIND_HOUSEHOLD:
+        return {"options": async_redact_data(dict(entry.options), BANK_TO_REDACT), "household": _household_diagnostics(entry)}
 
     source = getattr(entry, "runtime_data", None)
 
@@ -139,13 +141,9 @@ def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> d
             "last_error": data.last_error,
             "valid_until": data.valid_until.isoformat() if data.valid_until else None,
             "period": [data.period_start.isoformat(), data.period_end.isoformat()],
-            "transactions_per_category": {
-                c: len(b.get("transactions", [])) for c, b in data.categories.items()
-            },
             "balances": len(data.balances),
             "pay_period": _period_flags(data),
         },
-        "household": _household_flags(hass, entry),
     }
 
 
@@ -162,25 +160,20 @@ def _period_flags(data: Any) -> dict[str, Any] | None:
     }
 
 
-def _household_flags(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any] | None:
-    """On the entry that hosts it: how the household was worked out."""
-    from .bank.coordinator import household  # noqa: PLC0415
-    from .bank.household_coordinator import BANKS  # noqa: PLC0415
-
-    banks = hass.data.get(DOMAIN, {}).get(BANKS)
-    host = banks.host if banks is not None else None
-    if host is None or host.config_entry.entry_id != entry.entry_id or host.data is None:
+def _household_diagnostics(entry: ConfigEntry) -> dict[str, Any] | None:
+    """How the household was worked out: counts and flags only."""
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None or coordinator.data is None:
         return None
-    data = host.data
+    home = coordinator.home
+    data = coordinator.data
     return {
-        "entries": len(banks.coordinators),
-        "persons": len(household(hass).persons),
-        "accounts_by_role": {
-            role: len(household(hass).keys(role)) for role in ("person", "joint", "savings")
-        },
+        "persons": len(home.persons),
+        "accounts_by_role": {role: len(home.keys(role)) for role in ("person", "joint", "savings")},
         "incomes": [
             {"kind": i.kind, "seen": len(i.starts), "late": i.late} for i in data.incomes
         ],
+        "transactions_per_category": {c: len(b.get("transactions", [])) for c, b in data.categories.items()},
         "main_earner_known": data.main is not None,
         "period_from_salary": data.period.from_salary,
         "fixed_costs": len(data.fixed_costs),

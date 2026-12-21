@@ -1,4 +1,4 @@
-"""Base entities: one bank entry's, and the household's."""
+"""The base entity of a bank entry."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import CONF_ASPSP, DOMAIN
 from .coordinator import BankCoordinator, BankData
-from .household_coordinator import HouseholdCoordinator, HouseholdData
 
 
 class BankEntity(CoordinatorEntity[BankCoordinator]):
@@ -30,24 +29,4 @@ class BankEntity(CoordinatorEntity[BankCoordinator]):
 
     @property
     def _data(self) -> BankData:
-        return self.coordinator.data
-
-
-class HouseholdEntity(CoordinatorEntity[HouseholdCoordinator]):
-    """A household entity: one per household, whichever entry hosts it."""
-
-    _attr_has_entity_name = True
-    _key: str
-
-    def __init__(self, coordinator: HouseholdCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"household_{self._key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "household")},
-            name="Household",
-            entry_type=DeviceEntryType.SERVICE,
-        )
-
-    @property
-    def _data(self) -> HouseholdData:
         return self.coordinator.data

@@ -122,6 +122,8 @@ ATV_KEYS = {
 
 CONF_KIND = "kind"
 KIND_BANK = "enable_banking"
+KIND_HOUSEHOLD = "household"  # the one entry for what the bank entries share
+HOUSEHOLD_UNIQUE_ID = "household"
 
 CONF_APPLICATION_ID = "application_id"
 CONF_PRIVATE_KEY = "private_key"  # the PEM text; stays in the config entry
@@ -156,7 +158,8 @@ OPT_INCOME_AMOUNT = "income_amount"
 OPT_ALLOWANCE_MATCH = "allowance_match"
 OPT_ALLOWANCE_DAY = "allowance_day"
 OPT_ALLOWANCE_PERSON = "allowance_person"
-# The household, on its oldest bank entry (options step "household")
+# The household entry's options. Until 0.14 these were on the oldest bank entry,
+# which is where the migration reads them (HOUSEHOLD_OPTIONS).
 OPT_GOAL_AMOUNT = "goal_amount"
 OPT_GOAL_DATE = "goal_date"
 OPT_MAIN_EARNER = "main_earner"
@@ -166,6 +169,20 @@ OPT_SAVINGS_ANCHOR_DATE = "savings_anchor_date"
 OPT_TIGHT_THRESHOLD = "tight_threshold"
 OPT_JOINT_NAME = "joint_account_name"
 OPT_SAVINGS_NAME = "savings_account_name"
+
+HOUSEHOLD_OPTIONS = (
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_MAIN_EARNER,
+    OPT_FIXED_COSTS,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
+    OPT_TIGHT_THRESHOLD,
+    OPT_JOINT_NAME,
+    OPT_SAVINGS_NAME,
+    OPT_SAVINGS_ACCOUNT,
+    OPT_HOLIDAY_COUNTRY,
+)
 
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"

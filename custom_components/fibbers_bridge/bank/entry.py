@@ -2,67 +2,90 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import SOURCE_SYSTEM
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 
-from ..const import PLATFORMS
-from .api import InvalidPrivateKey
-from .coordinator import BankCoordinator, async_remove_bank
-from .household_coordinator import (
-    HouseholdCoordinator,
-    async_banks,
-    async_forget_entry,
-    async_household_changed,
-    async_rebuild_household,
+from ..const import CONF_ACCOUNTS, DOMAIN, PLATFORMS
+from ..finance.household import account_key
+from ..household.data import (
+    async_banks_changed,
+    async_finance,
+    async_rebuild_home,
     async_release,
-    host_entry_id,
+    bank_entries,
+    household_entry,
 )
+from .api import InvalidPrivateKey
+from .coordinator import BankConfigEntry, BankCoordinator, async_remove_bank
+from .settings import async_load_settings
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Start syncing one bank and add its finance sensors; the oldest bank hosts the household."""
-    banks = await async_banks(hass)
-    coordinator = banks.coordinators[entry.entry_id] = BankCoordinator(hass, entry, banks.db)
-    entry.async_on_unload(lambda: async_release(hass, entry.entry_id))
-    async_rebuild_household(hass)
+async def async_setup_entry(hass: HomeAssistant, entry: BankConfigEntry) -> bool:
+    """Start syncing one bank login; its accounts join the household."""
+    await async_load_settings(hass)
+    data = await async_finance(hass)
+    coordinator = data.banks[entry.entry_id] = BankCoordinator(hass, entry, data)
+
+    async def release() -> None:
+        data.banks.pop(entry.entry_id, None)
+        async_rebuild_home(hass)
+        async_banks_changed(hass)
+        await async_release(hass)
+
+    entry.async_on_unload(release)
+    async_rebuild_home(hass)
     try:
         await coordinator.async_setup()
     except InvalidPrivateKey as err:
         # Not a re-auth case: a new consent can't fix a broken key.
         raise ConfigEntryError(
-            f"The stored Enable Banking key is unusable ({err}); remove the bank and add it again"
+            translation_domain=DOMAIN, translation_key="key_unusable", translation_placeholders={"error": str(err)}
         ) from err
     entry.async_on_unload(coordinator.async_shutdown_listeners)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
-    entry.async_on_unload(coordinator.async_add_listener(lambda: async_household_changed(hass)))
-    if host_entry_id(hass) == entry.entry_id:
-        if (previous := banks.host) is not None:
-            # An older entry came back: the one that stood in drops the household.
-            hass.config_entries.async_schedule_reload(previous.config_entry.entry_id)
-        banks.host = HouseholdCoordinator(hass, entry, banks)
-        await banks.host.async_config_entry_first_refresh()
-    else:
-        async_household_changed(hass)
+    entry.async_on_unload(coordinator.async_add_listener(lambda: async_banks_changed(hass)))
+    async_banks_changed(hass)
+    if household_entry(hass) is None:
+        hass.async_create_task(
+            hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_SYSTEM}),
+            eager_start=False,
+        )
     entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: BankConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the entry's stored transactions and close the Enable Banking session,
-    which revokes the bank consent where the bank allows."""
+async def async_remove_entry(hass: HomeAssistant, entry: BankConfigEntry) -> None:
+    """Drop the entry's stored transactions (except accounts another bank entry
+    also links) and close the Enable Banking session, which revokes the bank
+    consent where the bank allows."""
     await async_remove_bank(hass, entry)
-    await async_forget_entry(hass, entry)
+    others = {
+        account_key(a)
+        for other in bank_entries(hass)
+        if other.entry_id != entry.entry_id
+        for a in other.data.get(CONF_ACCOUNTS) or []
+    }
+    data = await async_finance(hass)
+    try:
+        await data.db.async_forget({account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []} - others)
+    finally:
+        await async_release(hass)
 
 
-async def _async_reload_on_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when the options change (a re-auth reloads by itself)."""
+@callback
+def _options_changed(entry: BankConfigEntry) -> bool:
     coordinator = getattr(entry, "runtime_data", None)
-    if coordinator is None or dict(entry.options) != coordinator.options_snapshot:
+    return coordinator is None or dict(entry.options) != coordinator.options_snapshot
+
+
+async def _async_reload_on_options(hass: HomeAssistant, entry: BankConfigEntry) -> None:
+    """Reload when the options change (a re-auth reloads by itself)."""
+    if _options_changed(entry):
         await hass.config_entries.async_reload(entry.entry_id)

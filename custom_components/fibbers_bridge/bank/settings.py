@@ -43,6 +43,7 @@ OWN_COUNTERPARTIES = "own_counterparties"  # wallets and other banks: names or I
 SAVINGS_NAMES = "savings_names"  # {savings account id: name}
 LANGUAGE = "language"  # auto (Home Assistant's), en or nl
 LANGUAGES = ("auto", "en", "nl")
+CATEGORIES_CHANGE = "categories_set"  # reported to listeners when the set of categories changes
 TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far from its row's average is flagged
 TABLE_MIN = "table_threshold_min"  # and at least this much
 RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
@@ -205,8 +206,11 @@ class Settings:
         changed = {k for k, v in changes.items() if self.data.get(k) != v}
         if not changed:
             return
+        before = list(self.categories)
         self.data = {**self.data, **changes}
         self._parse()
+        if self.categories != before:
+            changed.add(CATEGORIES_CHANGE)
         await self._store.async_save(self.data)
         for listener in list(self._listeners):
             listener(changed)

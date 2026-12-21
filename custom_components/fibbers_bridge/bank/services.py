@@ -3,9 +3,7 @@ except `bank_refresh`."""
 
 from __future__ import annotations
 
-import asyncio
 from datetime import date, timedelta
-import functools
 from typing import Any
 
 import voluptuous as vol
@@ -17,7 +15,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..actions import ONLY, OPTIONAL, Handler, Service, ws_twin
+from ..actions import ONLY, OPTIONAL, Service, ws_twin
 from ..const import (
     BANK_HISTORY_DAYS,
     BANK_MAX_PERIODS,
@@ -31,7 +29,9 @@ from ..finance.household import account_key, account_label
 from ..finance.kinds import KINDS
 from ..finance.merchants import masked_number
 from ..finance.periods import comparison, periods_table
-from .coordinator import OVERRIDES
+from ..household.coordinator import HouseholdCoordinator
+from ..household.data import async_finance, async_rebuild_home, bank_entries, finance
+from .coordinator import BankCoordinator
 from .settings import RULES, SAVINGS_NAMES, TABLE_MIN, TABLE_PCT, settings
 
 DAY_BUDGET_AHEAD_DAYS = 62
@@ -118,72 +118,24 @@ _TRANSACTIONS_FIELDS = {
 }
 
 
-SETTLE_S = 30.0  # how long a call waits for banks that are (re)loading
-SETTLE_STEP_S = 0.2
-
-
-def _settling(hass: HomeAssistant) -> bool:
-    """A bank entry is setting up, unloading or reloading (an options change), or
-    the household hasn't worked anything out since."""
-    from .household_coordinator import BANKS  # noqa: PLC0415
-
-    loaded = False
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.data.get(CONF_KIND) != KIND_BANK or entry.disabled_by:
-            continue
-        if entry.setup_lock.locked() or entry.state in (
-            ConfigEntryState.SETUP_IN_PROGRESS,
-            ConfigEntryState.UNLOAD_IN_PROGRESS,
-            ConfigEntryState.SETUP_RETRY,
-        ):
-            return True
-        loaded |= entry.state is ConfigEntryState.LOADED
-    banks = hass.data.get(DOMAIN, {}).get(BANKS)
-    return loaded and (banks is None or banks.host is None or banks.host.data is None)
-
-
-async def _async_settle(hass: HomeAssistant) -> None:
-    """Wait (up to `SETTLE_S`) while banks reload, so a call in that window gets
-    an answer instead of "No bank is set up"."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + SETTLE_S
-    while _settling(hass) and loop.time() < deadline:
-        await asyncio.sleep(SETTLE_STEP_S)
-
-
-def _settled(handler: Handler) -> Handler:
-    @functools.wraps(handler)
-    async def run(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-        await _async_settle(hass)
-        return await handler(hass, data, context)
-
-    return run
-
-
-def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[Any]:
-    """Loaded bank coordinators, or the one for `entry_id`; raise if none."""
+def _bank_coordinators(hass: HomeAssistant, entry_id: str | None) -> list[BankCoordinator]:
+    """Loaded bank coordinators, or the one for `entry_id`."""
     found = [
         entry.runtime_data
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.state is ConfigEntryState.LOADED
-        and entry.data.get(CONF_KIND) == KIND_BANK
-        and (entry_id is None or entry.entry_id == entry_id)
+        for entry in bank_entries(hass)
+        if entry.state is ConfigEntryState.LOADED and entry_id in (None, entry.entry_id)
     ]
     if not found:
-        raise ServiceValidationError(
-            f"No loaded bank entry {entry_id}" if entry_id else "No bank is set up in Fibbers Bridge."
-        )
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_bank")
     return found
 
 
-def _host(hass: HomeAssistant) -> Any:
+def _household(hass: HomeAssistant) -> HouseholdCoordinator:
     """The household coordinator, once it has worked something out."""
-    from .household_coordinator import BANKS  # noqa: PLC0415
-
-    banks = hass.data.get(DOMAIN, {}).get(BANKS)
-    if banks is None or banks.host is None or banks.host.data is None:
-        raise ServiceValidationError("No bank is set up in Fibbers Bridge.")
-    return banks.host
+    data = finance(hass)
+    if data is None or data.household is None or data.household.data is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_household")
+    return data.household
 
 
 async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -224,7 +176,7 @@ async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Contex
     """Sum transactions by up to two dimensions over the household's periods; with
     entry_id only that bank's accounts."""
     coordinators = _bank_coordinators(hass, data.get("entry_id"))
-    home = _host(hass).data
+    home = _household(hass).data
     accounts = {k: a for c in coordinators for k, a in c.query_accounts.items()}
     pairs = [(account, item) for account, item in home.pairs if account in accounts]
     rules = query.QueryRules(home.today, coordinators[0].brands, accounts, home.due_months)
@@ -236,7 +188,7 @@ async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Contex
 
 async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The household's period and savings goal, for another goal too, with what-ifs."""
-    host = _host(hass)
+    host = _household(hass)
     if (goal_date := data.get("goal_date")) is not None and goal_date <= host.data.today:
         raise ServiceValidationError("goal_date must be after today")
     return host.budget(data.get("goal_amount"), goal_date, data.get("per_day") or [])
@@ -246,7 +198,7 @@ async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Cont
     """Per household period: income, fixed costs, variable spending and savings;
     with entry_id only that bank's accounts."""
     accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
-    home = _host(hass).data
+    home = _household(hass).data
     fixed = {key for cost in home.fixed_costs for key in cost.keys}
     items = [item for account, item in home.pairs if account in accounts]
     rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in fixed, home.flows)
@@ -255,7 +207,7 @@ async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Cont
 
 async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The day budget's attributes as that date sees them (default today)."""
-    home = _host(hass).data
+    home = _household(hass).data
     day = data.get("date") or home.today
     back, ahead = timedelta(days=BANK_HISTORY_DAYS), timedelta(days=DAY_BUDGET_AHEAD_DAYS)
     if not home.today - back <= day <= home.today + ahead:
@@ -268,7 +220,7 @@ async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: C
 async def _bank_savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The household's savings per month, and its withdrawals with what each was
     probably for."""
-    host = _host(hass)
+    host = _household(hass)
     home = host.data
     months = savings.months(home.flows, home.savings["balance"] or 0.0, home.today, data["months"])
     since = date.fromisoformat(f"{months[0]['month']}-01")
@@ -283,22 +235,14 @@ async def _bank_accounts(hass: HomeAssistant, data: dict[str, Any], context: Con
     return {"banks": [c.accounts_view() for c in _bank_coordinators(hass, data.get("entry_id"))]}
 
 
-async def _bank_set_savings_account(
-    hass: HomeAssistant, data: dict[str, Any], context: Context
-) -> None:
-    """Pick the savings account of the goal; the entry reloads with it."""
-    chosen = [
-        c
-        for c in _bank_coordinators(hass, data.get("entry_id"))
-        if data["account"] in c.savings_choices()
-    ]
-    if not chosen:
-        raise ServiceValidationError(f"No bank has an account {data['account']!r}")
-    for coordinator in chosen:
-        entry = coordinator.config_entry
-        hass.config_entries.async_update_entry(
-            entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]}
+async def _bank_set_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
+    """Pick the goal's savings account, an option of the household entry."""
+    entry = _household(hass).config_entry
+    if not any(data["account"] in c.savings_choices() for c in _bank_coordinators(hass, None)):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="no_account", translation_placeholders={"account": data["account"]}
         )
+    hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]})
 
 
 async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
@@ -315,7 +259,7 @@ async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Con
 async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Spending per category per month (default 6) or per pay period, zero-filled,
     with totals, averages over complete columns, flags and a savings row."""
-    home = _host(hass).data
+    home = _household(hass).data
     store = settings(hass)
     if "periods" in data:
         columns = table.period_columns(home.bounds, data["periods"])
@@ -342,9 +286,7 @@ async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Co
 
 def _savings_list(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Every own savings account: linked ones and those only transfers name."""
-    from .coordinator import household  # noqa: PLC0415
-
-    home = household(hass)
+    home = _household(hass).home
     names = settings(hass).savings_names()
     out: list[dict[str, Any]] = [
         {
@@ -397,8 +339,6 @@ async def _bank_rename_savings_account(hass: HomeAssistant, data: dict[str, Any]
 async def _bank_set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Set one transaction's category by its id; no category (or an empty one)
     clears it and the rules decide again. Survives a re-sync and wins over rules."""
-    from .household_coordinator import BANKS, async_rebuild_household  # noqa: PLC0415
-
     coordinators = _bank_coordinators(hass, None)
     key = next((k for c in coordinators if (k := c.keys_by_id.get(data["transaction_id"]))), None)
     if key is None:
@@ -406,13 +346,13 @@ async def _bank_set_category(hass: HomeAssistant, data: dict[str, Any], context:
     category = classify.slug(data.get("category") or "") or None
     if category is not None and category not in settings(hass).categories:
         raise ServiceValidationError(f"No category {category!r} in the rules")
-    await hass.data[DOMAIN][BANKS].db.async_set_override(key, category)
-    fixed = hass.data[DOMAIN].setdefault(OVERRIDES, {})
+    shared = await async_finance(hass)
+    await shared.db.async_set_override(key, category)
     if category is None:
-        fixed.pop(key, None)
+        shared.overrides.pop(key, None)
     else:
-        fixed[key] = category
-    async_rebuild_household(hass)
+        shared.overrides[key] = category
+    async_rebuild_home(hass)
     return {"id": data["transaction_id"], "category": category}
 
 
@@ -425,14 +365,13 @@ def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_TRANSACTIONS_FIELDS})
-@websocket_api.async_response
-async def _ws_transactions(
+@callback
+def _ws_transactions(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
     """One balance sensor's transactions, newest first, a page at a time."""
-    await _async_settle(hass)
     entity = er.async_get(hass).async_get(msg["entity_id"])
     entry = hass.config_entries.async_get_entry(entity.config_entry_id or "") if entity else None
     prefix = f"{entry.entry_id}_balance_" if entry else ""
@@ -461,32 +400,32 @@ async def _ws_transactions(
 
 
 SERVICES = (
-    Service("bank_refresh", _settled(_bank_refresh), _BANK_REFRESH_FIELDS, OPTIONAL, admin=True),
-    Service("bank_transactions", _settled(_bank_transactions), _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
-    Service("bank_query", _settled(_bank_query), _BANK_QUERY_FIELDS, ONLY, admin=True),
-    Service("bank_budget", _settled(_bank_budget), _BANK_BUDGET_FIELDS, ONLY, admin=True),
-    Service("bank_periods", _settled(_bank_periods), _BANK_PERIODS_FIELDS, ONLY, admin=True),
-    Service("bank_accounts", _settled(_bank_accounts), _BANK_ACCOUNTS_FIELDS, ONLY, admin=True),
-    Service("bank_day_budget", _settled(_bank_day_budget), _BANK_DAY_BUDGET_FIELDS, ONLY, admin=True),
-    Service("bank_savings", _settled(_bank_savings), _BANK_SAVINGS_FIELDS, ONLY, admin=True),
-    Service("bank_set_savings_account", _settled(_bank_set_savings_account), _BANK_SET_SAVINGS_FIELDS, admin=True),
-    Service("bank_add_rule", _settled(_bank_add_rule), _BANK_ADD_RULE_FIELDS, admin=True),
-    Service("bank_set_category", _settled(_bank_set_category), _SET_CATEGORY_FIELDS, OPTIONAL),
-    Service("bank_rename_savings_account", _settled(_bank_rename_savings_account), _RENAME_SAVINGS_FIELDS, OPTIONAL),
+    Service("bank_refresh", _bank_refresh, _BANK_REFRESH_FIELDS, OPTIONAL, admin=True),
+    Service("bank_transactions", _bank_transactions, _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
+    Service("bank_query", _bank_query, _BANK_QUERY_FIELDS, ONLY, admin=True),
+    Service("bank_budget", _bank_budget, _BANK_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_periods", _bank_periods, _BANK_PERIODS_FIELDS, ONLY, admin=True),
+    Service("bank_accounts", _bank_accounts, _BANK_ACCOUNTS_FIELDS, ONLY, admin=True),
+    Service("bank_day_budget", _bank_day_budget, _BANK_DAY_BUDGET_FIELDS, ONLY, admin=True),
+    Service("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, ONLY, admin=True),
+    Service("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, admin=True),
+    Service("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, admin=True),
+    Service("bank_set_category", _bank_set_category, _SET_CATEGORY_FIELDS, OPTIONAL),
+    Service("bank_rename_savings_account", _bank_rename_savings_account, _RENAME_SAVINGS_FIELDS, OPTIONAL),
 )
 WS_COMMANDS = (
-    ws_twin("bank_refresh", _BANK_REFRESH_FIELDS, _settled(_bank_refresh), admin=True),
-    ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _settled(_bank_transactions), admin=True),
-    ws_twin("bank_query", _BANK_QUERY_FIELDS, _settled(_bank_query), admin=True),
-    ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _settled(_bank_budget), admin=True),
-    ws_twin("bank_periods", _BANK_PERIODS_FIELDS, _settled(_bank_periods), admin=True),
-    ws_twin("bank_accounts", _BANK_ACCOUNTS_FIELDS, _settled(_bank_accounts), admin=True),
-    ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _settled(_bank_day_budget), admin=True),
-    ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _settled(_bank_savings), admin=True),
+    ws_twin("bank_refresh", _BANK_REFRESH_FIELDS, _bank_refresh, admin=True),
+    ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
+    ws_twin("bank_query", _BANK_QUERY_FIELDS, _bank_query, admin=True),
+    ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _bank_budget, admin=True),
+    ws_twin("bank_periods", _BANK_PERIODS_FIELDS, _bank_periods, admin=True),
+    ws_twin("bank_accounts", _BANK_ACCOUNTS_FIELDS, _bank_accounts, admin=True),
+    ws_twin("bank_day_budget", _BANK_DAY_BUDGET_FIELDS, _bank_day_budget, admin=True),
+    ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
     _ws_transactions,
     _ws_categories,
-    ws_twin("set_category", _SET_CATEGORY_FIELDS, _settled(_bank_set_category)),
-    ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _settled(_spending_table)),
-    ws_twin("savings_accounts", {}, _settled(_savings_accounts)),
-    ws_twin("rename_savings_account", _RENAME_SAVINGS_FIELDS, _settled(_bank_rename_savings_account)),
+    ws_twin("set_category", _SET_CATEGORY_FIELDS, _bank_set_category),
+    ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _spending_table),
+    ws_twin("savings_accounts", {}, _savings_accounts),
+    ws_twin("rename_savings_account", _RENAME_SAVINGS_FIELDS, _bank_rename_savings_account),
 )

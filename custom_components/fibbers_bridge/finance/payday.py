@@ -17,6 +17,7 @@ from calendar import monthrange
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 
 # A second salary this close to the previous one (holiday pay, a correction)
 # doesn't start a new period.
@@ -128,6 +129,19 @@ class Period:
 
     def days(self) -> int:
         return (self.next_payday - self.start).days
+
+    def view(self, today: date) -> dict[str, Any]:
+        """As the next-payday sensor and bank_budget show it."""
+        return {
+            "start": self.start.isoformat(),
+            "next_payday": self.next_payday.isoformat(),
+            "days": self.days(),
+            "day": self.day(today),
+            "days_left": self.days_left(today),
+            "late": self.late,
+            "override": self.override,
+            "from_salary": self.from_salary,
+        }
 
     def last_day(self, today: date) -> date:
         """The period's last day; a late salary keeps it open through today."""

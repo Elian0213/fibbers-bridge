@@ -78,17 +78,15 @@ class Member:
     person: str
     accounts: tuple[Mapping[str, Any], ...]
     roles: Mapping[str, str] = field(default_factory=dict)  # {account key: role}
-    extra_ibans: str = ""  # own accounts at other banks, comma or line separated
-    savings_account: str = NO_SAVINGS_ACCOUNT  # a linked key, or an unlinked `cp:` one
     income_keywords: tuple[str, ...] = ()  # salary and allowance
 
-    def role(self, account: Mapping[str, Any]) -> str:
-        """The chosen role; by default a savings account (SVGS, or the one picked
-        in the options) is `savings` and anything else `person`."""
+    def role(self, account: Mapping[str, Any], savings_account: str | None = None) -> str:
+        """The chosen role; by default a savings account (SVGS, or the goal's) is
+        `savings` and anything else `person`."""
         key = account_key(account)
         if (chosen := self.roles.get(key)) in ROLES:
             return chosen
-        if account.get("cash_account_type") == "SVGS" or key == self.savings_account:
+        if account.get("cash_account_type") == "SVGS" or key == savings_account:
             return "savings"
         return "person"
 
@@ -129,9 +127,10 @@ def build(
     joint_name: str = DEFAULT_JOINT_NAME,
     savings_name: str = DEFAULT_SAVINGS_NAME,
     extra_ibans: str = "",
+    savings_account: str | None = None,
 ) -> Household:
     """The household of these entries, oldest first; `extra_ibans` are own
-    accounts at other banks."""
+    accounts at other banks, `savings_account` the goal's (linked or not)."""
     accounts: dict[str, Account] = {}
     extra: set[str] = {n for text in parse_keywords(extra_ibans) if (n := iban(text))}
     savings_keys: set[str] = set()
@@ -142,7 +141,7 @@ def build(
             persons.append(member.person)
         keywords += [k for k in member.income_keywords if k not in keywords]
         for raw in member.accounts:
-            role = member.role(raw)
+            role = member.role(raw, savings_account)
             accounts.setdefault(
                 account_key(raw),
                 Account(
@@ -154,9 +153,8 @@ def build(
                     iban=account_iban(raw),
                 ),
             )
-        extra |= {n for text in parse_keywords(member.extra_ibans) if (n := iban(text))}
-        if member.savings_account.startswith(SAVINGS_PREFIX):
-            savings_keys.add(member.savings_account)
+    if savings_account and savings_account.startswith(SAVINGS_PREFIX):
+        savings_keys.add(savings_account)
     linked = {a.iban for a in accounts.values() if a.iban}
     return Household(
         accounts=tuple(accounts.values()),

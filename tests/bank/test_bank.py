@@ -27,7 +27,8 @@ from custom_components.fibbers_bridge.bank.api import (
 from custom_components.fibbers_bridge.bank.config_flow import _accounts_id
 from custom_components.fibbers_bridge.bank.settings import settings
 from custom_components.fibbers_bridge.const import DOMAIN
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from custom_components.fibbers_bridge.household.data import household_entry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
@@ -458,7 +459,7 @@ async def test_sensors_follow_the_fibbers_contract(
         }
     ]
     assert groceries.attributes["period_start"] == "2026-11-25"
-    assert groceries.attributes["friendly_name"] == "ING (NL) Boodschappen this period"
+    assert groceries.attributes["friendly_name"] == "Household Boodschappen this period"
     assert _value(hass, "sensor.bank_bezorgd_periode") == 12.0  # ordering in
     # The 600 to savings is an own transfer, not spending.
     assert _value(hass, "sensor.bank_overig_periode") == 0.0
@@ -1021,7 +1022,9 @@ async def test_categories_page_validates_rules_and_adds_sensors(
     await _setup(hass, entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
-    assert result["menu_options"] == ["general", "person", "household", "categories"]
+    assert result["menu_options"] == ["general", "person"]
+    result = await hass.config_entries.options.async_init(_household(hass).entry_id)
+    assert result["menu_options"] == ["household", "categories"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "categories"}
     )
@@ -1713,8 +1716,8 @@ async def test_accounts_and_choosing_the_savings_account(
         DOMAIN, "bank_set_savings_account", {"account": "hash-savings"}, blocking=True
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert goal_entry.options["savings_account"] == "hash-savings"
-    assert goal_entry.runtime_data.savings_key == "hash-savings"
+    # The goal's account is the household's option now.
+    assert _household(hass).options["savings_account"] == "hash-savings"
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN, "bank_set_savings_account", {"account": "nope"}, blocking=True
@@ -1818,7 +1821,7 @@ async def test_bank_websocket_without_a_bank(hass: HomeAssistant, hass_ws_client
     client = await hass_ws_client(hass)
     reply = await _ws_call(client, {"type": "fibbers_bridge/bank_budget"})
     assert not reply["success"] and reply["error"]["code"] == "fibbers_bridge_error"
-    assert "No bank" in reply["error"]["message"]
+    assert "household" in reply["error"]["message"]
 
 
 async def test_household_options_set_the_goal(
@@ -1826,19 +1829,18 @@ async def test_household_options_set_the_goal(
 ) -> None:
     freezer.move_to(NOW)
     await _setup(hass, entry)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "household"}
-    )
+    household = _household(hass)
+    # Taken over from the bank entry when the household was added.
+    assert household.options["savings_account"] == "hash-savings"
+    result = await _options_page(hass, household, "household")
     assert result["step_id"] == "household"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"goal_amount": 12_000, "goal_date": "2027-06-25", "tight_threshold": 15}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert (entry.options["goal_amount"], entry.options["tight_threshold"]) == (12_000, 15)
-    # The other pages' options are kept.
-    assert entry.options["savings_account"] == "hash-savings"
+    assert (household.options["goal_amount"], household.options["tight_threshold"]) == (12_000, 15)
+    assert household.options["savings_account"] == "hash-savings"
     assert hass.states.get("sensor.household_savings").attributes["goal"] == 12_000
 
 
@@ -1853,7 +1855,13 @@ async def _general_page(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
     return await _options_page(hass, entry, "general")
 
 
-GENERAL = {"savings_account": "hash-savings", "update_hours": 8}
+def _household(hass: HomeAssistant) -> ConfigEntry:
+    entry = household_entry(hass)
+    assert entry is not None
+    return entry
+
+
+GENERAL = {"update_hours": 8}
 CATEGORIES = {
     "rules": "boodschappen: albert heijn, jumbo, lidl\nwonen: huur",
     "store_brands": "jumbo: Jumbo",
@@ -1877,11 +1885,11 @@ async def test_categories_page_validates_brands_and_pattern(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     await _setup(hass, entry)
-    result = await _general_page(hass, entry)
+    result = await _options_page(hass, _household(hass), "household")
     schema = result["data_schema"].schema
     defaults = {str(key): key.default() for key in schema if callable(key.default)}
     assert defaults["holiday_country"] == "NL"
-    result = await _options_page(hass, entry, "categories")
+    result = await _options_page(hass, _household(hass), "categories")
     schema = result["data_schema"].schema
     defaults = {str(key): key.default() for key in schema if callable(key.default)}
     assert defaults["store_brands"].startswith("albert heijn: Albert Heijn\n")
@@ -1903,19 +1911,18 @@ async def test_categories_page_validates_brands_and_pattern(
     assert settings(hass).data["store_brands"].startswith("albert heijn")
 
 
-async def test_general_options_keep_a_savings_account_no_transfer_names(
+async def test_household_options_keep_a_savings_account_no_transfer_names(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     gone = "cp:0000000000000000"
     hass.config_entries.async_update_entry(entry, options={**entry.options, "savings_account": gone})
     await _setup(hass, entry)
-    result = await _general_page(hass, entry)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**GENERAL, "savings_account": gone}
-    )
+    household = _household(hass)
+    result = await _options_page(hass, household, "household")
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"savings_account": gone})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert entry.options["savings_account"] == gone
+    assert household.options["savings_account"] == gone
 
 
 async def test_person_options_default_and_set_the_payday_rule(
@@ -1955,18 +1962,14 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
         },
     )
     await _setup(hass, goal_entry)
-    result = await _general_page(hass, goal_entry)
+    household = _household(hass)
+    result = await _options_page(hass, household, "household")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            **GENERAL,
-            "savings_account": goal_entry.options["savings_account"],
-            "holiday_country": "BE",
-        },
+        result["flow_id"], {"savings_account": household.options["savings_account"], "holiday_country": "BE"}
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
-    result = await _options_page(hass, goal_entry, "categories")
+    result = await _options_page(hass, household, "categories")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -1978,11 +1981,8 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     assert settings(hass).data["savings_pattern"] == "oranje spaarrekening\\s+([a-z]\\d+)"
-    assert goal_entry.options["goal_amount"] == 20_000  # the goal page's options stay
-
-    coordinator = goal_entry.runtime_data
-    assert coordinator.holiday_country == "BE"
-    assert coordinator.payday_rule.december_weekday == "friday"
+    assert household.options["holiday_country"] == "BE"
+    assert goal_entry.runtime_data.payday_rule.december_weekday == "friday"
     assert hass.states.get("sensor.bank_next_payday").state == "2027-01-23"
     stores = await hass.services.async_call(
         DOMAIN,
@@ -2010,14 +2010,15 @@ async def test_diagnostics_flags_and_goal_redaction(
         "override": False,
         "periods_seen": 2,
     }
-    household = diag["household"]
+    shared = await async_get_config_entry_diagnostics(hass, _household(hass))
+    household = shared["household"]
     assert household["has_goal"] is True and household["persons"] == 1
     assert household["accounts_by_role"] == {"person": 1, "joint": 0, "savings": 1}
     assert household["incomes"] == [{"kind": "salary", "seen": 2, "late": False}]
     assert household["verdict"] in ("good", "almost", "attention")
     for key in ("goal_amount", "savings_account"):
-        assert diag["options"][key] == "**REDACTED**", key
-    text = repr(diag)
+        assert shared["options"][key] == "**REDACTED**", key
+    text = repr(diag) + repr(shared)
     for secret in ("20000", "8450", GOAL_SAVINGS_NUMBER, "Werkgever", "Jumbo"):
         assert secret not in text
 
