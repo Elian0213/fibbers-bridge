@@ -115,3 +115,54 @@ def test_main_earner_and_household_period() -> None:
         ("Person A", "allowance"),
     ]
     assert a.as_dict()["next_date"] == "2027-01-25"
+
+
+def _paid(day: str, amount: float, text: str, shop: str = "Belastingdienst") -> dict:
+    return {"d": day, "a": amount, "shop": shop, "text": text}
+
+
+ZORG = [
+    _paid(d, 123.0, "Zorgtoeslag 2026 Toeslagen")
+    for d in ("2026-09-18", "2026-10-20", "2026-11-19", "2026-12-18")
+]
+
+
+def test_monthly_belastingdienst_payments_are_allowances() -> None:
+    found = inc.detect_allowances([("Joint", tx) for tx in ZORG], data.TODAY, holiday)
+    assert len(found) == 1
+    zorg = found[0]
+    assert (zorg.person, zorg.kind, zorg.name) == ("Joint", "allowance", "zorgtoeslag")
+    assert (zorg.last_date, zorg.last_amount, zorg.amount) == (date(2026, 12, 18), 123, 123)
+    # The median day is the 18th or 19th; 18 January 2027 is a Monday.
+    assert zorg.next_date == date(2027, 1, 18) and not zorg.late
+    assert zorg.as_dict() == {
+        "person": "Joint",
+        "kind": "allowance",
+        "last_date": "2026-12-18",
+        "last_amount": 123.0,
+        "next_date": "2027-01-18",
+        "amount": 123.0,
+        "late": False,
+        "name": "zorgtoeslag",
+    }
+    late = inc.detect_allowances([("Joint", tx) for tx in ZORG], date(2027, 1, 22), holiday)
+    assert late[0].late
+
+
+def test_one_offs_stopped_and_other_money_are_not_allowances() -> None:
+    refund = [("Joint", _paid("2026-06-02", 870.0, "Teruggaaf inkomstenbelasting 2025"))]
+    stopped = [("Joint", _paid(d, 300.0, "Huurtoeslag")) for d in ("2026-07-20", "2026-08-20", "2026-09-18")]
+    stranger = [("Joint", _paid(d, 50.0, "Gift", shop="Grandma")) for d in ("2026-11-20", "2026-12-18")]
+    out = [("Joint", _paid("2026-11-20", -40.0, "Aanslag"))]
+    assert inc.detect_allowances(refund + stopped + stranger + out, data.TODAY) == []
+
+
+def test_each_owner_and_kind_is_its_own_allowance() -> None:
+    huur = [_paid(d, 310.0, "Huurtoeslag 2026") for d in ("2026-11-19", "2026-12-18")]
+    received = [("Joint", tx) for tx in ZORG + huur] + [("Person B", tx) for tx in ZORG[-2:]]
+    found = inc.detect_allowances(received, data.TODAY, holiday)
+    assert [(i.person, i.name, i.amount) for i in found] == [
+        ("Joint", "huurtoeslag", 310),
+        ("Joint", "zorgtoeslag", 123),
+        ("Person B", "zorgtoeslag", 123),
+    ]

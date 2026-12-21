@@ -27,7 +27,7 @@ from homeassistant.util import dt as dt_util
 
 from . import day_budget, fixed_costs, health, income, merchants, payday, savings
 from .bank import HOUSEHOLD, BankCoordinator, household, period_view
-from .banklogic import Classified
+from .banklogic import Classified, matches_any
 from .const import (
     BANK_MAX_PERIODS,
     DEFAULT_TIGHT_THRESHOLD,
@@ -45,6 +45,7 @@ from .const import (
 )
 from .household import account_key, build
 from .store import FILENAME, TransactionStore
+from .transactions import JOINT_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -316,6 +317,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 if (found := income.expected(rule, received, today, member.is_holiday)) is not None:
                     incomes.append(found)
 
+        incomes += income.detect_allowances(self._unmatched_income(pairs.values()), today, host.is_holiday)
         main = income.main_earner(incomes, options.get(OPT_MAIN_EARNER))
         period = income.household_period(today, main, host.payday_rule.day)
         if period.from_salary and main is not None:
@@ -532,6 +534,24 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             for _, item in (self.data.pairs if self.data else [])
             if item.kind == "spend"
         ]
+
+    def _unmatched_income(
+        self, pairs: Iterable[tuple[str, Classified]]
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """(owner, transaction) of money into a current account that no income rule
+        claims: where unconfigured allowances are found."""
+        home = household(self.hass)
+        keywords = list(home.income_keywords)
+        out = []
+        for account, item in pairs:
+            known = home.account(account)
+            if item.tx["a"] <= 0 or known is None or known.role not in ("person", "joint"):
+                continue
+            if keywords and matches_any(item.tx, keywords):
+                continue
+            owner = JOINT_NAME if known.role == "joint" else known.person or known.label
+            out.append((owner, item.tx))
+        return out
 
     def _debits(self, pairs: Iterable[tuple[str, Classified]]) -> list[fixed_costs.Debit]:
         home = household(self.hass)

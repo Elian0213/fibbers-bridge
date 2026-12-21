@@ -7,6 +7,10 @@ rule's `PaydayRule` from the last payment; the amount is the last one, or the
 median of the last six. An allowance is a rule of its own, by default on the
 20th and not moved off weekends.
 
+Allowances nobody configured are found by themselves: recurring monthly
+payments from the Belastingdienst (zorgtoeslag, huurtoeslag, …), one per account
+owner and kind, expected on the median day they came on.
+
 The household's pay period runs from the main earner's salary.
 
 No Home Assistant imports; unit-tested directly.
@@ -38,6 +42,17 @@ KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
 MEDIAN_OF = 6
 
+ALLOWANCE_SOURCES = ("belastingdienst",)
+ALLOWANCE_NAMES = (
+    "zorgtoeslag",
+    "huurtoeslag",
+    "kinderopvangtoeslag",
+    "kindgebonden budget",
+    "voorlopige teruggaaf",
+)
+MONTHLY_GAP = (20, 45)  # days between the last two payments
+STOPPED_AFTER = 62  # days since the last payment
+
 
 @dataclass(slots=True, frozen=True)
 class IncomeRule:
@@ -61,6 +76,7 @@ class Income:
     next_date: date
     amount: float | None  # expected
     late: bool  # the expected day has passed without it
+    name: str | None = None  # a detected allowance: zorgtoeslag, huurtoeslag, …
 
     @property
     def last_date(self) -> date | None:
@@ -76,6 +92,7 @@ class Income:
             "next_date": self.next_date.isoformat(),
             "amount": self.amount,
             "late": self.late,
+            "name": self.name,
         }
 
 
@@ -158,3 +175,49 @@ def upcoming(incomes: Iterable[Income], today: date, until: date) -> list[Income
     """Incomes with a known amount expected after today up to `until`, soonest first."""
     found = [i for i in incomes if i.amount and arrives(i, today) <= until]
     return sorted(found, key=lambda i: arrives(i, today))
+
+
+def allowance_name(tx: Mapping[str, Any]) -> str | None:
+    """`zorgtoeslag`, `toeslag` for another Belastingdienst payment, None otherwise."""
+    if tx["a"] <= 0 or not matches_any(tx, list(ALLOWANCE_SOURCES)):
+        return None
+    return next((n for n in ALLOWANCE_NAMES if matches_any(tx, [n])), "toeslag")
+
+
+def detect_allowances(
+    received: Iterable[tuple[str, Mapping[str, Any]]],
+    today: date,
+    is_holiday: HolidayCheck = no_holidays,
+) -> list[Income]:
+    """Recurring Belastingdienst payments in `(owner, transaction)`: at least two,
+    about a month apart, the last within two months."""
+    groups: dict[tuple[str, str], dict[date, float]] = {}
+    for owner, tx in received:
+        if (name := allowance_name(tx)) is not None:
+            day = date.fromisoformat(tx["d"])
+            paid = groups.setdefault((owner, name), {})
+            paid[day] = paid.get(day, 0.0) + tx["a"]
+    out = []
+    for (owner, name), paid in sorted(groups.items()):
+        days = sorted(paid)
+        if len(days) < 2 or (today - days[-1]).days > STOPPED_AFTER:
+            continue
+        if not MONTHLY_GAP[0] <= (days[-1] - days[-2]).days <= MONTHLY_GAP[1]:
+            continue
+        rule = PaydayRule(day=int(median(d.day for d in days[-MEDIAN_OF:])))
+        amounts = [round(paid[d], 2) for d in days]
+        next_date = next_payday_after(days[-1], rule, is_holiday, MONTHLY_GAP[0])
+        out.append(
+            Income(
+                person=owner,
+                kind="allowance",
+                payday=rule,
+                starts=tuple(days),
+                last_amount=amounts[-1],
+                next_date=next_date,
+                amount=round(median(amounts[-MEDIAN_OF:]), 2),
+                late=next_date < today,
+                name=name,
+            )
+        )
+    return out

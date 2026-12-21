@@ -535,6 +535,56 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
     }
 
 
+def _zorgtoeslag(fake) -> None:
+    fake.transactions["uid-joint"] += [
+        data.raw(123, d, "Belastingdienst", text="Zorgtoeslag 2026")
+        for d in ("2026-10-20", "2026-11-19", "2026-12-18")
+    ]
+
+
+async def test_belastingdienst_allowances_are_found(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    _zorgtoeslag(fake_bank)
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    attributes = hass.states.get("sensor.household_day_budget").attributes
+    found = [i for i in attributes["incomes"] if i["name"] == "zorgtoeslag"]
+    assert found == [
+        {
+            "person": "Joint",
+            "kind": "allowance",
+            "last_date": "2026-12-18",
+            "last_amount": 123,
+            "next_date": "2027-01-19",
+            "amount": 123,
+            "late": False,
+            "name": "zorgtoeslag",
+        }
+    ]
+    assert [i["name"] for i in attributes["incomes"]].count(None) == 3  # two salaries and the allowance rule
+    # It's money to count on: the day it comes starts a new stretch of the budget.
+    ahead = await hass.services.async_call(
+        DOMAIN, "bank_day_budget", {"date": "2027-01-18"}, blocking=True, return_response=True
+    )
+    assert ahead["tomorrow"]["note_key"] == "income_expected"
+    assert ahead["tomorrow"]["note_params"] == {"person": "Joint"}
+
+
+async def test_a_configured_allowance_isnt_found_twice(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    _zorgtoeslag(fake_bank)
+    hass.config_entries.async_update_entry(
+        entries[0], options={**entries[0].options, "allowance_match": "allowance, belastingdienst"}
+    )
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    incomes = hass.states.get("sensor.household_day_budget").attributes["incomes"]
+    assert [(i["kind"], i["name"]) for i in incomes].count(("allowance", None)) == 1
+    assert all(i["name"] is None for i in incomes)
+
+
 async def test_money_health_sensor(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:

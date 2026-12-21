@@ -204,6 +204,18 @@ the last six). An income whose expected day passed without it is *late*. Salarie
 and allowances are kind `salary` in the transactions, for any bank of the
 household.
 
+Allowances nobody configured are found by themselves: monthly payments from the
+Belastingdienst into a personal or the joint current account (zorgtoeslag,
+huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf; any
+other is `toeslag`). One allowance per account owner and kind, with `person` the
+partner or `Joint` for the joint account. It needs at least two payments
+20 to 45 days apart, the last one within two months, so a yearly tax refund or a
+toeslag that stopped doesn't count. It's expected on the median day it came on
+(a weekend or holiday moves it to the working day before), at the median of the
+last six amounts. Payments an *Allowance keywords* rule already matches aren't
+found twice. Like a configured allowance, it counts as income the day budget
+expects.
+
 ### Fixed costs
 
 A counterparty (its IBAN, else its cleaned name) is a fixed cost when its last
@@ -273,7 +285,7 @@ with an income, `person`.
 | `next_income` | `{date, person, amount}` or null |
 | `explanation_key`, `explanation_params` | how today's budget is worked out |
 | `currency` | the accounts' currency |
-| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late}]` |
+| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]`; `kind` is `salary` or `allowance`, `name` the detected allowance (`zorgtoeslag`) or null |
 | `fixed_costs` | `[{name, owner, day, amount, status}]`; `owner` is null for the joint account |
 
 Each day's budget is kept in the database, so last week compares spending with

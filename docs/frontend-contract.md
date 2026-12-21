@@ -242,6 +242,26 @@ with an income, `person`.
                         "amount": -7.6, "per_day_change": -1.9}}
 ```
 
+### `incomes` (added: detected allowances)
+
+Each salary and allowance, with the same fields. Recurring Belastingdienst
+payments (zorgtoeslag, huurtoeslag, …) are found without configuring them:
+`kind: "allowance"`, `name` says which (null for salaries and configured
+allowances), `person` is the partner or the joint account's name. An
+allowance's day shows up as `income_expected` in the notes and can be the
+`next_income`.
+
+```json
+[
+  {"person": "Person A", "kind": "salary", "last_date": "2026-11-25", "last_amount": 2600.0,
+   "next_date": "2026-12-18", "amount": 2600.0, "late": false, "name": null},
+  {"person": "Person B", "kind": "salary", "last_date": "2026-11-03", "last_amount": 1900.0,
+   "next_date": "2026-12-03", "amount": 1900.0, "late": false, "name": null},
+  {"person": "Joint", "kind": "allowance", "last_date": "2026-11-19", "last_amount": 98.0,
+   "next_date": "2026-12-18", "amount": 98.0, "late": false, "name": "zorgtoeslag"}
+]
+```
+
 Per-day notes (`note_key` in `tomorrow`, `week_from_tomorrow.days`,
 `this_week.days`) are unchanged: `income_expected` (`person`), `tight`,
 `holiday` (`name`), `normal`.

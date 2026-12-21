@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.1] — 2026-12-21
+
+### Added
+
+- **Zorgtoeslag and other allowances, found by themselves.** Monthly payments
+  from the Belastingdienst into a personal or the joint account (zorgtoeslag,
+  huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf) are
+  in `household_day_budget.incomes` as `kind: "allowance"`, with the same fields as
+  a salary plus `name`. The day budget counts on them like a configured
+  allowance. One that stopped or a yearly refund isn't picked up, and a payment an
+  *Allowance keywords* rule already matches isn't counted twice.
+
 ## [0.12.0] — 2026-12-21
 
 The data the new Fibbers cards read: transactions per account, how the savings
