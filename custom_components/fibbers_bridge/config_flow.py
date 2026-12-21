@@ -23,20 +23,11 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import (
-    ConfigEntry,
-    ConfigFlow,
-    ConfigFlowResult,
-    OptionsFlow,
-)
-from homeassistant.const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_PIN,
-    CONF_USERNAME,
-)
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PIN, CONF_USERNAME
 from homeassistant.core import callback
 
+from .bank.config_flow import BankFlowMixin, BankOptionsFlow
 from .const import (
     API_VERSIONS,
     CONF_API_VERSION,
@@ -48,7 +39,6 @@ from .const import (
     PAIR_APP_ID,
     PAIR_APP_NAME,
 )
-from .bank.config_flow import BankFlowMixin, BankOptionsFlow
 
 _LOGGER = logging.getLogger(__name__)
 

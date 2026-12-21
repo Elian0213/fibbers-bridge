@@ -6,11 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant
-
 from custom_components.fibbers_bridge.philips import jointspace
 from custom_components.fibbers_bridge.philips.ambilight import AmbilightSource
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant
 
 
 def _source(hass: HomeAssistant, client) -> AmbilightSource:

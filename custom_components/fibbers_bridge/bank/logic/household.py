@@ -23,8 +23,8 @@ from dataclasses import dataclass, field
 import hashlib
 from typing import Any
 
-from .classify import iban, parse_keywords
 from ...const import DEFAULT_JOINT_NAME, DEFAULT_SAVINGS_NAME, NO_SAVINGS_ACCOUNT
+from .classify import iban, parse_keywords
 from .merchants import SAVINGS_PREFIX
 
 ROLES = ("person", "joint", "savings")

@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import pytest
-
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import device_registry as dr
-
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fibbers_bridge.appletv.services import resolve_atv
 from custom_components.fibbers_bridge.const import APPLE_TV_DOMAIN
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 
 
 class _Manager:

@@ -12,8 +12,8 @@ import hashlib
 import re
 from typing import Any
 
-from .classify import Classified
 from ...const import DEFAULT_SAVINGS_NAME
+from .classify import Classified
 from .household import Household
 from .merchants import SAVINGS_RE, clean_name, masked_number, savings_number
 

@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import fnmatch
 import logging
-import re
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
-from . import remote
 from ..const import DOMAIN
+from . import remote
 from .tvprobe import os_type as os_type_of
 
 if TYPE_CHECKING:

@@ -17,23 +17,14 @@ Split into three parts:
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import Iterable, Mapping
+import logging
 from typing import Any
 
-from homeassistant.const import (
-    ATTR_ENTITY_ID,
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_USERNAME,
-)
+from homeassistant.const import ATTR_ENTITY_ID, CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-
-from . import jointspace
-from . import tvsettings
-from .fanout import Fanout
 
 from ..const import (
     CONF_API_VERSION,
@@ -49,6 +40,8 @@ from ..const import (
     RGB_COLOR_MODES,
     SIGNAL_SOURCE_UPDATE,
 )
+from . import jointspace, tvsettings
+from .fanout import Fanout
 
 _LOGGER = logging.getLogger(__name__)
 

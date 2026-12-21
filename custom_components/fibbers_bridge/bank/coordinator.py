@@ -11,46 +11,24 @@ Errors keep the last good data on screen, with `last_error` set.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-import asyncio
 import logging
 import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.exceptions import (
-    ConfigEntryAuthFailed,
-    ConfigEntryError,
-    ServiceValidationError,
-)
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import (
-    async_track_state_change_event,
-    async_track_time_change,
-)
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .logic import query
-from .logic import classify
-from .logic import income
-from .logic import merchants
-from .logic import payday
-from .logic import transactions as txview
-from .logic.household import (
-    Household,
-    Member,
-    account_key,
-    account_label,
-    account_tail,
-    default_savings_account,
-)
-from .store import FILENAME, Rows, TransactionStore
 from ..const import (
     BANK_DOCS_URL,
     BANK_HISTORY_DAYS,
@@ -74,6 +52,7 @@ from ..const import (
     ISSUE_KEY_REJECTED,
     MIN_REFRESH_GAP_S,
     NO_SAVINGS_ACCOUNT,
+    OPT_ACCOUNT_ROLES,
     OPT_ALLOWANCE_DAY,
     OPT_ALLOWANCE_MATCH,
     OPT_ALLOWANCE_PERSON,
@@ -88,7 +67,6 @@ from ..const import (
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
     OPT_PERSON_NAME,
-    OPT_ACCOUNT_ROLES,
     OPT_RULES,
     OPT_SAVINGS_ACCOUNT,
     OPT_SAVINGS_PATTERN,
@@ -105,6 +83,16 @@ from .api import (
     EnableBankingRateLimited,
     load_private_key,
 )
+from .logic import classify, income, merchants, payday, query, transactions as txview
+from .logic.household import (
+    Household,
+    Member,
+    account_key,
+    account_label,
+    account_tail,
+    default_savings_account,
+)
+from .store import FILENAME, Rows, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
 

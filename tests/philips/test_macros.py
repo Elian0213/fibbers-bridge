@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from homeassistant.exceptions import ServiceValidationError
-
 from custom_components.fibbers_bridge.philips.macros import _validate_args
+from homeassistant.exceptions import ServiceValidationError
 
 _SPEC = {"index": {"type": "int", "min": 0, "max": 4}}
 
@@ -29,9 +28,8 @@ def test_macro_files_are_read_once_until_they_change(hass, tmp_path, monkeypatch
     import os
     from types import SimpleNamespace
 
-    from homeassistant.util import yaml as ha_yaml
-
     from custom_components.fibbers_bridge.philips import macros
+    from homeassistant.util import yaml as ha_yaml
 
     hass.config.config_dir = str(tmp_path)
     user = tmp_path / "fibbers_bridge" / "macros"

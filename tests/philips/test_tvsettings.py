@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from custom_components.fibbers_bridge.philips import jointspace, tvsettings
 from custom_components.fibbers_bridge.philips.tvsettings import (
     build_controls,
     control_value,
@@ -175,8 +176,6 @@ def test_control_value_reads_the_right_field_per_kind():
 
 # --- I/O against a fake TV -----------------------------------------------------
 
-from custom_components.fibbers_bridge.philips import jointspace  # noqa: E402
-from custom_components.fibbers_bridge.philips import tvsettings  # noqa: E402
 
 
 class _Source:

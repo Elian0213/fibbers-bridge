@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from custom_components.fibbers_bridge.bank.logic import day_budget as db
-from custom_components.fibbers_bridge.bank.logic import fixed_costs as fc
+from custom_components.fibbers_bridge.bank.logic import day_budget as db, fixed_costs as fc
 
 from . import household_data as data
 from .test_fixed_costs import debits

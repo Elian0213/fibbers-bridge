@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import jwt
-import pytest
-
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import jwt
+import pytest
 
 from custom_components.fibbers_bridge.bank import api as enablebanking
 from custom_components.fibbers_bridge.bank.api import (
@@ -23,6 +19,8 @@ from custom_components.fibbers_bridge.bank.api import (
     load_private_key,
     private_key_pem,
 )
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 APP_ID = "11111111-2222-3333-4444-555555555555"
 

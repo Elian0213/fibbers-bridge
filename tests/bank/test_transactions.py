@@ -9,12 +9,10 @@ from unittest.mock import patch
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 
+from custom_components.fibbers_bridge.bank.logic import household as hh, transactions as tv
+from custom_components.fibbers_bridge.bank.logic.classify import Classified
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-
-from custom_components.fibbers_bridge.bank.logic import household as hh
-from custom_components.fibbers_bridge.bank.logic import transactions as tv
-from custom_components.fibbers_bridge.bank.logic.classify import Classified
 
 from . import household_data as data
 from .test_bank import FakeClient

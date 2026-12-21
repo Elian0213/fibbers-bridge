@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+from custom_components.fibbers_bridge.const import DOMAIN
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-
-from custom_components.fibbers_bridge.const import DOMAIN
 
 
 async def test_services_without_any_entry(hass: HomeAssistant, hass_ws_client) -> None:

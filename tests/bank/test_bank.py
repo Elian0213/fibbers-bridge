@@ -15,7 +15,17 @@ from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.fibbers_bridge.bank.api import (
+    EnableBankingAuthError,
+    EnableBankingError,
+    EnableBankingKeyRejected,
+    EnableBankingRateLimited,
+    Session,
+)
+from custom_components.fibbers_bridge.bank.config_flow import _accounts_id
+from custom_components.fibbers_bridge.const import DOMAIN
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -24,21 +34,6 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.config_entry_oauth2_flow import _decode_jwt
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
-
-from custom_components.fibbers_bridge.bank.config_flow import _accounts_id
-from custom_components.fibbers_bridge.const import DOMAIN
-from custom_components.fibbers_bridge.bank.api import (
-    EnableBankingAuthError,
-    EnableBankingError,
-    EnableBankingKeyRejected,
-    EnableBankingRateLimited,
-    Session,
-)
 
 APP_ID = "11111111-2222-3333-4444-555555555555"
 REDIRECT = "https://my.home-assistant.io/redirect/oauth"
@@ -1052,9 +1047,7 @@ async def test_unload_drops_the_listeners(hass: HomeAssistant, entry: MockConfig
 
 
 async def test_diagnostics_hold_no_secrets(hass: HomeAssistant, entry: MockConfigEntry, pem: str) -> None:
-    from custom_components.fibbers_bridge.diagnostics import (
-        async_get_config_entry_diagnostics,
-    )
+    from custom_components.fibbers_bridge.diagnostics import async_get_config_entry_diagnostics
 
     await _setup(hass, entry)
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -1954,9 +1947,7 @@ async def test_general_options_set_the_payday_rule_brands_and_pattern(
 async def test_diagnostics_flags_and_goal_redaction(
     hass: HomeAssistant, goal_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
-    from custom_components.fibbers_bridge.diagnostics import (
-        async_get_config_entry_diagnostics,
-    )
+    from custom_components.fibbers_bridge.diagnostics import async_get_config_entry_diagnostics
 
     freezer.move_to(NOW)
     await _setup(hass, goal_entry)

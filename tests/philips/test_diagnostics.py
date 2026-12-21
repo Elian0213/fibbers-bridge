@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant
-
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fibbers_bridge.const import CONF_SYSTEM, DOMAIN
 from custom_components.fibbers_bridge.diagnostics import async_get_config_entry_diagnostics
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant
 
 
 async def test_system_ids_are_redacted(hass: HomeAssistant) -> None:

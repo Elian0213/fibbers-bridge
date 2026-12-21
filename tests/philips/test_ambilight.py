@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
-
+from custom_components.fibbers_bridge.const import DEFAULT_RATE_HZ, MAX_RATE_HZ, MIN_RATE_HZ
 from custom_components.fibbers_bridge.philips.ambilight import (
     average_zones,
     clamp_rate,
@@ -20,11 +18,8 @@ from custom_components.fibbers_bridge.philips.ambilight import (
     start_sync,
     target_supports_rgb,
 )
-from custom_components.fibbers_bridge.const import (
-    DEFAULT_RATE_HZ,
-    MAX_RATE_HZ,
-    MIN_RATE_HZ,
-)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 
 def _layer(*colors: tuple[int, int, int]) -> dict:

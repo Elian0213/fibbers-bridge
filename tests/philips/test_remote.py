@@ -5,9 +5,8 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from homeassistant.core import HomeAssistant
-
 from custom_components.fibbers_bridge.philips import remote
+from homeassistant.core import HomeAssistant
 
 
 class _Client:
@@ -50,9 +49,10 @@ async def test_different_tvs_run_in_parallel(hass: HomeAssistant) -> None:
 
 
 async def test_uses_the_core_philips_remote_for_the_same_host(hass: HomeAssistant) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
     from homeassistant.const import CONF_HOST
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
     other = MockConfigEntry(domain="philips_js", data={CONF_HOST: "192.0.2.99"})
     mine = MockConfigEntry(domain="philips_js", data={CONF_HOST: "192.0.2.23"})

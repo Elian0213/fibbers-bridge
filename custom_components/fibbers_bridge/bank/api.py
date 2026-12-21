@@ -83,9 +83,7 @@ class InvalidPrivateKey(ValueError):
 def load_private_key(pem: str | bytes) -> Any:
     """Parse and check a PEM RSA private key. Raises InvalidPrivateKey."""
     from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
-    from cryptography.hazmat.primitives.serialization import (  # noqa: PLC0415
-        load_pem_private_key,
-    )
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key  # noqa: PLC0415
 
     data = pem.encode() if isinstance(pem, str) else pem
     try:

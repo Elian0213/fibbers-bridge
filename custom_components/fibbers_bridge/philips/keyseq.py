@@ -13,13 +13,13 @@ from ..const import (
     _OPPOSITE,
     DEFAULT_KEY_DELAY_MS,
     DIRECTIONS,
+    HOME_SETTLE_MS,
     KEY_BACK,
     KEY_HOME,
-    PER_KEY_SETTLE_MS,
-    HOME_SETTLE_MS,
     MAX_KEY_REPEAT,
     MAX_KEY_STEPS,
     MAX_WAIT_MS,
+    PER_KEY_SETTLE_MS,
 )
 
 Step = str | Mapping[str, Any]

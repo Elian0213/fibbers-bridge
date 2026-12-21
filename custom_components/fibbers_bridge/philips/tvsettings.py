@@ -8,8 +8,8 @@ ignores, so a write is confirmed by reading the value back (changed).
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterator, Mapping
+import logging
 from typing import TYPE_CHECKING, Any
 
 from . import jointspace

@@ -56,15 +56,6 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from .logic import classify
-from .logic import fixed_costs
-from .logic import household
-from .logic import income
-from .logic import merchants
-from .logic import payday
-from .coordinator import household as household_of
-from .household_coordinator import host_entry_id
-from .logic.household import Member, account_key, account_label, default_savings_account
 from ..const import (
     BANK_DOCS_URL,
     CONF_ACCOUNTS,
@@ -85,46 +76,46 @@ from ..const import (
     DEFAULT_DECEMBER_WEEKDAY,
     DEFAULT_HOLIDAY_COUNTRY,
     DEFAULT_INCOME_AMOUNT,
+    DEFAULT_JOINT_NAME,
     DEFAULT_PAYDAY_DAY,
     DEFAULT_PAYDAY_ENTITY,
     DEFAULT_PAYDAY_SHIFT,
+    DEFAULT_SAVINGS_NAME,
     DEFAULT_TIGHT_THRESHOLD,
     DEFAULT_UPDATE_HOURS,
     KIND_BANK,
     MAX_KEY_FILE_BYTES,
     MAX_UPDATE_HOURS,
     MIN_UPDATE_HOURS,
+    NO_SAVINGS_ACCOUNT,
     OPT_ACCOUNT_ROLES,
     OPT_ALLOWANCE_DAY,
     OPT_ALLOWANCE_MATCH,
     OPT_ALLOWANCE_PERSON,
-    OPT_FIXED_COSTS,
-    OPT_INCOME_AMOUNT,
-    OPT_INCOME_MIN_GAP_DAYS,
-    OPT_MAIN_EARNER,
-    OPT_PERSON_NAME,
-    OPT_SAVINGS_ANCHOR_AMOUNT,
-    OPT_SAVINGS_ANCHOR_DATE,
-    OPT_TIGHT_THRESHOLD,
-    OPT_JOINT_NAME,
-    OPT_SAVINGS_NAME,
-    DEFAULT_JOINT_NAME,
-    DEFAULT_SAVINGS_NAME,
     OPT_DECEMBER_DAY,
     OPT_DECEMBER_WEEKDAY,
+    OPT_EXTRA_OWN_IBANS,
+    OPT_FIXED_COSTS,
     OPT_GOAL_AMOUNT,
     OPT_GOAL_DATE,
     OPT_HOLIDAY_COUNTRY,
-    NO_SAVINGS_ACCOUNT,
-    OPT_EXTRA_OWN_IBANS,
+    OPT_INCOME_AMOUNT,
+    OPT_INCOME_MATCH,
+    OPT_INCOME_MIN_GAP_DAYS,
+    OPT_JOINT_NAME,
+    OPT_MAIN_EARNER,
     OPT_PAYDAY_DAY,
     OPT_PAYDAY_ENTITY,
     OPT_PAYDAY_SHIFT,
+    OPT_PERSON_NAME,
     OPT_RULES,
-    OPT_INCOME_MATCH,
     OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
+    OPT_SAVINGS_NAME,
     OPT_SAVINGS_PATTERN,
     OPT_STORE_BRANDS,
+    OPT_TIGHT_THRESHOLD,
     OPT_UPDATE_HOURS,
 )
 from .api import (
@@ -136,6 +127,10 @@ from .api import (
     load_private_key,
     private_key_pem,
 )
+from .coordinator import household as household_of
+from .household_coordinator import host_entry_id
+from .logic import classify, fixed_costs, household, income, merchants, payday
+from .logic.household import Member, account_key, account_label, default_savings_account
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -179,9 +174,7 @@ def _read_key_upload(hass: Any, file_id: str) -> str:
 
 def _encode_state(hass: Any, flow_id: str, redirect_url: str, nonce: str) -> str:
     """Home Assistant's signed OAuth state, which /auth/external/callback expects."""
-    from homeassistant.helpers.config_entry_oauth2_flow import (  # noqa: PLC0415
-        _encode_jwt,
-    )
+    from homeassistant.helpers.config_entry_oauth2_flow import _encode_jwt  # noqa: PLC0415
 
     return _encode_jwt(hass, {"flow_id": flow_id, "redirect_uri": redirect_url, "nonce": nonce})
 

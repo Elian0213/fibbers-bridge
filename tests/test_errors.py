@@ -6,12 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
-
-from custom_components.fibbers_bridge.probe import notebook as probe
 from custom_components.fibbers_bridge.philips import remote
 from custom_components.fibbers_bridge.philips.macros import _validate_args
+from custom_components.fibbers_bridge.probe import notebook as probe
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 
 @pytest.mark.parametrize(

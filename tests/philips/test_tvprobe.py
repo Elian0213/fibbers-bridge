@@ -17,14 +17,13 @@ from custom_components.fibbers_bridge.philips.tvprobe import (
     PROBE_ENDPOINTS,
     SETTINGS_PATH,
     advertised_features,
-    feature_advertised,
     collect_nodes,
+    feature_advertised,
     probe_capabilities,
     summarise,
     trim_previews,
     verdict_for,
 )
-
 
 # --- verdict_for ---------------------------------------------------------------
 

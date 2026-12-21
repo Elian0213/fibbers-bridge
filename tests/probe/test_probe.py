@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.fibbers_bridge.probe.notebook import ProbeJournal
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-
-from custom_components.fibbers_bridge.probe.notebook import ProbeJournal
 
 
 async def _journal(hass: HomeAssistant) -> ProbeJournal:
@@ -97,9 +96,8 @@ async def test_concurrent_first_load_keeps_one_store(hass: HomeAssistant) -> Non
 
 
 async def test_fire_checks_the_notebook_before_sending(hass: HomeAssistant) -> None:
-    from homeassistant.core import ServiceCall
-
     from custom_components.fibbers_bridge.probe import notebook as probe
+    from homeassistant.core import ServiceCall
 
     hass.data.setdefault("fibbers_bridge", {})
     calls: list[ServiceCall] = []

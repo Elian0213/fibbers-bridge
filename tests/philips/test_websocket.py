@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.philips import jointspace, tvsettings
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-
-from custom_components.fibbers_bridge.philips import jointspace
-from custom_components.fibbers_bridge.philips import tvsettings
-from custom_components.fibbers_bridge.const import DOMAIN
 
 
 @pytest.fixture
