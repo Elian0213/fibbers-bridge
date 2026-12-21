@@ -66,8 +66,8 @@ def test_keywords_match_whole_words_only() -> None:
     assert bl.categorize({"shop": "Hornbach Bouwmarkt"}, rules, cats) == "winkelen"
     assert bl.categorize({"shop": "H&M 0123"}, rules, cats) == "kleding"
     assert bl.categorize({"shop": "bol.com b.v."}, rules, cats) == "winkelen"
-    # First line wins: "uber eats" (eten_buiten) is listed before "uber" (vervoer).
-    assert bl.categorize({"shop": "Uber Eats NL"}, rules, cats) == "eten_buiten"
+    # First line wins: "uber eats" (bezorgd) is listed before "uber" (vervoer).
+    assert bl.categorize({"shop": "Uber Eats NL"}, rules, cats) == "bezorgd"
     assert bl.categorize({"shop": "Uber BV"}, rules, cats) == "vervoer"
 
 
@@ -93,14 +93,21 @@ def test_ampersand_star_and_prefix_keywords() -> None:
         ("Dienst Uitvoering Onderwijs", "vaste_lasten"),
         ("Het CAK", "vaste_lasten"),
         ("Infomedics", "vaste_lasten"),
-        ("Kosten ING", "vaste_lasten"),
         ("Kaufland 0042", "boodschappen"),
         ("Catering De Hoek", "eten_buiten"),
         ("Bouwmarkt Dorp", "winkelen"),
         ("Intratuin Dorp", "winkelen"),
-        ("MMS Online Nederland", "winkelen"),
         ("Rituals 0099", "winkelen"),
-        ("Galeria", "winkelen"),
+        # A glued store number or a plural still matches.
+        ("JUMBO1234", "boodschappen"),
+        ("Example Restaurants", "eten_buiten"),
+        ("Thuisbezorgd.nl", "bezorgd"),
+        ("Kruidvat 1234", "drogist_apotheek"),
+        ("Apotheek Example", "drogist_apotheek"),
+        ("OVpay Example", "vervoer"),
+        ("Alex via Tikkie", "betaalverzoek"),
+        ("Debetrente", "bankkosten"),
+        ("Kosten betaalrekening", "bankkosten"),
     ],
 )
 def test_default_rules_new_keywords(shop: str, category: str) -> None:
@@ -111,7 +118,7 @@ def test_default_rules_new_keywords(shop: str, category: str) -> None:
 def test_mcc_fallback_then_overig() -> None:
     rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
     assert bl.categorize({"shop": "Small Corner Shop", "mcc": "5411"}, rules, cats) == "boodschappen"
-    assert bl.categorize({"shop": "Tikkie 12345"}, rules, cats) == "overig"
+    assert bl.categorize({"shop": "Unknown 12345"}, rules, cats) == "overig"
     # An MCC category the user removed from their rules falls back to overig.
     rules2, cats2 = bl.parse_rules("vaste_lasten: kpn")
     assert bl.categorize({"shop": "x", "mcc": "5411"}, rules2, cats2) == "overig"
@@ -350,3 +357,20 @@ def test_add_keyword_takes_amounts_and_groups() -> None:
     assert bl.add_keyword(text, "hobby", "[fuel]") == "hobby: club, example shop @10-15, [fuel]\n"
     with pytest.raises(bl.RulesError):
         bl.add_keyword(text, "hobby", "shop @x")
+
+
+def test_rules_from_before_013_are_upgraded() -> None:
+    assert bl.upgrade_rules(bl.RULES_V1) == bl.DEFAULT_RULES
+    edited = "boodschappen: lidl\nhobby: example shop\n"
+    upgraded = bl.upgrade_rules(edited)
+    _, categories = bl.parse_rules(upgraded)
+    assert categories == ["boodschappen", "hobby", *bl.NEW_IN_V2, "overig"]
+    assert upgraded.startswith(edited)
+    assert bl.upgrade_rules(upgraded) == upgraded
+
+
+def test_defaults_name_no_local_shops() -> None:
+    """City and regional companies left the defaults in 0.13."""
+    text = bl.DEFAULT_RULES.lower()
+    for local in ("waternet", "vitens", "evides", "dunea", "ymere", "eigen haard", "gvb", "kosten ing"):
+        assert local not in text

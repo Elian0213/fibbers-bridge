@@ -39,6 +39,7 @@ STORE_BRANDS = "store_brands"
 OWN_IBANS = "own_ibans"
 SAVINGS_PATTERN = "savings_pattern"
 CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
+RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
 
 DEFAULTS: dict[str, Any] = {
     RULES: classify.DEFAULT_RULES,
@@ -46,6 +47,7 @@ DEFAULTS: dict[str, Any] = {
     OWN_IBANS: "",
     SAVINGS_PATTERN: merchants.DEFAULT_SAVINGS_PATTERN,
     CATEGORIES: "",
+    RULES_VERSION: 2,
 }
 
 
@@ -118,7 +120,13 @@ class Settings:
     async def async_load(self, entries: Iterable[ConfigEntry]) -> None:
         stored = await self._store.async_load()
         if stored is None:
-            stored = from_entries(entries)
+            stored = {**from_entries(entries), RULES_VERSION: 1}
+        if stored.get(RULES_VERSION, 1) < 2:
+            try:
+                stored[RULES] = classify.upgrade_rules(stored.get(RULES) or classify.DEFAULT_RULES)
+            except classify.RulesError as err:
+                _LOGGER.warning("Rules not upgraded: %s", err)
+            stored[RULES_VERSION] = 2
             await self._store.async_save(stored)
         self.data = {**DEFAULTS, **stored}
         self.loaded = True

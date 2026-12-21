@@ -459,7 +459,7 @@ async def test_sensors_follow_the_fibbers_contract(
     ]
     assert groceries.attributes["period_start"] == "2026-11-25"
     assert groceries.attributes["friendly_name"] == "ING (NL) Boodschappen this period"
-    assert _value(hass, "sensor.bank_eten_buiten_periode") == 12.0
+    assert _value(hass, "sensor.bank_bezorgd_periode") == 12.0  # ordering in
     # The 600 to savings is an own transfer, not spending.
     assert _value(hass, "sensor.bank_overig_periode") == 0.0
     for category in ("wonen", "vaste_lasten", "kleding", "winkelen", "uitjes", "vervoer", "eenmalig"):
@@ -1720,7 +1720,8 @@ async def test_add_rule_service(
         blocking=True,
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert "thuisbezorgd.nl" in settings(hass).data["rules"].splitlines()[2]
+    line = next(x for x in settings(hass).data["rules"].splitlines() if x.startswith("boodschappen:"))
+    assert "thuisbezorgd.nl" in line
     assert "rules" not in entry.options
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(

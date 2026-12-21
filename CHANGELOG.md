@@ -74,6 +74,14 @@ All notable changes to this project are documented here. This project adheres to
   `[supermarket]` stand for a class of shops, and `[name]: kw, kw` lines add or
   define groups. Keyword-only rules behave as before. `bank_add_rule` and the
   options check accept the new syntax.
+- **Better defaults.** Prefix keywords catch glued store numbers and plurals;
+  new default categories `betaalverzoek` (payment requests, first), `bezorgd`
+  (ordering in, apart from `eten_buiten`), `drogist_apotheek` and `bankkosten`
+  (fees and interest); OVpay tap payments under `vervoer`. City and regional
+  companies (local water companies, housing corporations, city transit) and an
+  ING-only fee line left the defaults. *Migration:* rules equal to the old
+  defaults become the new ones; edited rules get the four new categories
+  appended once. Each new category adds its `sensor.bank_<category>_periode`.
 
 ## [0.12.2] — 2026-12-21
 

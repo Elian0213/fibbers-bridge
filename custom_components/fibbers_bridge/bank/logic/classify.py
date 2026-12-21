@@ -20,14 +20,18 @@ from .redact import redact
 
 # The Fibbers finance categories, in display order. `overig` is the fallback.
 CATEGORIES: tuple[str, ...] = (
+    "betaalverzoek",
     "wonen",
     "vaste_lasten",
     "boodschappen",
+    "bezorgd",
     "eten_buiten",
+    "drogist_apotheek",
     "kleding",
     "winkelen",
     "uitjes",
     "vervoer",
+    "bankkosten",
     "eenmalig",
     "overig",
 )
@@ -36,10 +40,31 @@ FALLBACK_CATEGORY = "overig"
 # Default rules, one line per category: `category: keyword, keyword, …`.
 # A keyword matches the counterparty name or the description, case-insensitive,
 # on word boundaries (so "ns" matches "NS Groep" but not "Hornbach"). A keyword
-# ending in `*` matches words starting with it ("ns*" matches "NSDorpstad"). These are
-# Dutch merchants because Fibbers started in the Netherlands; everyone edits
-# them in the integration's options.
+# ending in `*` matches words starting with it ("ns*" matches "NSDorpstad"), which
+# also catches a glued store number or a plural. Only national chains and generic
+# words: no local shops. Payment requests come first, so a Tikkie for a dinner
+# stays a payment request. Everyone edits them in the options.
 DEFAULT_RULES = """\
+betaalverzoek: tikkie, betaalverzoek*, bunq.me, payment request*
+wonen: huur, hypotheek*, vve, woonstichting*, woningstichting*, woningcorporatie*, servicekosten
+vaste_lasten: vattenfall*, eneco*, essent*, greenchoice*, vandebron*, budget energie, energiedirect*, oxxio*, ziggo*, kpn*, odido*, t-mobile, vodafone*, simyo*, lebara*, youfone*, netflix*, spotify*, disney*, videoland*, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis*, ditzo*, ohra*, interpolis*, centraal beheer, fbto*, univé, unive, anwb*, drinkwater*, waterbedrijf*, waterschap*, gemeente*, belastingen, duo, dienst uitvoering onderwijs, het cak, infomedics*
+boodschappen: albert heijn*, ah to go, jumbo*, lidl*, aldi*, plus, dirk, dekamarkt*, nettorama*, coop, spar, vomar*, hoogvliet*, picnic*, ekoplaza*, crisp, poiesz*, jan linders, makro*, sligro*, flink, kaufland*, supermarkt*
+bezorgd: thuisbezorgd*, takeaway*, uber eats, deliveroo*, just eat, domino*, new york pizza
+eten_buiten: mcdonald*, burger king, kfc, starbucks*, subway*, febo*, restaurant*, eetcafe*, café, cafe, brasserie*, pizzeria*, sushi*, lunchroom*, bakkerij*, catering*, snackbar*, cafetaria*
+drogist_apotheek: kruidvat*, etos*, trekpleister*, da drogist, holland & barrett, apotheek*, pharmacy, drogist*
+kleding: zara*, h&m, primark*, c&a, uniqlo*, zalando*, about you, we fashion, jack & jones, scotch & soda, shoeby*, nike*, adidas*, vans, van haren, omoda*, the sting
+winkelen: bol.com, amazon*, coolblue*, mediamarkt*, action, hema, ikea*, blokker*, gamma*, praxis*, karwei*, hornbach*, wehkamp*, aliexpress*, temu, shein*, kwantum*, xenos*, flying tiger, intertoys*, bruna*, ako, bouwmarkt*, intratuin*, rituals*
+uitjes: pathe*, pathé, vue, kinepolis*, efteling*, walibi*, ticketmaster*, eventim*, paylogic*, ticketswap*, see tickets, museum*, dierentuin*, bowling*, escape room*
+vervoer: ns, ns*, ns groep, ov-chipkaart, ovpay, ov-pay, translink*, arriva*, connexxion*, qbuzz*, keolis*, shell*, bp, esso*, tango, tinq*, texaco*, totalenergies*, avia, gulf, q-park*, parkmobile*, yellowbrick*, easypark*, parkeren*, swapfiets*, uber, bolt, felyx*, greenwheels*, mywheels*, snappcar*
+bankkosten: bankkosten, betaalpakket*, kosten rekening, kosten betaalrekening, debetrente, rente, bank fee*, account fee*, interest
+eenmalig:
+overig:
+"""
+# Categories added to the defaults in 0.13, appended to rules people had edited.
+NEW_IN_V2 = ("betaalverzoek", "bezorgd", "drogist_apotheek", "bankkosten")
+
+# The defaults until 0.12: stored rules equal to these become the new defaults.
+RULES_V1 = """\
 wonen: huur, hypotheek, vve, woonstichting, woningstichting, ymere, eigen haard, de alliantie, vestia, portaal, mitros
 vaste_lasten: vattenfall, eneco, essent, greenchoice, vandebron, budget energie, energiedirect, oxxio, ziggo, kpn, odido, t-mobile, vodafone, simyo, lebara, youfone, netflix, spotify, disney, videoland, hbo, apple.com/bill, google one, zilveren kruis, cz, vgz, menzis, ditzo, ohra, interpolis, centraal beheer, fbto, univé, unive, anwb, waternet, vitens, evides, dunea, brabant water, pwn, oasen, waterschap, gemeente, duo, dienst uitvoering onderwijs, het cak, infomedics, kosten ing
 boodschappen: albert heijn, ah to go, jumbo, lidl, aldi, plus, dirk, dekamarkt, nettorama, coop, spar, vomar, hoogvliet, picnic, ekoplaza, crisp, poiesz, jan linders, boni, makro, sligro, flink, getir, kaufland
@@ -67,6 +92,7 @@ MCC_CATEGORIES: dict[str, str] = {
     **dict.fromkeys(("7832", "7841", "7922", "7929", "7991", "7996", "7998", "7999"), "uitjes"),
     **dict.fromkeys(("4814", "4899", "4900"), "vaste_lasten"),
     **dict.fromkeys(("5200", "5211", "5251", "5311", "5331", "5712", "5732", "5942", "5945", "5999"), "winkelen"),
+    **dict.fromkeys(("5122", "5912"), "drogist_apotheek"),
 }
 
 # Words in an incoming payment's description that mark it as salary.
@@ -239,6 +265,22 @@ def add_keyword(text: str, category: str, keyword: str) -> str:
             lines[i] = f"{name}:{joined}" + (f" {hash_}{comment}" if hash_ else "")
             return "\n".join(lines) + "\n"
     return "\n".join([*lines, f"{category}: {keyword}"]) + "\n"
+
+
+def upgrade_rules(text: str) -> str:
+    """Rules from before 0.13: the old defaults become the new ones; edited rules
+    get the categories new in 0.13 appended (after the person's own lines, so
+    those still win)."""
+    if text.strip() == RULES_V1.strip():
+        return DEFAULT_RULES
+    _, have = parse_rules(text)
+    new_rules, _ = parse_rules(DEFAULT_RULES)
+    extra = [
+        f"{category}: " + ", ".join(r.keyword for r in new_rules if r.category == category)
+        for category in NEW_IN_V2
+        if category not in have
+    ]
+    return text if not extra else text.rstrip("\n") + "\n" + "\n".join(extra) + "\n"
 
 
 def merge_rules(base: str, other: str) -> str:

@@ -11,7 +11,7 @@ Transactions are stored and categorised in your Home Assistant.
 
 | Entity | What it is |
 | --- | --- |
-| `sensor.bank_<category>_periode` | Spent in that category this pay period, refunds subtracted. Attribute `transactions: [{date, amount, shop}]`, plus `period_start` / `period_end`. One per category in your rules (default: `wonen`, `vaste_lasten`, `boodschappen`, `eten_buiten`, `kleding`, `winkelen`, `uitjes`, `vervoer`, `eenmalig`, `overig`). |
+| `sensor.bank_<category>_periode` | Spent in that category this pay period, refunds subtracted. Attribute `transactions: [{date, amount, shop}]`, plus `period_start` / `period_end`. One per category in your rules (default: `betaalverzoek`, `wonen`, `vaste_lasten`, `boodschappen`, `bezorgd`, `eten_buiten`, `drogist_apotheek`, `kleding`, `winkelen`, `uitjes`, `vervoer`, `bankkosten`, `eenmalig`, `overig`). |
 | `sensor.bank_extra_inkomen` | Running total of income that isn't a salary, an allowance, a refund or a transfer between your own accounts, counted from the day you connected the bank. |
 | `sensor.<bank>_<account>_balance` | Booked balance per account (the available one if the bank gives no booked balance). |
 | `sensor.bank_next_payday` | This bank's salary-based pay period. See [the pay period](#the-pay-period). |
@@ -159,6 +159,16 @@ overig:
   Built in are `[fuel]`, `[public_transport]`, `[pharmacy]` and `[supermarket]`.
   A line `[fuel]: example station` adds to a group, or defines a new one:
   `[club]: example club, example sports`. Group lines aren't categories.
+- **The defaults** use national chains and generic words only, no local shops.
+  Most keywords are prefixes (`jumbo*`), so a glued store number (`JUMBO1234`) or
+  a plural (`restaurants`) still matches. There are lines for payment requests
+  (`betaalverzoek`: Tikkie, bunq.me; first, so a Tikkie for a dinner stays a
+  payment request), ordering in (`bezorgd`) apart from eating out, pharmacies and
+  drugstores (`drogist_apotheek`), bank fees and interest (`bankkosten`), and
+  public-transport tap payments (`ovpay`) under `vervoer`. Rules you never
+  edited switch to the new defaults in 0.13; edited rules get the four new lines
+  appended once, below your own lines (so yours still win, and you can delete
+  them).
 - No keyword matched? The card's merchant category code (MCC) decides when the
   bank provides one (groceries, restaurants, fuel…), otherwise it's `overig`.
 - Each line becomes a `sensor.bank_<category>_periode`. A new category also needs

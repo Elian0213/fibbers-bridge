@@ -700,8 +700,9 @@ async def test_settings_are_taken_over_once_from_every_entry(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     store = settings(hass)
-    assert store.categories == ["hobby", "boodschappen", "overig"]
-    assert [r.keyword for r in store.rules] == ["example shop", "club", "lidl"]
+    # The 0.13 default categories are appended once to the edited rules.
+    assert store.categories == ["hobby", "boodschappen", "betaalverzoek", "bezorgd", "drogist_apotheek", "bankkosten", "overig"]
+    assert [r.keyword for r in store.rules][:3] == ["example shop", "club", "lidl"]
     assert data.IBAN_ELSEWHERE in store.data["own_ibans"]
     assert data.IBAN_ELSEWHERE in hass.data[DOMAIN][HOUSEHOLD].own_ibans
     assert b.options["extra_own_ibans"] == data.IBAN_ELSEWHERE
