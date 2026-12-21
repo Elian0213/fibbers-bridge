@@ -44,7 +44,7 @@ from ..const import (
     OPT_SAVINGS_NAME,
     OPT_TIGHT_THRESHOLD,
 )
-from .coordinator import HOUSEHOLD, BankCoordinator, household, period_view
+from .coordinator import HOUSEHOLD, HOUSEHOLD_PERIOD, BankCoordinator, household, period_view
 from .logic import day_budget, fixed_costs, health, income, merchants, payday, savings
 from .logic.classify import Classified, matches_any
 from .logic.household import account_key, build
@@ -107,6 +107,7 @@ async def async_release(hass: HomeAssistant, entry_id: str | None) -> None:
     if banks.coordinators.pop(entry_id or "", None) is not None:
         if banks.host is not None and (gone := banks.host.config_entry.entry_id) == entry_id:
             banks.host = None
+            hass.data[DOMAIN].pop(HOUSEHOLD_PERIOD, None)
             async_handover(hass, gone)
         async_rebuild_household(hass)
     if not banks.coordinators:
@@ -259,6 +260,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     def _compute(self) -> HouseholdData:
         today = dt_util.now().date()
         d = self._derive(today)
+        self._share_period(d.period)
         self._remember(today, d.plan.budget(today))
         plan = day_budget.plan(d.plan.inputs, self._history, self._rebuild(today, d))
         today_view = day_budget.view(plan, today, d.spent)
@@ -279,6 +281,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             day_budget=today_view,
             health=self._health(plan, today_view, d.period, d.incomes, d.costs, d.saved, d.flows),
         )
+
+    def _share_period(self, period: payday.Period) -> None:
+        """Every entry's period-based numbers follow the household's period."""
+        store = self.hass.data[DOMAIN]
+        if store.get(HOUSEHOLD_PERIOD) == period:
+            return
+        store[HOUSEHOLD_PERIOD] = period
+        for member in self._banks.coordinators.values():
+            self.hass.loop.call_soon(member.rederive)
 
     def _rebuild(self, today: date, now: _Derived) -> dict[date, float]:
         """This week's and last week's days without a kept budget, as they ended."""
@@ -327,11 +338,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
         incomes += income.detect_allowances(self._unmatched_income(pairs.values()), today, host.is_holiday)
         main = income.main_earner(incomes, options.get(OPT_MAIN_EARNER))
-        period = income.household_period(today, main, host.payday_rule.day)
+        period = income.household_period(today, main, host.fallback_payday())
         if period.from_salary and main is not None:
             bounds = payday.period_bounds(list(main.starts), today, BANK_MAX_PERIODS)
         else:
-            bounds = payday.day_number_bounds(today, host.payday_rule.day, BANK_MAX_PERIODS)
+            bounds = payday.day_number_bounds(today, host.fallback_payday(), BANK_MAX_PERIODS)
 
         debits = self._debits(pairs.values())
         try:
@@ -404,7 +415,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         home = household(self.hass)
         # A late salary still ends the period: tomorrow, at the earliest.
         end = max(period.next_payday, today + timedelta(days=1)) - timedelta(days=1)
-        rule = main.payday if main else payday.PaydayRule(day=host.payday_rule.day)
+        rule = main.payday if main else payday.PaydayRule(day=host.fallback_payday())
         after_end = payday.next_payday_after(end + timedelta(days=1), rule, host.is_holiday)
         per_period = sum(i.amount or 0.0 for i in incomes)
         next_period = day_budget.NextPeriod(
@@ -497,7 +508,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         """The household's paydays from the next one up to and including the goal date."""
         if goal is None:
             return []
-        rule = main.payday if main else payday.PaydayRule(day=self._host.payday_rule.day)
+        rule = main.payday if main else payday.PaydayRule(day=self._host.fallback_payday())
         return payday.paydays_through(period.next_payday, goal.day, rule, self._host.is_holiday)
 
     def budget(

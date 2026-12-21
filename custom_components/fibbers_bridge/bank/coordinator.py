@@ -105,6 +105,7 @@ def issue_id(kind: str, entry: ConfigEntry) -> str:
 
 
 HOUSEHOLD = "household"  # hass.data[DOMAIN] key
+HOUSEHOLD_PERIOD = "household_period"  # the household's pay period, once known
 
 
 def household(hass: HomeAssistant) -> Household:
@@ -593,6 +594,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     # --- derive ----------------------------------------------------------------------
 
+    def fallback_payday(self) -> int:
+        """The payday's day number while no salary is known."""
+        return self._payday()
+
     def _payday(self) -> int:
         options = self.config_entry.options
         fallback = int(options.get(OPT_PAYDAY_DAY, DEFAULT_PAYDAY_DAY))
@@ -733,8 +738,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         self._view = _View(today=today, pairs=pairs, period=period)
 
-        # A late salary keeps the period open past the predicted payday.
-        start, end = period.start, max(period.next_payday, today + timedelta(days=1))
+        # The household's period when it's known, else this entry's own; a late
+        # salary keeps it open past the predicted payday.
+        shared: payday.Period = self.hass.data.get(DOMAIN, {}).get(HOUSEHOLD_PERIOD) or period
+        start, end = shared.start, max(shared.next_payday, today + timedelta(days=1))
         accounts = self._cache.get("accounts", {})
         balances = {
             key: (entry["balance"], entry.get("currency", "EUR"))

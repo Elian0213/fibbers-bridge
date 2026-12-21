@@ -167,10 +167,21 @@ household:
 
 ### The pay period
 
-A period starts on the day the salary is booked. A second salary within the
-*days between two salaries* of the last one (holiday pay, a correction) doesn't
-start a new period. Before any salary is seen, the period runs from the payday
-number to the day before the next one.
+The household has one pay period: from the main earner's salary to the day
+before their next one. Everything that works per period uses it: the day budget,
+the category sensors of every bank entry, `bank_periods`, `bank_query {period: n}`,
+the default range of `bank_transactions`, and the savings per period. A second
+earner's salary is income inside the period, not a boundary.
+
+Only the regular salary opens a period: a payment of at least 60% of the typical
+salary (the median of the last 12), at least 20 days (or the *days between two
+salaries*, when larger) after the last one. A bonus, holiday pay or an advance
+stays income inside the period; of two salary-like payments within those days,
+the one nearer the typical amount counts. Before any salary is seen, the period
+runs from the payday number to the day before the next one.
+
+`sensor.bank_next_payday` stays the entry's own salary: each person's next
+payday. Its `period_start` is the entry's own too.
 
 The next payday is predicted from the payday options:
 

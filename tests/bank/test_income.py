@@ -166,3 +166,35 @@ def test_each_owner_and_kind_is_its_own_allowance() -> None:
         ("Joint", "zorgtoeslag", 123),
         ("Person B", "zorgtoeslag", 123),
     ]
+
+
+def test_only_the_regular_salary_opens_a_period() -> None:
+    """A bonus three weeks after payday, an advance and holiday pay stay income
+    inside the period; the salary a few days after a bonus still starts it."""
+    paid = [
+        (date(2026, 9, 25), 3000.0),
+        (date(2026, 10, 9), 150.0),  # an advance
+        (date(2026, 10, 23), 3000.0),
+        (date(2026, 11, 13), 2500.0),  # a bonus, 21 days later
+        (date(2026, 11, 25), 3000.0),
+        (date(2026, 12, 18), 3000.0),  # December, paid early
+    ]
+    assert inc.regular_starts(paid) == [
+        date(2026, 9, 25),
+        date(2026, 10, 23),
+        date(2026, 11, 25),
+        date(2026, 12, 18),
+    ]
+    assert inc.regular_starts([]) == []
+
+
+def test_a_bonus_doesnt_split_the_household_period() -> None:
+    txs = [
+        {"d": "2026-11-25", "a": 3000.0, "shop": "Employer A", "text": "Salary"},
+        {"d": "2026-12-15", "a": 2900.0, "shop": "Employer A", "text": "Salary bonus"},
+        {"d": "2026-12-18", "a": 3000.0, "shop": "Employer A", "text": "Salary"},
+    ]
+    found = inc.expected(RULE_A, txs, date(2026, 12, 20), holiday)
+    assert found is not None
+    assert found.starts == (date(2026, 11, 25), date(2026, 12, 18))
+    assert inc.household_period(date(2026, 12, 20), found).start == date(2026, 12, 18)

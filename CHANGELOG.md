@@ -19,6 +19,16 @@ All notable changes to this project are documented here. This project adheres to
   transfer's `counterparty` is now the own account's name (`Savings Y`) rather
   than the raw name the bank gave.
 
+### B. The household numbers
+
+- **One pay period.** The household period (the main earner's salary to the day
+  before the next) drives the day budget, `bank_periods`, `bank_query {period}`,
+  savings per period, and now also every entry's category sensors and the
+  default range of `bank_transactions`. Only a payment of at least 60% of the
+  typical salary, 20 days or more after the last, opens a period. *Changed:* a
+  bonus, advance or holiday pay no longer starts a short period, and a second
+  earner's category sensors no longer run on their own salary.
+
 ## [0.12.2] — 2026-12-21
 
 ### Added

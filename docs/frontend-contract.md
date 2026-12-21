@@ -276,7 +276,10 @@ Per-day notes (`note_key` in `tomorrow`, `week_from_tomorrow.days`,
 
 `sensor.bank_<category>_periode` (and `_2`): `transactions` keeps
 `{date, amount, shop}` (spending positive, refunds negative) and adds `kind`
-(always `"expense"`) and `account` (the account's name as above):
+(always `"expense"`) and `account` (the account's name as above).
+`period_start` / `period_end` are the household's pay period (the main earner's
+salary to the day before the next), the same as `sensor.household_day_budget`'s
+`period`, on every bank entry:
 
 ```json
 {"date": "2026-11-29", "amount": 37.45, "shop": "Supermarket 0042", "kind": "expense", "account": "Joint"}

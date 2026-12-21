@@ -41,6 +41,11 @@ from .payday import (
 KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
 MEDIAN_OF = 6
+# A salary payment opens a household period only when it's at least this share of
+# the typical salary and this many days after the last one: a bonus, holiday pay
+# or an advance stays income inside the period.
+REGULAR_SHARE = 0.6
+SALARY_GAP_DAYS = 20
 
 ALLOWANCE_SOURCES = ("belastingdienst",)
 ALLOWANCE_NAMES = (
@@ -119,7 +124,10 @@ def expected(
         return None
     paid = payments(rule, transactions)
     amounts = dict(paid)
-    starts = tuple(salary_starts((d for d, _ in paid), rule.min_gap_days))
+    if rule.kind == "salary":
+        starts = tuple(regular_starts(paid, max(rule.min_gap_days, SALARY_GAP_DAYS)))
+    else:
+        starts = tuple(salary_starts((d for d, _ in paid), rule.min_gap_days))
     main = [round(amounts[d], 2) for d in starts]
     if starts:
         next_date = next_payday_after(starts[-1], rule.payday, is_holiday, rule.min_gap_days)
@@ -146,6 +154,27 @@ def expected(
         amount=amount,
         late=next_date < today,
     )
+
+
+def regular_starts(paid: list[tuple[date, float]], min_gap: int = SALARY_GAP_DAYS) -> list[date]:
+    """The days the regular salary came: payments of at least `REGULAR_SHARE` of
+    the typical amount, `min_gap` days apart; of two within the gap the one
+    nearer the typical amount counts (the later on a tie)."""
+    if not paid:
+        return []
+    typical = median(a for _, a in paid[-12:])
+    starts: list[tuple[date, float]] = []
+    for day, amount in paid:
+        if amount < REGULAR_SHARE * typical:
+            continue
+        if starts and (day - starts[-1][0]).days < min_gap:
+            if abs(amount - typical) <= abs(starts[-1][1] - typical):
+                previous = starts[-2][0] if len(starts) > 1 else None
+                if previous is None or (day - previous).days >= min_gap:
+                    starts[-1] = (day, amount)
+            continue
+        starts.append((day, amount))
+    return [d for d, _ in starts]
 
 
 def main_earner(incomes: Iterable[Income], chosen: str | None = None) -> Income | None:

@@ -321,6 +321,23 @@ async def test_queries_use_the_household_period_for_any_bank(
     ]
 
 
+async def test_every_entry_uses_the_household_period(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    """Person B is paid on the 1st, but B's category sensors and default
+    transactions follow Person A's period, like the day budget does."""
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    home = _household(hass)
+    for entry in entries:
+        data_ = entry.runtime_data.data
+        assert data_.period_start == home.period.start == date(2026, 12, 18)
+    states = [s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_periode")]
+    assert states and {s.attributes["period_start"] for s in states} == {"2026-12-18"}
+    budget = hass.states.get("sensor.household_day_budget").attributes["period"]
+    assert budget["start"] == "2026-12-18"
+
+
 async def test_household_options_only_on_the_host(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:
