@@ -1,0 +1,303 @@
+"""Normalise the bank's transactions and tell what each one is: spending, a
+refund, a reimbursement, an own or savings transfer, salary or extra income.
+
+No Home Assistant imports; unit-tested directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Set
+from dataclasses import dataclass
+from datetime import date, timedelta
+import hashlib
+import re
+from typing import Any
+
+from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
+from .merchants import SAVINGS_RE, clean_name, parse_time, savings_key, savings_number
+from .redact import redact
+from .rules import FALLBACK_CATEGORY, Rules, matches_any
+
+# Words in an incoming payment's description that mark it as salary.
+DEFAULT_SALARY_KEYWORDS = "salaris, loon, salary, wage, payroll"
+
+
+# --- transactions ------------------------------------------------------------------
+
+
+def _signed_amount(raw: dict[str, Any]) -> float | None:
+    """Negative for money out. The indicator decides; without one, the bank's own sign."""
+    try:
+        value = float((raw.get("transaction_amount") or {})["amount"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    indicator = raw.get("credit_debit_indicator")
+    if indicator == "DBIT":
+        return -abs(value)
+    if indicator == "CRDT":
+        return abs(value)
+    return value
+
+
+def iban(value: Any) -> str | None:
+    """`nl00 test 0000 0000 01` → `NL00TEST0000000001`; None for anything else."""
+    if isinstance(value, str) and (compact := value.replace(" ", "").upper()):
+        return compact
+    return None
+
+
+def _iban(identification: Any) -> str | None:
+    return iban(identification.get("iban")) if isinstance(identification, dict) else None
+
+
+def _party(raw: dict[str, Any], key: str) -> str:
+    party = raw.get(key)
+    if isinstance(party, dict) and isinstance(party.get("name"), str):
+        return party["name"].strip()
+    return ""
+
+
+def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Enable Banking transaction → the compact form we store.
+
+    Keys: `d` booking date (ISO), `a` signed amount (negative = money out),
+    `shop` counterparty name, `text` description, `iban` counterparty IBAN,
+    `mcc` merchant category code, and `t` the time (`HH:MM`) when the bank gives
+    one. Only booked transactions are kept: pending ones
+    reappear later as booked with another id and would be counted twice.
+    """
+    status = raw.get("status")
+    if status not in (None, "BOOK"):
+        return None
+    amount = _signed_amount(raw)
+    day = raw.get("booking_date") or raw.get("value_date") or raw.get("transaction_date")
+    if amount is None or not isinstance(day, str) or len(day) < 10:
+        return None
+    if amount < 0:
+        shop, counter_iban = _party(raw, "creditor"), _iban(raw.get("creditor_account"))
+    else:
+        shop, counter_iban = _party(raw, "debtor"), _iban(raw.get("debtor_account"))
+    info = raw.get("remittance_information") or []
+    if isinstance(info, str):
+        info = [info]
+    text = " ".join(str(i) for i in info if i).strip()
+    if not shop:
+        # Card payments at some banks only carry the merchant in the description.
+        shop = text[:60]
+    tx = {
+        "d": day[:10],
+        "a": money(amount),
+        "shop": shop[:80],
+        "text": text[:200],
+        "iban": counter_iban,
+        "mcc": raw.get("merchant_category_code"),
+    }
+    if time := parse_time(text, raw):
+        tx["t"] = time
+    return tx
+
+
+def _entry_reference(raw: dict[str, Any]) -> str | None:
+    value = raw.get("entry_reference")
+    return value if isinstance(value, str) and value else None
+
+
+def transaction_key(raw: dict[str, Any], tx: dict[str, Any]) -> str:
+    """`entry_reference` (stable per account), else a content hash.
+
+    Not `transaction_id`: Enable Banking says it may change between reads.
+    """
+    if ref := _entry_reference(raw):
+        return f"id:{ref}"
+    digest = hashlib.sha256(
+        "|".join(str(tx.get(k)) for k in ("d", "a", "shop", "text", "iban")).encode()
+    ).hexdigest()[:24]
+    return f"h:{digest}"
+
+
+def read_batch(raws: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """One read of an account → (transactions by key, keys it reports as cancelled).
+
+    The keys are stable across reads, so storing a batch over what's stored adds
+    nothing twice. Two genuinely identical transactions without bank ids in one
+    read (two coffees, same price, same day) keep both: the second gets `#2`.
+    """
+    rows: dict[str, dict[str, Any]] = {}
+    cancelled: set[str] = set()
+    seen_in_batch: dict[str, int] = {}
+    for raw in raws:
+        if raw.get("status") == "CNCL" and (ref := _entry_reference(raw)):
+            cancelled.add(f"id:{ref}")
+            continue
+        tx = normalize(raw)
+        if tx is None:
+            continue
+        key = transaction_key(raw, tx)
+        if key.startswith("h:"):
+            n = seen_in_batch.get(key, 0) + 1
+            seen_in_batch[key] = n
+            if n > 1:
+                key = f"{key}#{n}"
+        rows[key] = tx
+    for key in cancelled:
+        rows.pop(key, None)
+    return rows, cancelled
+
+
+# --- views for the sensors -----------------------------------------------------------
+
+
+@dataclass(slots=True)
+class Classified:
+    """Every transaction of the current accounts, with what it means."""
+
+    key: str
+    tx: dict[str, Any]
+    kind: str  # "spend" | "refund" | "reimbursement" | "own" | "savings" | "salary" | "extra_income"
+    category: str | None
+    source: str = "rule"  # or "override": the category was set by hand
+
+
+REFUND_DAYS = 120  # a refund comes from a counterparty paid within this many days
+REVERSAL_DAYS = 7  # or reverses a payment of the same amount this recently
+
+
+def _counterparty(tx: Mapping[str, Any]) -> str:
+    return tx.get("iban") or clean_name(tx.get("shop")).lower()
+
+
+def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
+    paid: dict[str, list[date]] = {}
+    amounts: dict[float, list[date]] = {}
+    for item in items:
+        if item.kind == "spend":
+            day = date.fromisoformat(item.tx["d"])
+            paid.setdefault(_counterparty(item.tx), []).append(day)
+            amounts.setdefault(money(-item.tx["a"]), []).append(day)
+    out = []
+    for item in items:
+        if item.kind != "refund":
+            out.append(item)
+            continue
+        day = date.fromisoformat(item.tx["d"])
+        same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(_counterparty(item.tx), ()))
+        reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
+        out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
+    return out
+
+
+def override(item: Classified, category: str) -> Classified:
+    """A category set by hand wins over the rules: money out is spending in it,
+    money in a refund to it."""
+    return Classified(item.key, item.tx, "spend" if item.tx["a"] < 0 else "refund", category, "override")
+
+
+def classify(
+    transactions: dict[str, dict[str, Any]],
+    *,
+    rules: Rules,
+    own_ibans: Set[str],
+    salary_keywords: list[str],
+    savings_ibans: frozenset[str] = frozenset(),
+    savings_keys: frozenset[str] = frozenset(),
+    savings_pattern: re.Pattern[str] = SAVINGS_RE,
+    own_names: Iterable[str] = (),
+) -> list[Classified]:
+    """Tell spending, refunds, own transfers, salary and extra income apart.
+    `own_names` are counterparties that are the household's own (a wallet,
+    another bank) by name: money to and from them is `own`, never spending.
+
+    Money in that matches a category is a `refund` only when it comes from a
+    counterparty that was paid before (within `REFUND_DAYS`) or reverses a
+    payment of the same amount (within `REVERSAL_DAYS`); otherwise it's a
+    `reimbursement`: a friend paying their share keeps the category for reporting
+    but isn't taken off the spending.
+
+    Transfers to or from the savings account of the goal (`savings_ibans` for a
+    linked one, `savings_keys` for one only known from transfers) are `savings`;
+    other own accounts, including any savings account a transfer names (found
+    with `savings_pattern`), are `own`. Neither is spending or income.
+    """
+    out: list[Classified] = []
+    names = list(own_names)
+    for key, tx in transactions.items():
+        counter = tx.get("iban")
+        number = savings_number(tx, savings_pattern)
+        if (counter and counter in savings_ibans) or (number and savings_key(number) in savings_keys):
+            out.append(Classified(key, tx, "savings", None))
+            continue
+        if (counter and counter in own_ibans) or number or (names and matches_any(tx, names)):
+            out.append(Classified(key, tx, "own", None))
+            continue
+        if tx["a"] < 0:
+            out.append(Classified(key, tx, "spend", rules.categorize(tx)))
+            continue
+        if matches_any(tx, salary_keywords):
+            out.append(Classified(key, tx, "salary", None))
+            continue
+        category = rules.categorize(tx)
+        if category != FALLBACK_CATEGORY:
+            # Money back from a shop we'd count as spending: a refund.
+            out.append(Classified(key, tx, "refund", category))
+        else:
+            out.append(Classified(key, tx, "extra_income", None))
+    return _refunds_or_reimbursements(out)
+
+
+def category_totals(
+    classified: list[Classified],
+    categories: list[str],
+    start: date,
+    end: date,
+    accounts: Mapping[str, str | None] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Per category: spent in [start, end) and the transactions behind it;
+    `accounts` names the account of each transaction key."""
+    lo, hi = start.isoformat(), end.isoformat()
+    result: dict[str, dict[str, Any]] = {c: {"total": 0.0, "transactions": []} for c in categories}
+    for item in sorted(classified, key=lambda c: (c.tx["d"], c.key)):
+        if item.kind not in SPEND_KINDS or not lo <= item.tx["d"] < hi:
+            continue
+        bucket = result.setdefault(item.category or FALLBACK_CATEGORY, {"total": 0.0, "transactions": []})
+        amount = -item.tx["a"]  # spending positive, refunds negative
+        bucket["total"] += amount
+        bucket["transactions"].append(
+            {
+                "date": item.tx["d"],
+                "amount": money(amount),
+                "shop": redact(item.tx["shop"]),
+                "kind": "expense",
+                "account": (accounts or {}).get(item.key),
+            }
+        )
+    for bucket in result.values():
+        bucket["total"] = money(bucket["total"])
+    return result
+
+
+def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
+    """Booked before available (available can include the overdraft), current first."""
+    order = ("ITBD", "CLBD", "XPCD", "ITAV", "CLAV", "OPBD", "OPAV", "INFO", "OTHR")
+    ranked = sorted(
+        balances,
+        key=lambda b: order.index(b.get("balance_type")) if b.get("balance_type") in order else 99,
+    )
+    for balance in ranked:
+        amount = balance.get("balance_amount") or {}
+        try:
+            return float(amount["amount"]), str(amount.get("currency") or DEFAULT_CURRENCY)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
+def fetch_window(today: date, last_sync: date | None, history_days: int) -> tuple[date, bool]:
+    """(date_from, longest) for the next transactions fetch.
+
+    The first fetch asks for as much history as the bank gives (up to
+    `history_days`); later ones only re-read the last week, which also catches
+    transactions a bank books a few days late.
+    """
+    if last_sync is None:
+        return today - timedelta(days=history_days), True
+    return min(last_sync, today) - timedelta(days=7), False

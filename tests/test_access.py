@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import pytest
-
-from homeassistant.core import Context, HomeAssistant, ServiceCall
-from homeassistant.exceptions import Unauthorized
-
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.runtime import bridge_data
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.exceptions import Unauthorized
 
 
 async def _setup(hass: HomeAssistant) -> str:
@@ -99,15 +98,15 @@ async def test_subscribe_to_an_unknown_notebook(hass: HomeAssistant, hass_ws_cli
     reply = await client.receive_json()
     assert not reply["success"]
     assert reply["error"]["code"] == "not_found"
-    assert not hass.data[DOMAIN].get("probe_subscribers")
+    assert not bridge_data(hass).probe_subscribers
 
 
 async def test_probe_fire_http_failure_is_a_ha_error(
     hass: HomeAssistant, hass_admin_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from custom_components.fibbers_bridge.philips import jointspace
+    from custom_components.fibbers_bridge.probe import notebook as probe
     from homeassistant.exceptions import HomeAssistantError
-
-    from custom_components.fibbers_bridge import jointspace, probe
 
     notebook = await _setup(hass)
 

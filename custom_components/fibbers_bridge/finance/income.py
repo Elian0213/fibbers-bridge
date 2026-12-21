@@ -1,0 +1,253 @@
+"""Income per person: when it last came, and when and how much comes next.
+
+An income rule matches incoming payments by keyword, against the counterparty
+or the description like a category rule. Payments within `min_gap_days` of the
+one before (holiday pay, a correction) belong to it. The next date follows the
+rule's `PaydayRule` from the last payment; the amount is the last one, or the
+median of the last six. An allowance is a rule of its own, by default on the
+20th and not moved off weekends.
+
+Allowances nobody configured are found by themselves: recurring monthly
+payments from the Belastingdienst (zorgtoeslag, huurtoeslag, …), one per account
+owner and kind, expected on the median day they came on.
+
+The household's pay period runs from the main earner's salary.
+
+No Home Assistant imports; unit-tested directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
+from statistics import median
+from typing import Any
+
+from .kinds import money
+from .payday import (
+    DEFAULT_RULE,
+    MIN_PERIOD_DAYS,
+    HolidayCheck,
+    PaydayRule,
+    Period,
+    next_payday_after,
+    no_holidays,
+    pay_period,
+    predicted_payday,
+    salary_starts,
+)
+from .rules import matches_any
+
+KINDS = ("salary", "allowance")
+AMOUNTS = ("last", "median")
+MEDIAN_OF = 6
+# A salary payment opens a household period only when it's at least this share of
+# the typical salary and this many days after the last one: a bonus, holiday pay
+# or an advance stays income inside the period.
+REGULAR_SHARE = 0.6
+SALARY_GAP_DAYS = 20
+
+ALLOWANCE_SOURCES = ("belastingdienst",)
+ALLOWANCE_NAMES = (
+    "zorgtoeslag",
+    "huurtoeslag",
+    "kinderopvangtoeslag",
+    "kindgebonden budget",
+    "voorlopige teruggaaf",
+)
+MONTHLY_GAP = (20, 45)  # days between the last two payments
+STOPPED_AFTER = 62  # days since the last payment
+
+
+@dataclass(slots=True, frozen=True)
+class IncomeRule:
+    person: str
+    keywords: tuple[str, ...]
+    payday: PaydayRule = DEFAULT_RULE
+    kind: str = "salary"
+    min_gap_days: int = MIN_PERIOD_DAYS
+    amount: str = "last"
+
+
+@dataclass(slots=True, frozen=True)
+class Income:
+    """One person's income: what came last and what's expected next."""
+
+    person: str
+    kind: str
+    payday: PaydayRule
+    starts: tuple[date, ...]  # each payment day, later ones within the gap left out
+    last_amount: float | None
+    next_date: date
+    amount: float | None  # expected
+    late: bool  # the expected day has passed without it
+    name: str | None = None  # a detected allowance: zorgtoeslag, huurtoeslag, …
+
+    @property
+    def last_date(self) -> date | None:
+        return self.starts[-1] if self.starts else None
+
+    def as_dict(self) -> dict[str, Any]:
+        last = self.last_date
+        return {
+            "person": self.person,
+            "kind": self.kind,
+            "last_date": last.isoformat() if last else None,
+            "last_amount": self.last_amount,
+            "next_date": self.next_date.isoformat(),
+            "amount": self.amount,
+            "late": self.late,
+            "name": self.name,
+        }
+
+
+def payments(rule: IncomeRule, transactions: Iterable[Mapping[str, Any]]) -> list[tuple[date, float]]:
+    """(day, amount) of the incoming payments the rule matches, oldest first;
+    payments on one day are summed."""
+    keywords = list(rule.keywords)
+    by_day: dict[date, float] = {}
+    for tx in transactions:
+        if tx["a"] > 0 and matches_any(tx, keywords):
+            day = date.fromisoformat(tx["d"])
+            by_day[day] = by_day.get(day, 0.0) + tx["a"]
+    return sorted(by_day.items())
+
+
+def expected(
+    rule: IncomeRule,
+    transactions: Iterable[Mapping[str, Any]],
+    today: date,
+    is_holiday: HolidayCheck = no_holidays,
+) -> Income | None:
+    """The income a rule finds; None for a rule without keywords."""
+    if not rule.keywords:
+        return None
+    paid = payments(rule, transactions)
+    amounts = dict(paid)
+    if rule.kind == "salary":
+        starts = tuple(regular_starts(paid, max(rule.min_gap_days, SALARY_GAP_DAYS)))
+    else:
+        starts = tuple(salary_starts((d for d, _ in paid), rule.min_gap_days))
+    main = [money(amounts[d]) for d in starts]
+    if starts:
+        next_date = next_payday_after(starts[-1], rule.payday, is_holiday, rule.min_gap_days)
+    else:
+        next_date = next(
+            day
+            for offset in range(3)
+            if (day := predicted_payday(today.year, today.month + offset, rule.payday, is_holiday))
+            >= today
+        )
+    if not main:
+        amount = None
+    elif rule.amount == "median":
+        amount = money(median(main[-MEDIAN_OF:]))
+    else:
+        amount = main[-1]
+    return Income(
+        person=rule.person,
+        kind=rule.kind,
+        payday=rule.payday,
+        starts=starts,
+        last_amount=main[-1] if main else None,
+        next_date=next_date,
+        amount=amount,
+        late=next_date < today,
+    )
+
+
+def regular_starts(paid: list[tuple[date, float]], min_gap: int = SALARY_GAP_DAYS) -> list[date]:
+    """The days the regular salary came: payments of at least `REGULAR_SHARE` of
+    the typical amount, `min_gap` days apart; of two within the gap the one
+    nearer the typical amount counts (the later on a tie)."""
+    if not paid:
+        return []
+    typical = median(a for _, a in paid[-12:])
+    starts: list[tuple[date, float]] = []
+    for day, amount in paid:
+        if amount < REGULAR_SHARE * typical:
+            continue
+        if starts and (day - starts[-1][0]).days < min_gap:
+            if abs(amount - typical) <= abs(starts[-1][1] - typical):
+                previous = starts[-2][0] if len(starts) > 1 else None
+                if previous is None or (day - previous).days >= min_gap:
+                    starts[-1] = (day, amount)
+            continue
+        starts.append((day, amount))
+    return [d for d, _ in starts]
+
+
+def main_earner(incomes: Iterable[Income], chosen: str | None = None) -> Income | None:
+    """The salary that starts the household's period: the chosen person's, else
+    the largest expected one."""
+    salaries = [i for i in incomes if i.kind == "salary"]
+    if chosen and (picked := next((i for i in salaries if i.person == chosen), None)):
+        return picked
+    return max(salaries, key=lambda i: i.amount or 0.0, default=None)
+
+
+def household_period(today: date, main: Income | None, fallback_day: int = DEFAULT_RULE.day) -> Period:
+    """From the main earner's last salary to their next one; the day-number period
+    (on `fallback_day`) while no salary is known."""
+    if main is None or not main.starts:
+        start, end = pay_period(today, fallback_day)
+        return Period(start, end, from_salary=False)
+    return Period(main.starts[-1], main.next_date, late=main.late)
+
+
+def arrives(income: Income, today: date) -> date:
+    """When to count on it: its expected day, or tomorrow when it's late."""
+    return max(income.next_date, today + timedelta(days=1))
+
+
+def upcoming(incomes: Iterable[Income], today: date, until: date) -> list[Income]:
+    """Incomes with a known amount expected after today up to `until`, soonest first."""
+    found = [i for i in incomes if i.amount and arrives(i, today) <= until]
+    return sorted(found, key=lambda i: arrives(i, today))
+
+
+def allowance_name(tx: Mapping[str, Any]) -> str | None:
+    """`zorgtoeslag`, `toeslag` for another Belastingdienst payment, None otherwise."""
+    if tx["a"] <= 0 or not matches_any(tx, list(ALLOWANCE_SOURCES)):
+        return None
+    return next((n.replace(" ", "_") for n in ALLOWANCE_NAMES if matches_any(tx, [n])), "toeslag")
+
+
+def detect_allowances(
+    received: Iterable[tuple[str, Mapping[str, Any]]],
+    today: date,
+    is_holiday: HolidayCheck = no_holidays,
+) -> list[Income]:
+    """Recurring Belastingdienst payments in `(owner, transaction)`: at least two,
+    about a month apart, the last within two months."""
+    groups: dict[tuple[str, str], dict[date, float]] = {}
+    for owner, tx in received:
+        if (name := allowance_name(tx)) is not None:
+            day = date.fromisoformat(tx["d"])
+            paid = groups.setdefault((owner, name), {})
+            paid[day] = paid.get(day, 0.0) + tx["a"]
+    out = []
+    for (owner, name), paid in sorted(groups.items()):
+        days = sorted(paid)
+        if len(days) < 2 or (today - days[-1]).days > STOPPED_AFTER:
+            continue
+        if not MONTHLY_GAP[0] <= (days[-1] - days[-2]).days <= MONTHLY_GAP[1]:
+            continue
+        rule = PaydayRule(day=int(median(d.day for d in days[-MEDIAN_OF:])))
+        amounts = [money(paid[d]) for d in days]
+        next_date = next_payday_after(days[-1], rule, is_holiday, MONTHLY_GAP[0])
+        out.append(
+            Income(
+                person=owner,
+                kind="allowance",
+                payday=rule,
+                starts=tuple(days),
+                last_amount=amounts[-1],
+                next_date=next_date,
+                amount=money(median(amounts[-MEDIAN_OF:])),
+                late=next_date < today,
+                name=name,
+            )
+        )
+    return out

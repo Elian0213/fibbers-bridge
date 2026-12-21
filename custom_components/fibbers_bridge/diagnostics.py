@@ -1,8 +1,9 @@
-"""Diagnostics for a Philips Ambilight source.
+"""Diagnostics for a Philips Ambilight source or a bank.
 
-Download this from the device page to see, at a glance, whether the bridge can
-reach the TV, what colour it last read, and how the running sync is faring —
-without turning on debug logging. Credentials are redacted.
+A Philips source shows whether the bridge can reach the TV, what colour it last
+read and how the running sync is faring; credentials are redacted. A bank shows
+the shape of its data (counts, dates, flags, the last error) and nothing a
+statement holds.
 """
 
 from __future__ import annotations
@@ -20,12 +21,22 @@ from .const import (
     CONF_PRIVATE_KEY,
     CONF_REDIRECT_URL,
     CONF_SESSION_ID,
-    DOMAIN,
     KIND_BANK,
-    OPT_OWN_IBANS,
-    OPT_RULES,
+    KIND_HOUSEHOLD,
+    OPT_ACCOUNT_ROLES,
+    OPT_ALLOWANCE_MATCH,
+    OPT_ALLOWANCE_PERSON,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_INCOME_MATCH,
+    OPT_JOINT_NAME,
+    OPT_MAIN_EARNER,
+    OPT_PERSON_NAME,
     OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
 )
+from .runtime import bridge_data
 
 # same keys core philips_js redacts from /system
 TO_REDACT = {
@@ -38,7 +49,8 @@ TO_REDACT = {
 }
 
 # A bank entry's diagnostics must be safe to paste in a GitHub issue: no key, no
-# session, no IBANs or account ids, no amounts or counterparties.
+# session, no IBANs or account ids, no names, amounts or counterparties. The
+# transaction database isn't included at all.
 BANK_TO_REDACT = {
     CONF_PRIVATE_KEY,
     CONF_SESSION_ID,
@@ -49,9 +61,19 @@ BANK_TO_REDACT = {
     "name",  # the holder, on entries that kept it
     "uid",
     "identification_hash",
-    OPT_OWN_IBANS,
     OPT_SAVINGS_ACCOUNT,  # an account's identification hash
+    OPT_ACCOUNT_ROLES,  # keyed by them
     CONF_REDIRECT_URL,  # may hold the user's own HA address
+    OPT_PERSON_NAME,
+    OPT_MAIN_EARNER,
+    OPT_ALLOWANCE_PERSON,
+    OPT_INCOME_MATCH,  # employers' names
+    OPT_ALLOWANCE_MATCH,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
+    OPT_JOINT_NAME,  # can be a person's name
 }
 
 
@@ -62,10 +84,11 @@ async def async_get_config_entry_diagnostics(
     from homeassistant.components.diagnostics import async_redact_data  # noqa: PLC0415
 
     if entry.data.get(CONF_KIND) == KIND_BANK:
-        return _bank_diagnostics(entry, async_redact_data)
+        return _bank_diagnostics(hass, entry, async_redact_data)
+    if entry.data.get(CONF_KIND) == KIND_HOUSEHOLD:
+        return {"options": async_redact_data(dict(entry.options), BANK_TO_REDACT), "household": _household_diagnostics(entry)}
 
-    store = hass.data.get(DOMAIN, {})
-    source = store.get("sources", {}).get(entry.entry_id)
+    source = getattr(entry, "runtime_data", None)
 
     syncs = [
         {
@@ -76,7 +99,7 @@ async def async_get_config_entry_diagnostics(
             "sent": sync.sent_count,
             "errors": sync.error_count,
         }
-        for target, sync in store.get("syncs", {}).items()
+        for target, sync in bridge_data(hass).syncs.items()
         if source is not None and sync.source.entry_id == entry.entry_id
     ]
 
@@ -96,16 +119,15 @@ async def async_get_config_entry_diagnostics(
     }
 
 
-def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
-    """Shape of the data, not its contents: counts, dates and errors only."""
+def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> dict[str, Any]:
+    """Shape of the data, not its contents: counts, dates, flags and errors only."""
     coordinator = getattr(entry, "runtime_data", None)
     data = getattr(coordinator, "data", None)
     return {
         "entry_data": redact(dict(entry.data), BANK_TO_REDACT),
         "options": redact(
-            {k: v for k, v in entry.options.items() if k != OPT_RULES}, BANK_TO_REDACT
+            dict(entry.options), BANK_TO_REDACT
         ),
-        "rules_lines": len((entry.options.get(OPT_RULES) or "").splitlines()),
         "accounts": [
             {"type": a.get("cash_account_type"), "currency": a.get("currency")}
             for a in entry.data.get(CONF_ACCOUNTS) or []
@@ -117,10 +139,44 @@ def _bank_diagnostics(entry: ConfigEntry, redact: Any) -> dict[str, Any]:
             "last_error": data.last_error,
             "valid_until": data.valid_until.isoformat() if data.valid_until else None,
             "period": [data.period_start.isoformat(), data.period_end.isoformat()],
-            "transactions_per_category": {
-                c: len(b.get("transactions", [])) for c, b in data.categories.items()
-            },
-            "has_savings": data.savings is not None,
             "balances": len(data.balances),
+            "pay_period": _period_flags(data),
         },
+    }
+
+
+def _period_flags(data: Any) -> dict[str, Any] | None:
+    """How this entry's pay period was worked out; flags and counts only."""
+    period = data.period
+    if period is None:
+        return None
+    return {
+        "from_salary": period.from_salary,
+        "late": period.late,
+        "override": period.override,
+        "periods_seen": data.periods_seen,
+    }
+
+
+def _household_diagnostics(entry: ConfigEntry) -> dict[str, Any] | None:
+    """How the household was worked out: counts and flags only."""
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None or coordinator.data is None:
+        return None
+    home = coordinator.home
+    data = coordinator.data
+    return {
+        "persons": len(home.persons),
+        "accounts_by_role": {role: len(home.keys(role)) for role in ("person", "joint", "savings")},
+        "incomes": [
+            {"kind": i.kind, "seen": len(i.starts), "late": i.late} for i in data.incomes
+        ],
+        "transactions_per_category": {c: len(b.get("transactions", [])) for c, b in data.categories.items()},
+        "main_earner_known": data.main is not None,
+        "period_from_salary": data.period.from_salary,
+        "fixed_costs": len(data.fixed_costs),
+        "has_goal": data.savings["goal"] is not None,
+        "budget_days_kept": len(data.plan.history),
+        "explanation": data.day_budget["explanation_key"],
+        "verdict": data.health["verdict"],
     }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "fibbers_bridge"
+PLATFORMS = ["sensor"]
 
 # The Home Assistant core Apple TV integration whose connected pyatv object we
 # borrow. We never depend on it being installed — every lookup degrades gracefully.
@@ -121,6 +122,8 @@ ATV_KEYS = {
 
 CONF_KIND = "kind"
 KIND_BANK = "enable_banking"
+KIND_HOUSEHOLD = "household"  # the one entry for what the bank entries share
+HOUSEHOLD_UNIQUE_ID = "household"
 
 CONF_APPLICATION_ID = "application_id"
 CONF_PRIVATE_KEY = "private_key"  # the PEM text; stays in the config entry
@@ -138,13 +141,54 @@ OPT_SAVINGS_ACCOUNT = "savings_account"
 OPT_PAYDAY_ENTITY = "payday_entity"
 OPT_PAYDAY_DAY = "payday_day"
 OPT_UPDATE_HOURS = "update_hours"
-OPT_RULES = "rules"
-OPT_SALARY_KEYWORDS = "salary_keywords"
-OPT_OWN_IBANS = "own_ibans"
+OPT_PAYDAY_SHIFT = "payday_shift"
+OPT_HOLIDAY_COUNTRY = "holiday_country"
+OPT_DECEMBER_DAY = "december_day"
+OPT_DECEMBER_WEEKDAY = "december_weekday"
+OPT_SAVINGS_PATTERN = "savings_pattern"
+# The partner this entry is, and the role of each account (options step "person")
+OPT_PERSON_NAME = "person_name"
+OPT_ACCOUNT_ROLES = "account_roles"
+OPT_INCOME_MATCH = "income_match"
+OPT_INCOME_MIN_GAP_DAYS = "income_min_gap_days"
+OPT_INCOME_AMOUNT = "income_amount"
+OPT_ALLOWANCE_MATCH = "allowance_match"
+OPT_ALLOWANCE_DAY = "allowance_day"
+OPT_ALLOWANCE_PERSON = "allowance_person"
+# The household entry's options
+OPT_GOAL_AMOUNT = "goal_amount"
+OPT_GOAL_DATE = "goal_date"
+OPT_MAIN_EARNER = "main_earner"
+OPT_SAVINGS_ANCHOR_AMOUNT = "savings_anchor_amount"
+OPT_SAVINGS_ANCHOR_DATE = "savings_anchor_date"
+OPT_TIGHT_THRESHOLD = "tight_threshold"
+OPT_JOINT_NAME = "joint_account_name"
+OPT_SAVINGS_NAME = "savings_account_name"
+
+OPT_TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far off its row's average is flagged
+OPT_TABLE_MIN = "table_threshold_min"  # and at least this much
+
+# The household entry's lists, as config subentries.
+SUB_CATEGORY = "category"
+SUB_AMOUNT_RULE = "amount_rule"
+SUB_STORE = "store"
+SUB_OWN_ACCOUNT = "own_account"
+SUB_SAVINGS_ACCOUNT = "savings_account"
+SUB_FIXED_COST = "fixed_cost"
+
 
 NO_SAVINGS_ACCOUNT = "none"
 DEFAULT_PAYDAY_ENTITY = "input_datetime.salarisdag"
 DEFAULT_PAYDAY_DAY = 25
+DEFAULT_PAYDAY_SHIFT = "previous"
+DEFAULT_HOLIDAY_COUNTRY = "NL"  # when Home Assistant has no country set
+DEFAULT_DECEMBER_DAY = 0  # 0: the same day as the other months
+DEFAULT_DECEMBER_WEEKDAY = "none"
+DEFAULT_ALLOWANCE_DAY = 20
+DEFAULT_INCOME_AMOUNT = "last"
+DEFAULT_JOINT_NAME = "Joint"
+DEFAULT_SAVINGS_NAME = "Savings"
+DEFAULT_TIGHT_THRESHOLD = 10  # a day budget below this is tight
 # PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
 # which leaves room for a manual bank_refresh; 6 h is the floor.
 DEFAULT_UPDATE_HOURS = 8
@@ -153,10 +197,13 @@ MAX_UPDATE_HOURS = 24
 MIN_REFRESH_GAP_S = 3600  # bank_refresh within this of the last read is refused
 
 BANK_STORAGE_VERSION = 1
-BANK_HISTORY_DAYS = 400  # what the first fetch asks for, and what we keep
+BANK_HISTORY_DAYS = 400  # what the first fetch asks for
+BANK_MAX_PERIODS = 13  # salary periods (and months) bank_periods and bank_query reach back
+BANK_DOCS_URL = "https://github.com/Elian0213/fibbers-bridge/blob/main/docs/BANKING.md"
 CONSENT_MARGIN_S = 300  # ask the bank for a little less than its maximum
 DEFAULT_CONSENT_DAYS = 90  # when the bank doesn't say how long it allows
 REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends
 MAX_KEY_FILE_BYTES = 32 * 1024
 ISSUE_CONSENT_EXPIRING = "consent_expiring"
 ISSUE_KEY_REJECTED = "key_rejected"
+

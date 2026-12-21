@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.fibbers_bridge.philips import remote
+from custom_components.fibbers_bridge.philips.macros import _validate_args
+from custom_components.fibbers_bridge.probe import notebook
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-
-from custom_components.fibbers_bridge import probe, remote
-from custom_components.fibbers_bridge.macros import _validate_args
 
 
 @pytest.mark.parametrize(
@@ -30,13 +30,14 @@ async def test_bad_key_steps(hass: HomeAssistant, steps) -> None:
 
 
 def test_macro_int_arg_not_a_number() -> None:
-    with pytest.raises(ServiceValidationError, match="index"):
+    with pytest.raises(ServiceValidationError) as exc:
         _validate_args({"index": {"type": "int", "min": 0, "max": 5}}, {"index": "abc"})
+    assert exc.value.translation_key == "macro_arg_not_int"
 
 
 async def _notebook(hass: HomeAssistant) -> str:
     hass.data.setdefault("fibbers_bridge", {})
-    journal = probe.get_journal(hass)
+    journal = notebook.get_journal(hass)
     await journal.ensure_loaded()
     journal._save = lambda: None
     return journal.create("n", None, None)["id"]
@@ -53,7 +54,7 @@ async def _notebook(hass: HomeAssistant) -> str:
 async def test_probe_fire_missing_stimulus_fields(hass: HomeAssistant, kind, stimulus) -> None:
     nb = await _notebook(hass)
     with pytest.raises(ServiceValidationError):
-        await probe.fire(hass, nb, kind=kind, entry_id="x", stimulus=stimulus)
+        await notebook.fire(hass, nb, kind=kind, entry_id="x", stimulus=stimulus)
 
 
 async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
@@ -65,7 +66,8 @@ async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
         pass
 
     hass.services.async_register("test", "strict", handler, schema=vol.Schema({vol.Required("x"): int}))
-    with pytest.raises(ServiceValidationError, match="test.strict"):
-        await probe.fire(
+    with pytest.raises(ServiceValidationError) as exc:
+        await notebook.fire(
             hass, nb, kind="service", stimulus={"domain": "test", "service": "strict", "data": {}}
         )
+    assert exc.value.translation_key == "probe_service_invalid"

@@ -610,7 +610,8 @@ bank_transactions:
   name: Bank transactions
   description: >-
     Return the stored transactions with their category and kind (spend, refund,
-    own, salary, extra_income). Reads the local copy only; never calls the bank.
+    own, savings, salary, extra_income), time and account. Reads the local copy
+    only; never calls the bank.
   fields:
     entry_id:
       name: Bank
@@ -621,7 +622,9 @@ bank_transactions:
           integration: fibbers_bridge
     start_date:
       name: From
-      description: First day (default the start of the current pay period).
+      description: >-
+        First day (default the start of the current pay period, or all history with
+        a limit).
       required: false
       selector:
         date:
@@ -631,3 +634,335 @@ bank_transactions:
       required: false
       selector:
         date:
+    account:
+      name: Account
+      description: Only this account, by the last digits of its IBAN or its uid.
+      required: false
+      selector:
+        text:
+    limit:
+      name: Limit
+      description: At most this many, newest first.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 2000
+          mode: box
+    before:
+      name: Before
+      description: Only transactions older than this date, or after the transaction with this id (paging).
+      required: false
+      selector:
+        text:
+
+bank_query:
+  name: Bank query
+  description: >-
+    Sum transactions over a range, filtered and grouped by up to two dimensions.
+    Spending counts positive, refunds negative. Reads the local copy only.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    range:
+      name: Range
+      description: >-
+        A pay period (period: 0 is this one, -1 the one before), the last N days
+        or months, or a start and end date. Default this pay period.
+      required: false
+      example: '{"period": 0}'
+      selector:
+        object:
+    kinds:
+      name: Kinds
+      description: Default spend and refund.
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - spend
+            - refund
+            - own
+            - savings
+            - salary
+            - extra_income
+    categories:
+      name: Categories
+      description: Only these categories.
+      required: false
+      selector:
+        text:
+          multiple: true
+    exclude_categories:
+      name: Leave out categories
+      description: Not these categories.
+      required: false
+      selector:
+        text:
+          multiple: true
+    accounts:
+      name: Accounts
+      description: Only these accounts, by key, uid or the last digits of the IBAN.
+      required: false
+      selector:
+        text:
+          multiple: true
+    search:
+      name: Search
+      description: Text in the counterparty or description, any case.
+      required: false
+      selector:
+        text:
+    group_by:
+      name: Group by
+      description: Up to two dimensions.
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - day
+            - week
+            - month
+            - period
+            - category
+            - shop
+            - store
+            - account
+            - kind
+    order:
+      name: Order
+      description: total (largest first) or key.
+      required: false
+      default: total
+      selector:
+        select:
+          options:
+            - total
+            - key
+    month_basis:
+      name: Month basis
+      description: paid (default) groups month by booking date; due groups a fixed cost's payment by the month it was for.
+      required: false
+      default: paid
+      selector:
+        select:
+          options:
+            - paid
+            - due
+    sign:
+      name: Sign
+      description: flow (default) keeps the booked sign; saved counts transfers into savings positive.
+      required: false
+      default: flow
+      selector:
+        select:
+          options:
+            - flow
+            - saved
+    fill:
+      name: Fill
+      description: A zero row for every day, week, month or period in the range without transactions.
+      required: false
+      default: false
+      selector:
+        boolean:
+    limit:
+      name: Limit
+      description: At most this many rows.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+
+bank_budget:
+  name: Bank budget
+  description: >-
+    The household's pay period and savings goal, optionally for another goal
+    amount or date, with what-if projections per daily amount.
+  fields:
+    entry_id:
+      name: Bank
+      description: Has no effect; the budget is the household's.
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    goal_amount:
+      name: Goal
+      description: Instead of the configured goal; 0 for none.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          mode: box
+    goal_date:
+      name: Goal date
+      description: Instead of the configured goal date; after today.
+      required: false
+      selector:
+        date:
+    per_day:
+      name: What-if per day
+      description: Daily spending amounts to project to the goal date (up to 10).
+      required: false
+      example: "[30, 45, 60]"
+      selector:
+        object:
+
+bank_periods:
+  name: Bank periods
+  description: >-
+    Income, fixed costs, variable spending, savings and categories per household
+    pay period, oldest first.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry's accounts (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    count:
+      name: Periods
+      description: How many (default 6).
+      required: false
+      default: 6
+      selector:
+        number:
+          min: 1
+          max: 13
+          mode: box
+
+bank_accounts:
+  name: Bank accounts
+  description: >-
+    Return the accounts with their balances, including own savings accounts that
+    transfers name but that aren't linked, and which one holds the savings goal.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+
+bank_day_budget:
+  name: Bank day budget
+  description: >-
+    The household's day budget as a date sees it: that day, the next, the week
+    after it and the week before, with how it's worked out. Admin only.
+  fields:
+    date:
+      name: Date
+      description: Default today. Earlier days show the budget as it was then.
+      required: false
+      selector:
+        date:
+
+bank_savings:
+  name: Bank savings
+  description: >-
+    The household's savings: the balance, in and out per month, and each
+    withdrawal with the largest spending in the three days after it, what it was
+    probably for. Admin only.
+  fields:
+    months:
+      name: Months
+      description: How many, up to 13 (default 12).
+      required: false
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 13
+          mode: box
+
+bank_set_savings_account:
+  name: Set savings account
+  description: >-
+    Choose the savings account of the goal: a linked account or one from
+    bank_accounts. Transfers to and from it count as saving. Admin only.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    account:
+      name: Account
+      description: The key from bank_accounts.
+      required: true
+      selector:
+        text:
+
+bank_add_rule:
+  name: Add category rule
+  description: >-
+    Add a keyword to a category's line in the rules. Admin only.
+  fields:
+    entry_id:
+      name: Bank
+      description: Only this bank entry (default all).
+      required: false
+      selector:
+        config_entry:
+          integration: fibbers_bridge
+    category:
+      name: Category
+      description: For example boodschappen.
+      required: true
+      selector:
+        text:
+    keyword:
+      name: Keyword
+      description: Matches the counterparty or the description, whole words.
+      required: true
+      selector:
+        text:
+
+bank_set_category:
+  name: Set a transaction's category
+  description: Sets the category of one transaction by its id. It wins over the rules and survives a re-sync. Leave category empty to clear it.
+  fields:
+    transaction_id:
+      name: Transaction
+      description: The transaction's id (from fibbers_bridge/transactions or recent_transactions).
+      required: true
+      selector:
+        text:
+    category:
+      name: Category
+      description: A category key from the rules; empty clears the override.
+      required: false
+      selector:
+        text:
+
+bank_rename_savings_account:
+  name: Rename a savings account
+  description: Names an own savings account as transactions and cards show it. An empty name goes back to the default.
+  fields:
+    account:
+      name: Savings account
+      description: Its id from fibbers_bridge/savings_accounts.
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      description: The new name; empty for the default.
+      required: false
+      selector:
+        text:

@@ -9,11 +9,10 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from custom_components.fibbers_bridge.const import CONF_SYSTEM, DOMAIN
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PIN, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-
-from custom_components.fibbers_bridge.const import CONF_SYSTEM, DOMAIN
 
 
 def _fake_hub(*, pairing: bool = True) -> MagicMock:

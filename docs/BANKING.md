@@ -1,25 +1,35 @@
-# Bank import (Enable Banking)
+# Bank and household (Enable Banking)
 
-Fibbers Bridge can read your bank's balances and transactions and turn them into
+Fibbers Bridge reads your bank's balances and transactions and turns them into
 the sensors the [Fibbers finance cards](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md)
 read. It goes through [Enable Banking](https://enablebanking.com), a PSD2
 aggregator whose restricted mode reads accounts you link yourself, free. The
 consent covers balances and transactions only; nothing here can move money.
 Transactions are stored and categorised in your Home Assistant.
 
-## What you get
+Every sensor attribute, service and websocket command, with fields and results,
+is in [API.md](API.md). This page is how to set it up and how it works.
 
-| Entity | What it is |
+## Two kinds of entry
+
+- **Bank**: one Enable Banking login, so one person. Its sensors are the
+  balance of each account, extra income, this person's next payday, and the
+  diagnostics *Last sync*, *Bank access ends* and *reads today* per account.
+- **Household**: exactly one. The first bank adds it by itself (it's also in the
+  *Add integration* menu if you removed it). It holds what the banks share: the
+  goal and the money settings (its options), the lists of categories, amount
+  rules, store brands, own accounts elsewhere, savings account names and
+  fixed-cost corrections (its subentries), and the household sensors:
+
+| Entity | |
 | --- | --- |
-| `sensor.bank_<category>_periode` | Spent in that category this pay period, refunds subtracted. Attribute `transactions: [{date, amount, shop}]`, plus `period_start` / `period_end`. One per category in your rules (default: `wonen`, `vaste_lasten`, `boodschappen`, `eten_buiten`, `kleding`, `winkelen`, `uitjes`, `vervoer`, `eenmalig`, `overig`). |
-| `sensor.spaarrekening` | Savings account balance, with `last_withdrawal`, `months: [{month, in, out}]` (last 12), `today_in`, `today_out`. |
-| `sensor.bank_extra_inkomen` | Running total of income that isn't salary, a refund or a transfer between your own accounts, counted from the day you connected the bank. |
-| `sensor.<bank>_<account>_balance` | Booked balance per account (the available one if the bank gives no booked balance). |
-| *Last sync* / *Bank access ends* | Diagnostic timestamps; *Last sync* has a `last_error` attribute. |
+| `sensor.household_day_budget` | What's left to spend today. See [the day budget](#the-day-budget). |
+| `sensor.household_money_health` | `good`, `almost` or `attention`. See [money health](#money-health). |
+| `sensor.household_savings` | The savings and the pace to the goal. See [savings](#savings-and-the-goal). |
+| `sensor.bank_<category>_periode` | Spent in that category this pay period, over every bank, refunds subtracted. One per category. |
 
-Those first three are exactly the [Fibbers sensor contract](https://github.com/Elian0213/fibbers-home-assistant/blob/main/docs/finance.md#sensor-contract),
-so with the Fibbers `packages/finance.yaml` installed the finance page fills in
-by itself.
+Two partners at two banks are two bank entries and one household: transfers
+between all their accounts are internal, and there's one day budget for both.
 
 ## Setup
 
@@ -61,55 +71,376 @@ It's stored in your browser only.
    key, that it belongs to the application, and that the redirect URL is allowed.
 4. Pick your **country** and **bank**. A new tab opens at your bank: approve
    access there. When the bank sends you back, the tab closes and the bank is
-   added.
+   added. The first bank also adds the *Household* entry, with the default
+   categories (named in Home Assistant's language) and store brands.
+5. A partner at another bank, or a second login at the same bank: add another
+   **Bank**. It joins the same household.
 
-### 4. Tune it (optional)
+## Bank options
 
-**Settings → Devices & services → Fibbers Bridge → your bank → Configure:**
+**Settings → Devices & services → Fibbers Bridge → the bank → Configure** has two
+pages. Saving reloads that bank entry; it doesn't read the bank.
+
+*Bank and sync*
 
 | Option | Default | |
 | --- | --- | --- |
-| Savings account | the first savings (SVGS) account | Feeds `sensor.spaarrekening`; its transactions don't count as spending. |
-| Payday helper | `input_datetime.salarisdag` | The pay period runs from payday to the day before the next one, the same as the cards. An `input_number` (1–31) or date sensor works too. |
-| Payday (if no helper) | 25 | |
+| Payday helper | `input_datetime.salarisdag` | A date here that is at least 12 days after the last salary and not in the past overrides this bank's predicted next payday. Before a salary is seen, its day of the month starts the period. An `input_number` (1–31) or a date sensor works too. |
 | Read the bank every | 8 h | 6–24 h. See [rate limits](#rate-limits). |
-| Category rules | Dutch merchants | See below. |
-| Salary keywords | `salaris, loon, salary, wage, payroll` | Incoming payments with these words are salary, not extra income. |
-| Other own IBANs | — | Your accounts at *other* banks, so transfers to them aren't spending. |
 
-Changing options re-sorts the stored transactions right away, without reading the
-bank again.
+*Person, accounts and income*
 
-## Category rules
+| Option | Default | |
+| --- | --- | --- |
+| Name | the bank's name | Who this login belongs to, as cards show it. |
+| A role per account | savings for SVGS accounts, else personal | *Personal current account*, *Joint account* or *Savings account*. |
+| Salary keywords | `salaris, loon, salary, wage, payroll` | Incoming payments with these words are this person's salary. Use the employer's name when the salary lands in the joint account. |
+| Payday | 25 | Day of the month the salary is due. |
+| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
+| Payday in December | 0 (the same day) | For example 19. |
+| December weekday | any day | *Friday*: the Friday on or before the December day. |
+| Days between two salaries | 12 | A payment this soon after the salary (holiday pay, a correction) belongs to it. |
+| Expected salary | the last one | Or the median of the last six. |
+| Allowance keywords / day / for | — / 20 / this person | A regular allowance (a benefit, a pension): its own day, never moved off a weekend. |
 
-One line per category, `category: keyword, keyword, …`:
+An employer that pays on the 25th, the working day before a weekend or holiday,
+and in December on the Friday on or before the 19th: *Payday* 25, *Payday on a
+weekend or holiday* the working day before, *Payday in December* 19, *December
+weekday* Friday.
 
-```text
-boodschappen: albert heijn, jumbo, lidl, aldi, plus, picnic
-eten_buiten: thuisbezorgd, uber eats, mcdonald, restaurant
-vervoer: ns, shell, q-park, uber
-huisdieren: dierenarts, pets place      # a category of your own
-overig:
-```
+## Household options
 
-- A keyword matches the counterparty's name or the payment description, in any
-  case, as a whole word: `ns` matches "NS Groep" but not "Hornbach".
-- Lines are tried top to bottom; the **first match wins**. Put specific keywords
-  (`uber eats`) above general ones (`uber`).
-- No keyword matched? The card's merchant category code (MCC) decides when the
-  bank provides one (groceries, restaurants, fuel…), otherwise it's `overig`.
-- Each line becomes a `sensor.bank_<category>_periode`. A new category also needs
-  its helpers in the Fibbers package: copy an existing one.
-- Money coming back from a shop that matches a category is a **refund** and is
-  subtracted from that category.
-- Other incoming money is extra income unless it matches a salary keyword or
-  comes from one of your own IBANs. A salary without *salaris*/*loon* in the
-  description, or Tikkie repayments, count as extra income until you add a
-  keyword for them (salary keywords, or a category line for refunds).
+**Settings → Devices & services → Fibbers Bridge → Household → Configure**, one
+page. Saving applies right away: every bank sorts its transactions again and the
+household recomputes, without a reload and without a bank read.
+
+| Option | Default | |
+| --- | --- | --- |
+| Savings goal / Goal date | — | The savings you want on that date. 0 turns the goal off. |
+| Savings account of the goal | the first savings (SVGS) account | Transfers to and from it are saving (kind `savings`), never spending or income. A linked account, or one that only shows up in transfers. |
+| Main earner | the largest salary | Whose salary starts the household's pay period. |
+| Public holidays of | Home Assistant's country, else NL | Which holidays move a payday and show in the day budget. Holiday names follow Home Assistant's language where the [holidays](https://pypi.org/project/holidays/) package has it. |
+| Savings on a date / That date | — | Only without a linked savings account: its balance on a date. |
+| Tight below | 10 | A day budget under this is marked *tight*. |
+| Joint account name | Joint | What transactions and incomes call the joint account. |
+| Savings account name | Savings | Put before a savings account's letter: `Savings X`. |
+| Savings account pattern | see [savings accounts](#savings-accounts-that-arent-linked) | Finds own savings accounts in transfers. |
+| Spending table: flag from / and at least | 25 % / 10 | A cell of the spending table further than both from its row's average is flagged. |
+
+## Household lists
+
+The lists are subentries of the Household entry: **Settings → Devices &
+services → Fibbers Bridge → Household** shows each list, with **Add** and, per
+item, **Reconfigure** and **Delete**. A change applies right away, like the
+options. Adding or deleting a category also adds or drops its
+`sensor.bank_<category>_periode`, which reloads the Household entry once.
+
+### Category
+
+| Field | |
+| --- | --- |
+| Name | The label cards show; also gives the key (`Hobby` → `hobby`), which stays when you rename it. |
+| Icon | An `mdi:` icon. |
+| Keywords | Words in the counterparty or the description. See [how matching works](#how-matching-works). |
+| Order | Display order, and the tie-break between keywords of the same length. |
+
+Example: *Hobby*, `mdi:palette`, keywords `example shop`, `craft*`, order 25.
+
+A new household gets these categories, with keywords for national chains and
+generic words (no local shops): `betaalverzoek` (payment requests: Tikkie,
+bunq.me), `wonen`, `vaste_lasten`, `boodschappen`, `bezorgd` (ordering in),
+`eten_buiten`, `drogist_apotheek`, `kleding`, `winkelen`, `uitjes`, `vervoer`,
+`bankkosten`, `eenmalig` and `overig`. Edit or delete any of them. `overig` is
+always there: it's where everything nothing else matched goes.
+
+### Amount rule
+
+| Field | |
+| --- | --- |
+| Category | Where matching payments go. |
+| Keywords | As for a category. |
+| Exact amounts | Payments of exactly these amounts (without sign). |
+| From / To | Or a range, both ends included. |
+
+Example: *Hobby*, keyword `example shop`, exact amount `12.50`: the monthly
+12.50 at Example Shop goes to Hobby, while its other payments follow the
+keywords.
+
+### Store brand
+
+| Field | |
+| --- | --- |
+| Brand | The name queries group by. |
+| Words in the shop name | Whole words of the counterparty name. |
+
+Example: *Example Market*, words `example market`, `exmkt`. Used by queries and
+the cards grouped by store; the first matching brand wins. A name without a
+brand falls back to the cleaned shop name (`BCK*Example Bakery fil 3615` →
+`Example Bakery`). A new household gets the Dutch supermarket brands.
+
+### Own account elsewhere
+
+| Field | |
+| --- | --- |
+| Name | How you call it. |
+| Names or IBANs | Counterparty names or IBANs that are this account. |
+
+Example: *Wallet*, `example wallet`, `NL00TEST0000000009`. Money to and from it
+is an own transfer (`kind: own`), not spending or income. **Spending made from
+that account is invisible**: the bridge only sees the top-up leave. Link that
+bank if you want its spending counted.
+
+### Savings account name
+
+| Field | |
+| --- | --- |
+| Savings account | One of the household's savings accounts, linked or found in transfers. |
+| Name | What transactions call it (`transfer_account`, `counterparty`, `account`). |
+
+Example: the account shown as *Savings X* becomes *Holiday*. Delete the item to
+go back to the default name. Cards do the same through
+`bank_rename_savings_account`.
+
+### Fixed cost correction
+
+| Field | |
+| --- | --- |
+| Name | The name to show. |
+| Found as | The name it was found under; empty: the same as *Name*. |
+| Leave out | Drop it from the fixed costs. |
+| Day of the month / Amount | Both: a fixed cost of its own. |
+| Whose | Optional, for one you add. |
+
+Examples:
+
+- *Example Streaming*, *Leave out* on: no longer a fixed cost.
+- *Phone*, found as *Example Telecom*: shown as Phone.
+- *Gym*, day 5, amount 30.00, whose Person A: added. Debits whose counterparty
+  contains `gym` pay it.
+
+## How matching works
+
+Each transaction of a current account is, in this order:
+
+1. **savings**: to or from the savings account of the goal;
+2. **own**: to or from another own account: any account a bank entry links, any
+   savings account a transfer names, or an *own account elsewhere*;
+3. **spend**: any other money out, with a category;
+4. **salary**: money in that matches anyone's salary or allowance keywords;
+5. **refund** or **reimbursement**: other money in that matches a category;
+6. **extra_income**: the rest.
+
+The category of a payment:
+
+1. **Amount rules** first: the first whose keyword and amount match.
+2. Then the **longest matching keyword** of any category, whatever the order:
+   `uber eats` (ordering in) beats `uber` (transport). Between keywords of the
+   same length, the category with the lower *Order* wins.
+3. No keyword? The card's merchant category code (MCC), when the bank gives one
+   and that category exists (groceries, restaurants, fuel…).
+4. Otherwise `overig`.
+
+A keyword matches the counterparty name or the description, in any case, as a
+whole word: `ns` matches "NS Groep" but not "Hornbach". A trailing `*` matches
+the start of a word: `jumbo*` matches `JUMBO1234` and `restaurant*` matches
+`restaurants`. `&` matches with or without spaces, and `BCK*SHOP` reads as
+`BCK SHOP`.
+
+Money back that matches a category is a **refund**, subtracted from that
+category, only when it comes from a counterparty paid in the last 120 days or is
+the same amount as a payment in the last 7 days. Otherwise it's a
+**reimbursement** (a friend paying their share): it keeps the category for
+reporting but isn't taken off the spending.
+
+A one-off a rule can't fix: set that transaction's category by hand with
+`bank_set_category` (or a card that calls it). It's kept in the database, wins
+over the rules and survives a re-sync.
 
 To see how transactions were sorted, call `fibbers_bridge.bank_transactions` in
-**Developer tools → Actions** (it returns each transaction's `category` and
-`kind`).
+**Developer tools → Actions**: each row has `kind`, `category` and
+`category_source`.
+
+## The pay period
+
+The household has one pay period: from the main earner's salary to the day
+before their next one. Everything that works per period uses it: the day budget,
+the category sensors, `bank_periods`, `bank_query {period: n}`, the default range
+of `bank_transactions`, and savings per period. A second earner's salary is
+income inside the period, not a boundary.
+
+Only the regular salary opens a period: a payment of at least 60% of the typical
+salary (the median of the last 12), at least 20 days (or the *days between two
+salaries*, when larger) after the last one. A bonus, holiday pay or an advance
+stays income inside the period; of two salary-like payments within those days,
+the one nearer the typical amount counts. Before any salary is seen, the period
+runs from the main earner's payday number to the day before the next one.
+
+The next payday is predicted from the person's payday options:
+
+1. Day *Payday* of the month (the last day in a shorter month); in December
+   *Payday in December*, when set.
+2. With *December weekday* Friday, December moves back to the Friday on or before
+   that day.
+3. A weekend day or a public holiday moves it to the working day before, the one
+   after, or not at all.
+
+`sensor.bank_next_payday` is per bank, from that person's own salary. The payday
+helper overrides it. A salary that's later than predicted keeps the period open,
+with `late: true`.
+
+### Income per person
+
+Every bank has a salary rule (its keywords and payday options) and, optionally,
+an allowance. For each, the bridge finds the payments, the last date and amount,
+and the next expected date and amount (the last one or the median of the last
+six). An income whose expected day passed without it is *late*.
+
+Allowances nobody configured are found by themselves: monthly payments from the
+Belastingdienst into a personal or the joint current account (zorgtoeslag,
+huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf; any
+other is `toeslag`). One per account owner and kind, with `person` the partner
+or the *Joint account name*. It needs at least two payments 20 to 45 days apart,
+the last within two months, so a yearly tax refund or a stopped allowance doesn't
+count. It's expected on the median day it came on (a weekend or holiday moves it
+to the working day before), at the median of the last six amounts. Payments an
+*Allowance keywords* rule already matches aren't found twice.
+
+## Fixed costs
+
+A counterparty (its IBAN, else its cleaned name) is a fixed cost when its last
+three debits are 26–35 days apart, within 10 % (at least 2) of each other, and the
+last is at most 45 days old. It falls due on the day of the month it was last
+paid, for the median amount. The weekly supermarket isn't one; rent, insurance
+and subscriptions are.
+
+For the pay period the household makes one list of every expected payment:
+
+- `paid` when a debit came within 10 days of the expected day. Failing that, a
+  debit of the same counterparty up to 20 days off, for an amount up to 30%
+  different (a price change), pays it too, with `amount_changed`.
+- `late` once the expected day is more than 3 days past without a payment.
+- `open` otherwise.
+
+A payment expected just before the period belongs to it while unpaid. The day
+budget, money health and the `fixed_costs_due` / `fixed_costs_summary`
+attributes all read that list. Spending on a fixed cost is `fixed` in
+`bank_periods`; the rest is variable. Correct what's found with
+[fixed cost corrections](#fixed-cost-correction).
+
+## The day budget
+
+`sensor.household_day_budget` is what's left to spend today. It's worked out from
+the balances of the personal and joint current accounts, never the savings:
+
+```text
+money now     = current accounts + variable spending today
+until income  = (money now − fixed costs due before the next income) / days until it
+after income  = (income − fixed costs due before the following one
+                 − savings still needed this period) / days until the following one
+next period   = (expected income − a month of fixed costs − savings per payday) / its days
+```
+
+The next income is whichever comes first: either partner's salary or an
+allowance. Savings still needed this period come off the first income in the
+period (or the money now, when no other income comes before the period ends).
+From tomorrow on, today's leftover is spread over the days left, so money not
+spent today moves forward and an overspend comes off the following days.
+
+Each day gets a note (`income_expected`, `tight`, `holiday` or `normal`) and today
+an explanation (`until_income`, `over_budget`, `carried_over`, …), as keys with
+params that the cards put into words. The keys: [API.md](API.md#keys-and-params).
+
+Each day's budget is kept in the database, so last week compares spending with
+the budget that applied then. A day of this week or last week without a kept
+budget (before the database existed, or while Home Assistant was down) is
+rebuilt: the same sum, from the transactions up to its end and the balances
+rolled back to then, with today's settings.
+
+**When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
+"over", and its spending shows apart. Last week's budget, days over and the
+money-health week signal only look at the days that had a budget.
+
+## Money health
+
+`sensor.household_money_health` is `attention` with any bad signal, `almost` with
+any warning, else `good`.
+
+| Signal | Level |
+| --- | --- |
+| Last week under / over its budget | ok / warn, bad when over by more than a quarter |
+| Today over | warn |
+| Savings on track / behind the goal | ok / warn, bad when short by more than a quarter of the goal |
+| Fixed costs covered / open | ok / bad when the current accounts can't pay the fixed costs still due |
+| An income late | warn, bad after a week |
+
+Advice is two or three items, the largest amount at stake first: cover the fixed
+costs, keep to a daily amount until a date, save on payday, stop taking money
+out of savings.
+
+## Savings and the goal
+
+`sensor.household_savings` is the balance of the linked savings accounts. Without
+one, it's *Savings on a date* plus the transfers to and from savings after that
+date.
+
+With a goal it shows the progress, what each of the main earner's paydays until
+the goal date must add, and where the pace of the last six months ends:
+
+```text
+avg_per_payday         = (net in − out of the last six complete months) / 6
+projected_at_goal_date = savings + paydays_left × avg_per_payday
+shortfall              = max(0, goal − projected_at_goal_date)
+needed_per_payday      = max(0, goal − savings) / paydays_left
+```
+
+Months before the first deposit count as zero and the current month doesn't
+count. It also keeps twelve months of in, out, net and balance.
+
+### Savings accounts that aren't linked
+
+An own savings account that only shows up in transfers (*Oranje Spaarrekening
+X11112222* in a description) is found by the *Savings account pattern*: a
+regular expression, matched in any case against the counterparty and the
+description, whose capture groups are the account number. The default,
+`(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b`,
+finds any account written as *Spaarrekening*, *Oranje Spaarrekening* or *Savings
+account* with 5 to 10 digits (an optional letter in front). Such an account is
+named after its letter (`Savings X`) until you give it a
+[name](#savings-account-name). Transfers to it are kind `savings` when it's the
+savings account of the goal, else `own`.
+
+## Queries
+
+Breakdowns and history are services and websocket commands that cards call with
+the parameters they need. They read the stored transactions, never the bank.
+Fields and results: [API.md](API.md#bank-and-household).
+
+| | |
+| --- | --- |
+| `bank_query` | Sum transactions over a range, filtered and grouped by up to two of day, week, month, period, category, shop, store, account, kind |
+| `fibbers_bridge/spending_table` | Spending per category per month or pay period, with totals, averages and flags |
+| `bank_periods` | Income, fixed costs, variable spending and savings per pay period, and this period against the previous one over as many days |
+| `bank_day_budget` | The day budget as another date sees it |
+| `bank_savings` | Savings per month, and withdrawals with what they were probably for |
+| `bank_budget` | The period and the goal, for another goal too, with what-ifs |
+| `bank_transactions`, `fibbers_bridge/transactions` | Stored transactions, a page at a time |
+| `bank_accounts`, `fibbers_bridge/savings_accounts` | Accounts with balances and roles; every savings account |
+
+```yaml
+# Groceries per store this pay period
+action: fibbers_bridge.bank_query
+data:
+  categories: [boodschappen]
+  group_by: [store]
+```
+
+| Question | Data |
+| --- | --- |
+| Spending per day this period | `group_by: [day]`, `order: key` |
+| Top 10 shops last period | `range: {period: -1}`, `group_by: [shop]`, `limit: 10` |
+| Per category per month, last 13 months | `range: {months: 13}`, `group_by: [month, category]`, `order: key` |
+| Not yet categorised, last 7 days | `range: {days: 7}`, `categories: [overig]`, `group_by: [shop]` |
+| Income per period | `range: {months: 6}`, `kinds: [salary, extra_income]`, `group_by: [period]` |
 
 ## How it behaves
 
@@ -119,18 +450,33 @@ To see how transactions were sorted, call `fibbers_bridge.bank_transactions` in
   counted twice once they book. A booking the bank later cancels is dropped.
 - **No double counting.** Transactions are matched on the bank's
   `entry_reference`, which stays the same across reads and re-authorisations
-  (`transaction_id` doesn't), or on their content when the bank gives none.
+  (`transaction_id` doesn't), or on their content when the bank gives none. A
+  joint account two banks link is stored once.
 - **Balances** are the booked balance, not the "available" one that includes an
   overdraft limit.
-- **Restarts don't cost bank reads.** Transactions are kept in a private
+- **Restarts don't cost bank reads.** Transactions are kept in
+  [the database](#the-database), the read stamps and balances in a private
   `.storage/fibbers_bridge.bank.<entry>` file. After a restart the sensors come
-  back from it, and the next read is due an interval after the *last* one, not
-  after the restart.
+  back from them, and the next read is due an interval after the *last* one.
 - **When the bank is down** the sensors keep their last values, and *Last sync*
-  shows the error in its `last_error` attribute. Your finance page doesn't go
-  blank. A failed read counts as a read: the next try waits for the interval too.
-- **New pay period.** At midnight and whenever the payday helper changes, the
-  sensors are recalculated from the stored data. No bank read is needed.
+  shows the error in its `last_error` attribute. A failed read counts as a read:
+  the next try waits for the interval too.
+- **New day, new pay period.** At midnight and whenever the payday helper
+  changes, everything is recalculated from the stored data, without a bank read.
+
+### The database
+
+Every bank shares one SQLite file, `fibbers_bridge.db` in your Home Assistant
+configuration directory. It holds:
+
+- the booked transactions of every linked account (date, amount, counterparty
+  name and IBAN, description, card category, time), keyed by account and
+  transaction;
+- the categories you set by hand;
+- the day budget of every day, for last week's comparison.
+
+Nothing is pruned. Home Assistant backups include it. Removing a bank deletes
+the transactions of its accounts (those another bank also links stay).
 
 ### Renewing access
 
@@ -150,38 +496,47 @@ bank's maximum. *Bank access ends* shows the date.
 ### Rate limits
 
 PSD2 lets banks refuse more than **4 automatic reads a day** per account. The
-default 8-hour interval uses 3, which leaves one for
-`fibbers_bridge.bank_refresh`. That service is admin only and refuses a read
-within an hour of the last one. When a bank does say "limit reached", the bridge
-stops reading for that round, keeps the last values and tries again at the next
-interval.
+default 8-hour interval uses 3, which leaves one for `fibbers_bridge.bank_refresh`.
+That service is admin only and skips a bank read less than an hour ago. Each
+account's *reads today* diagnostic sensor counts the day's reads. When a bank does
+say "limit reached", the bridge stops reading for that round, keeps the last
+values and tries again at the next interval.
 
 ## Security & privacy
 
 - **The private key** is read once from the upload, which Home Assistant then
   deletes. It has to be an unencrypted RSA key of 2048–4096 bits; only the key
-  itself is stored (re-encoded as PKCS8, without whatever else the file held), in
-  the config entry like every integration's credentials. It's never shown in the
-  UI, logged or included in diagnostics, and only signs one-hour tokens for
-  `api.enablebanking.com`. Your Home Assistant backups contain it, so keep them as
-  safe as the `.pem` file.
+  itself is stored (re-encoded as PKCS8), in the config entry like every
+  integration's credentials. It's never shown in the UI, logged or included in
+  diagnostics, and only signs one-hour tokens for `api.enablebanking.com`. Your
+  Home Assistant backups contain it, so keep them as safe as the `.pem` file.
 - **The redirect** has to be HTTPS. It carries Home Assistant's own signed `state`
   plus a random value tied to the setup dialog, so a callback only completes the
   flow that started it. Error text from the bank is never shown as-is.
-- **Who can see what.** `bank_refresh` and `bank_transactions` are admin only. The
-  category sensors' `transactions` attribute (date, amount, shop) is in Home
-  Assistant's state like any attribute, so every user of your Home Assistant can
-  read it. It's kept out of the recorder, so the history database holds no copy of
-  your statements; balances do get long-term statistics.
+- **Masking.** Everything the frontend reads (transaction items, the category
+  sensors' transactions, `bank_transactions`) masks every IBAN to country and
+  last 4 (`NL..1234`) and savings numbers to their letter and last 4, and drops
+  card numbers, terminal ids and transaction references. The raw text stays in
+  the database only.
+- **Who can see what.** Writes and most queries are admin only. Any logged-in
+  user can call `fibbers_bridge/transactions`, `categories`, `spending_table` and
+  `savings_accounts`, and read every sensor's attributes (recent transactions,
+  category transactions, fixed costs, incomes and the names you chose), like any
+  entity in Home Assistant. List attributes are kept out of the recorder, so the
+  history database holds no copy of your statements; balances do get long-term
+  statistics.
 - **Stored data** stays in Home Assistant. Account holder names and addresses that
   banks return aren't kept; the stored transactions do hold counterparty names and
   IBANs, because categorising needs them. Entity ids use a hash, never an IBAN.
-- **Diagnostics** contain counts, dates and the last error message only: no key,
-  session, application id, IBANs, amounts or shop names. The error message is the
-  bank's or Enable Banking's own text; glance at it before attaching to an issue.
-- **Removing the bank** deletes the stored transactions and closes the Enable
-  Banking session, which revokes the consent at your bank where the bank allows it.
-  You can also revoke access at any time in your bank's app.
+- **Diagnostics** contain counts, dates, flags (how the pay period and the
+  household were worked out) and the last error message only: no key, session,
+  application id, IBANs, names, amounts, goal or shop names, and nothing from the
+  database. The error message is the bank's or Enable Banking's own text; glance
+  at it before attaching to an issue.
+- **Logs** never contain IBANs, balances or descriptions.
+- **Removing the bank** deletes its stored transactions and closes the Enable
+  Banking session, which revokes the consent at your bank where the bank allows
+  it. You can also revoke access at any time in your bank's app.
 
 ## Troubleshooting
 
@@ -191,11 +546,15 @@ interval.
 | *Didn't accept this application ID with this key* | The ID and key belong to different applications, or the app was deleted. |
 | *This redirect URL isn't in the application's allowed redirect URLs* | Edit the application in the Control Panel and add the URL shown, exactly. |
 | *Use the My Home Assistant redirect (the default), or …* | The redirect must be My Home Assistant or your own `https://…/auth/external/callback`. |
-| `bank_refresh`: *read less than an hour ago* | Wait the minutes it names; see [rate limits](#rate-limits). |
+| `bank_refresh` says `skipped_hourly_limit` | Wait `retry_in_min` minutes; see [rate limits](#rate-limits). |
 | *Last sync* `last_error`: *Stopped after 50 pages* | The bank returned more history than one read takes. Recent transactions are complete; the oldest history of that first read stays missing. |
 | *The bank returned none of this entry's accounts* (re-authorising) | You approved with a different login. Re-authorise with the original one, or add the other login as a new bank. |
 | *The application isn't active yet* | Use **Activate by linking accounts** in the Control Panel. |
 | *The bank returned no accounts* | Restricted mode only returns accounts you linked in the Control Panel. Link them there, then add the bank again. |
 | Browser lands on a My Home Assistant page | Set your instance address at my.home-assistant.io (step 2). |
-| Two banks | Each bank is its own entry with its own balance sensors. The Fibbers category sensors use fixed names, so only the first bank feeds the finance page as-is; the second bank's get a `_2` suffix. Add those to the package's `sensor.uitgaven_*` templates if you want both counted. |
-| An existing `sensor.bank_*_periode` | If you had your own import under these names, remove it first. Otherwise the bridge's sensors get a `_2` suffix. |
+| *The Fibbers Bridge household isn't set up or has nothing yet* | Add **Household** from the *Add integration* menu, or wait for the first bank read. |
+| A payment lands in the wrong category | Add a keyword to the right category (a longer one wins), or an amount rule; for a one-off, `bank_set_category`. |
+| A salary counts as extra income | Add the employer's name or a word from the description to *Salary keywords* on the person's page. |
+| The day budget is very high before the next income | It spreads what's on the current accounts until the next income. Move money you don't mean to spend to savings, or set the account's role to *Savings account*. |
+| An existing `sensor.bank_*_periode` | If you had your own sensors under these names, remove them first. Otherwise the bridge's get a `_2` suffix. |
+| `sensor.bank_next_payday_2`, `sensor.bank_extra_inkomen_2` | Expected: the second bank's per-person sensors. |

@@ -3,6 +3,105 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] — 2026-12-21
+
+The finance household: pay periods from the salary, a Household entry with lists
+in the Home Assistant UI, a day budget, money health, savings and a goal, and the
+queries and transactions the Fibbers finance cards read. Builds on 0.9.0.
+
+The 0.11, 0.12 and 0.13 pre-releases are withdrawn, and so is the earlier 0.10.0.
+There is no upgrade path from them or from 0.9.0: remove the bank entries (and
+a Household entry, if there is one) and add the banks again; history comes back
+from the bank's first read. HACS doesn't offer 0.10.0 as an update to 0.12 or
+0.13: pick it under *Redownload*.
+
+### Added
+
+- **Household entry.** Exactly one, added by the first bank. It owns the
+  household options (goal amount and date, savings account of the goal, main
+  earner, holiday country, savings on a date, tight threshold, joint and savings
+  account names, savings account pattern, spending-table thresholds) and the
+  household sensors.
+- **Lists as subentries.** Categories (name, icon, keywords, order), amount rules
+  (exact amounts or a range), store brands, own accounts elsewhere (by name or
+  IBAN), savings account names and fixed-cost corrections (rename, leave out,
+  add), each a list with add, edit and delete. A new household gets the default
+  categories, named in Home Assistant's language, and the Dutch supermarket
+  brands.
+- **Matching.** Amount rules first, then the longest matching keyword wins,
+  whatever the order; `*` at the end matches the start of a word; the MCC code
+  when no keyword matches; else `overig`. New default categories `betaalverzoek`,
+  `bezorgd`, `drogist_apotheek` and `bankkosten`.
+- **Pay periods from the salary.** The household's period runs from the main
+  earner's salary to the day before the next one; only a payment of at least 60%
+  of the typical salary, 20 days or more after the last, opens one. The next
+  payday is predicted from the payday, weekend/holiday shift, holiday country and
+  December options; the payday helper overrides it.
+- **Income per person.** Each bank is one person, with salary keywords, payday
+  rules, the expected amount and an optional allowance. Belastingdienst
+  allowances (zorgtoeslag, huurtoeslag, …) are found without configuring them.
+- **Fixed costs** found in the transactions, with one schedule per period:
+  `paid`, `open` or `late`, a changed amount still counts as paid.
+- **`sensor.household_day_budget`**: what's left to spend today until the next
+  income, with tomorrow, the week from tomorrow, this week, last week against the
+  budgets that applied, the period, the incomes, the fixed costs
+  (`fixed_costs_due`, `fixed_costs_summary`) and an explanation key.
+- **`sensor.household_money_health`**: `good`, `almost` or `attention`, with
+  signals and advice as keys with params.
+- **`sensor.household_savings`**: the savings, twelve months of history, the goal
+  and the pace to it (`avg_per_payday`, `projected_at_goal_date`, `shortfall`).
+- **Category sensors on the household**: `sensor.bank_<category>_periode` per
+  category, over every bank, for the household's period.
+- **Per bank**: `sensor.bank_next_payday`, a `…_reads_today` diagnostic per
+  account, and `recent_transactions` (the newest 25) on each balance sensor.
+- **Transactions for cards.** One item shape (`id`, `counterparty`, `title`,
+  `note`, `category`, `category_label`, `category_source`, `kind`,
+  `transfer_account`, `account`) for `recent_transactions`,
+  `fibbers_bridge/transactions` (any logged-in user, paged) and
+  `bank_transactions` (paged with `before`, `has_more`).
+- **Queries**: `bank_query` (sum over a range, filtered, grouped by up to two
+  dimensions, `sign`, `fill`, `month_basis`), `bank_periods` (with a
+  like-for-like comparison), `bank_day_budget`, `bank_savings`, `bank_budget`
+  (goal what-ifs), `bank_accounts`, and the websocket commands
+  `fibbers_bridge/spending_table`, `categories` and `savings_accounts` for any
+  logged-in user.
+- **Writes**: `bank_set_category` / `fibbers_bridge/set_category` (one
+  transaction's category, kept across re-syncs), `bank_rename_savings_account` /
+  `fibbers_bridge/rename_savings_account`, `bank_set_savings_account`,
+  `bank_add_rule`.
+- **`bank_refresh` results** per bank: `read`, `skipped_hourly_limit` (with
+  `retry_in_min`), `refused` or `error`, with today's reads; also over the
+  websocket.
+- **Refunds and reimbursements.** Money back is a refund only from a counterparty
+  paid in the last 120 days, or the same amount within 7 days; otherwise a
+  `reimbursement`, kept out of the spending.
+- **Own accounts.** Transfers between every account of every bank, own accounts
+  elsewhere and savings accounts that only transfers name are internal.
+- **The transaction database** `fibbers_bridge.db` (SQLite) in the configuration
+  directory, shared by every bank: history isn't pruned, and each day's budget
+  and every hand-set category are kept.
+- **Privacy masking** everywhere the frontend reads: IBANs to country and last 4,
+  savings numbers masked, card numbers, terminal ids and references dropped.
+- **Translated errors and labels.** Every action error is a translated
+  `ServiceValidationError`; category and allowance labels are backend
+  translations (`selector.category`, `selector.allowance`). Dutch translations.
+
+### Changed
+
+- Bank options are two pages: *Bank and sync* (read interval, payday helper) and
+  *Person, accounts and income* (name, account roles, salary, payday, allowance).
+  Category rules, own IBANs, the savings account and the holiday country moved
+  to the Household entry; the 0.9.0 values aren't carried over.
+- Household settings and lists apply without a reload and without a bank read;
+  only adding or removing a category reloads the Household entry.
+- `sensor.spaarrekening` is replaced by `sensor.household_savings`.
+- Transactions move from `.storage` into the database; the `.storage` file keeps
+  read stamps, balances and the extra-income tally.
+- `bank_transactions` returns the transaction items instead of raw rows.
+- Diagnostics add how the household and the pay period were worked out (counts
+  and flags only).
+- `manifest.json` requires `holidays`.
+
 ## [0.9.0] — 2026-12-20
 
 Your bank on the Fibbers finance page. Pairs with Fibbers' `packages/finance.yaml`.

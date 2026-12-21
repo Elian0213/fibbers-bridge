@@ -1,0 +1,179 @@
+"""The household entry's options and subentries, read once per change into plain values.
+
+Subentries are the lists a person edits: categories (with their keywords), amount
+rules, store brands, own accounts elsewhere, savings account names and fixed-cost
+corrections.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date
+import logging
+import re
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.util import dt as dt_util
+
+from ..const import (
+    DEFAULT_HOLIDAY_COUNTRY,
+    DEFAULT_JOINT_NAME,
+    DEFAULT_SAVINGS_NAME,
+    DEFAULT_TIGHT_THRESHOLD,
+    NO_SAVINGS_ACCOUNT,
+    OPT_GOAL_AMOUNT,
+    OPT_GOAL_DATE,
+    OPT_HOLIDAY_COUNTRY,
+    OPT_JOINT_NAME,
+    OPT_MAIN_EARNER,
+    OPT_SAVINGS_ACCOUNT,
+    OPT_SAVINGS_ANCHOR_AMOUNT,
+    OPT_SAVINGS_ANCHOR_DATE,
+    OPT_SAVINGS_NAME,
+    OPT_SAVINGS_PATTERN,
+    OPT_TABLE_MIN,
+    OPT_TABLE_PCT,
+    OPT_TIGHT_THRESHOLD,
+    SUB_AMOUNT_RULE,
+    SUB_CATEGORY,
+    SUB_FIXED_COST,
+    SUB_OWN_ACCOUNT,
+    SUB_SAVINGS_ACCOUNT,
+    SUB_STORE,
+)
+from ..finance import fixed_costs, merchants, savings
+from ..finance.rules import DEFAULT_ICON, AmountRule, Category, Rules, default_rules
+
+_LOGGER = logging.getLogger(__name__)
+
+_IBAN_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$")
+DEFAULT_TABLE_PCT = 25.0
+DEFAULT_TABLE_MIN = 10.0
+
+
+def is_iban(text: str) -> bool:
+    return bool(_IBAN_RE.match(text.replace(" ", "").upper()))
+
+
+@dataclass(slots=True, frozen=True)
+class HouseholdConfig:
+    goal_amount: float = 0.0
+    goal_date: date | None = None
+    main_earner: str | None = None
+    savings_account: str | None = None  # the goal's account: a linked key or an unlinked id
+    holiday_country: str = DEFAULT_HOLIDAY_COUNTRY
+    tight_threshold: float = DEFAULT_TIGHT_THRESHOLD
+    joint_name: str = DEFAULT_JOINT_NAME
+    savings_prefix: str = DEFAULT_SAVINGS_NAME
+    anchor: savings.Anchor | None = None
+    savings_pattern: re.Pattern[str] = merchants.SAVINGS_RE
+    table_pct: float = DEFAULT_TABLE_PCT
+    table_min: float = DEFAULT_TABLE_MIN
+    rules: Rules = field(default_factory=default_rules)
+    brands: merchants.Brands = merchants.STORE_BRANDS
+    own_ibans: str = ""  # newline separated
+    own_names: tuple[str, ...] = ()
+    savings_names: dict[str, str] = field(default_factory=dict)  # savings account id → name
+    fixed_edits: fixed_costs.Edits = field(default_factory=fixed_costs.Edits)
+
+    def goal(self, today: date, amount: float | None = None, when: date | None = None) -> savings.Goal | None:
+        amount = self.goal_amount if amount is None else amount
+        when = when or self.goal_date
+        return savings.Goal(amount, when) if amount > 0 and when is not None and when > today else None
+
+    def labels(self) -> dict[str, str]:
+        return {c.key: c.label for c in self.rules.categories}
+
+
+def _date(value: Any) -> date | None:
+    return dt_util.parse_date(str(value or ""))
+
+
+def _of(entry: ConfigEntry, kind: str) -> list[ConfigSubentry]:
+    return [s for s in entry.subentries.values() if s.subentry_type == kind]
+
+
+def _rules(categories: list[ConfigSubentry], amount_rules: list[ConfigSubentry]) -> Rules:
+    if not categories:
+        return default_rules()
+    return Rules.build(
+        (
+            Category(
+                key=s.data["key"],
+                label=s.title,
+                icon=s.data.get("icon") or DEFAULT_ICON,
+                keywords=tuple(s.data.get("keywords") or ()),
+                order=int(s.data.get("order") or 0),
+            )
+            for s in categories
+        ),
+        (
+            AmountRule(
+                category=s.data["category"],
+                keywords=tuple(s.data.get("keywords") or ()),
+                amounts=tuple(float(a) for a in s.data.get("amounts") or ()),
+                low=s.data.get("min"),
+                high=s.data.get("max"),
+            )
+            for s in amount_rules
+        ),
+    )
+
+
+def _edits(corrections: Iterable[ConfigSubentry]) -> fixed_costs.Edits:
+    ignore: set[str] = set()
+    rename: dict[str, str] = {}
+    added: list[fixed_costs.FixedCost] = []
+    for s in corrections:
+        match = str(s.data.get("match") or s.title).strip()
+        if s.data.get("ignore"):
+            ignore.add(match.lower())
+        elif s.data.get("day") and s.data.get("amount"):
+            added.append(
+                fixed_costs.FixedCost(
+                    name=s.title, owner=s.data.get("owner") or None, day=int(s.data["day"]), amount=float(s.data["amount"])
+                )
+            )
+        elif s.title.strip().lower() != match.lower():
+            rename[match.lower()] = s.title
+    return fixed_costs.Edits(frozenset(ignore), rename, tuple(added))
+
+
+def _pattern(text: str | None) -> re.Pattern[str]:
+    try:
+        return merchants.compile_savings_pattern(text or merchants.DEFAULT_SAVINGS_PATTERN)
+    except (re.error, ValueError) as err:
+        _LOGGER.warning("Savings account pattern ignored: %s", err)
+        return merchants.SAVINGS_RE
+
+
+def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfig:
+    options = entry.options
+    anchor_day = _date(options.get(OPT_SAVINGS_ANCHOR_DATE))
+    account = options.get(OPT_SAVINGS_ACCOUNT)
+    own = [m for s in _of(entry, SUB_OWN_ACCOUNT) for m in s.data.get("match") or ()]
+    stores = _of(entry, SUB_STORE)
+    return HouseholdConfig(
+        goal_amount=float(options.get(OPT_GOAL_AMOUNT) or 0),
+        goal_date=_date(options.get(OPT_GOAL_DATE)),
+        main_earner=options.get(OPT_MAIN_EARNER) or None,
+        savings_account=None if account in (None, "", NO_SAVINGS_ACCOUNT) else str(account),
+        holiday_country=str(options.get(OPT_HOLIDAY_COUNTRY) or country or DEFAULT_HOLIDAY_COUNTRY),
+        tight_threshold=float(options.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)),
+        joint_name=str(options.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
+        savings_prefix=str(options.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
+        anchor=None if anchor_day is None else savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), anchor_day),
+        savings_pattern=_pattern(options.get(OPT_SAVINGS_PATTERN)),
+        table_pct=float(options.get(OPT_TABLE_PCT, DEFAULT_TABLE_PCT)),
+        table_min=float(options.get(OPT_TABLE_MIN, DEFAULT_TABLE_MIN)),
+        rules=_rules(_of(entry, SUB_CATEGORY), _of(entry, SUB_AMOUNT_RULE)),
+        brands=merchants.brands((needle, s.title) for s in stores for needle in s.data.get("needles") or ())
+        if stores
+        else merchants.STORE_BRANDS,
+        own_ibans="\n".join(m.replace(" ", "").upper() for m in own if is_iban(m)),
+        own_names=tuple(m.lower() for m in own if not is_iban(m)),
+        savings_names={s.data["account"]: s.title for s in _of(entry, SUB_SAVINGS_ACCOUNT)},
+        fixed_edits=_edits(_of(entry, SUB_FIXED_COST)),
+    )

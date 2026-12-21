@@ -3,3 +3,47 @@
 # have to decorate every coroutine test with @pytest.mark.asyncio.
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "BLE", "PLC0415", "I"]
+# Long lines are data (keyword lists, fixtures); zip(strict=) adds noise to pairs
+# that are equal length by construction.
+ignore = ["E501", "B905"]
+
+[tool.ruff.lint.isort]
+# Home Assistant core's settings: HA in its own section, `as` imports combined.
+force-sort-within-sections = true
+known-first-party = ["homeassistant", "custom_components"]
+combine-as-imports = true
+split-on-trailing-comma = false
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["PLC0415"]
+
+[tool.mypy]
+python_version = "3.14"
+# The bank modules. The TV modules, the flows and the service table type against
+# Home Assistant's own schema library, which voluptuous doesn't satisfy statically.
+files = [
+    "custom_components/fibbers_bridge/finance",
+    "custom_components/fibbers_bridge/bank/api.py",
+    "custom_components/fibbers_bridge/bank/coordinator.py",
+    "custom_components/fibbers_bridge/bank/sensor.py",
+    "custom_components/fibbers_bridge/bank/store.py",
+    "custom_components/fibbers_bridge/household/config.py",
+    "custom_components/fibbers_bridge/household/coordinator.py",
+    "custom_components/fibbers_bridge/household/data.py",
+    "custom_components/fibbers_bridge/household/entry.py",
+    "custom_components/fibbers_bridge/household/sensor.py",
+    "custom_components/fibbers_bridge/diagnostics.py",
+    "custom_components/fibbers_bridge/runtime.py",
+]
+follow_imports = "silent"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
