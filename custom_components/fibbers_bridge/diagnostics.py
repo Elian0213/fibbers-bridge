@@ -36,6 +36,7 @@ from .const import (
     OPT_SAVINGS_ACCOUNT,
     OPT_SAVINGS_ANCHOR_AMOUNT,
 )
+from .runtime import bridge_data
 
 # same keys core philips_js redacts from /system
 TO_REDACT = {
@@ -84,8 +85,7 @@ async def async_get_config_entry_diagnostics(
     if entry.data.get(CONF_KIND) == KIND_BANK:
         return _bank_diagnostics(hass, entry, async_redact_data)
 
-    store = hass.data.get(DOMAIN, {})
-    source = store.get("sources", {}).get(entry.entry_id)
+    source = getattr(entry, "runtime_data", None)
 
     syncs = [
         {
@@ -96,7 +96,7 @@ async def async_get_config_entry_diagnostics(
             "sent": sync.sent_count,
             "errors": sync.error_count,
         }
-        for target, sync in store.get("syncs", {}).items()
+        for target, sync in bridge_data(hass).syncs.items()
         if source is not None and sync.source.entry_id == entry.entry_id
     ]
 

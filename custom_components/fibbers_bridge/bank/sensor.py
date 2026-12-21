@@ -135,7 +135,6 @@ class _MoneySensor(_BankEntity):
 class CategorySensor(_MoneySensor):
     """Spent in one category this pay period (refunds subtracted)."""
 
-    _attr_icon = "mdi:cart-outline"
     _unrecorded_attributes = frozenset({"transactions"})
 
     def __init__(self, coordinator: BankCoordinator, category: str) -> None:
@@ -165,7 +164,6 @@ class CategorySensor(_MoneySensor):
 class ExtraIncomeSensor(_MoneySensor):
     """Income that isn't salary, a refund or your own transfer, since setup."""
 
-    _attr_icon = "mdi:cash-plus"
     # Monetary sensors only allow TOTAL; it only goes up and never resets.
     _attr_state_class = SensorStateClass.TOTAL
     _attr_last_reset = None
@@ -183,7 +181,6 @@ class ExtraIncomeSensor(_MoneySensor):
 class BalanceSensor(_MoneySensor):
     """The balance of one account."""
 
-    _attr_icon = "mdi:bank-outline"
     _attr_state_class = SensorStateClass.TOTAL
     _unrecorded_attributes = frozenset({"recent_transactions"})
 
@@ -218,7 +215,6 @@ class LastSyncSensor(_BankEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "last_sync"
-    _attr_icon = "mdi:bank-transfer"
 
     def __init__(self, coordinator: BankCoordinator) -> None:
         super().__init__(coordinator, "last_sync")
@@ -236,7 +232,6 @@ class ReadsTodaySensor(_BankEntity):
     """How often an account was read today; banks allow about 4 reads a day."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:counter"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator: BankCoordinator, account: dict[str, Any]) -> None:
@@ -256,7 +251,6 @@ class AccessEndsSensor(_BankEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "valid_until"
-    _attr_icon = "mdi:shield-key-outline"
 
     def __init__(self, coordinator: BankCoordinator) -> None:
         super().__init__(coordinator, "valid_until")
@@ -271,7 +265,6 @@ class NextPaydaySensor(_BankEntity):
 
     _attr_translation_key = "next_payday"
     _attr_device_class = SensorDeviceClass.DATE
-    _attr_icon = "mdi:cash-clock"
 
     def __init__(self, coordinator: BankCoordinator) -> None:
         super().__init__(coordinator, "next_payday")
@@ -321,7 +314,6 @@ class HouseholdSavingsSensor(_HouseholdMoney):
 
     _key = "savings"
     _attr_translation_key = "household_savings"
-    _attr_icon = "mdi:piggy-bank-outline"
     _attr_state_class = SensorStateClass.TOTAL
     _unrecorded_attributes = frozenset({"months", "paydays_remaining"})
 
@@ -342,7 +334,6 @@ class DayBudgetSensor(_HouseholdMoney):
 
     _key = "day_budget"
     _attr_translation_key = "day_budget"
-    _attr_icon = "mdi:wallet-outline"
     _unrecorded_attributes = frozenset(
         {
             "today",
@@ -382,7 +373,6 @@ class MoneyHealthSensor(_HouseholdEntity):
 
     _key = "money_health"
     _attr_translation_key = "money_health"
-    _attr_icon = "mdi:heart-pulse"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = list(VERDICTS)
     _unrecorded_attributes = frozenset({"signals", "advice"})

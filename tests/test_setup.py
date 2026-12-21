@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.runtime import bridge_data
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -22,7 +23,7 @@ async def test_stop_cancels_touch_lanes(hass: HomeAssistant) -> None:
     from custom_components.fibbers_bridge.appletv.touch import lane_for
 
     assert await async_setup_component(hass, DOMAIN, {})
-    lane = lane_for(hass.data[DOMAIN], "atv")
+    lane = lane_for(bridge_data(hass).touch_lanes, "atv")
     cancelled = []
     lane.cancel = lambda: cancelled.append(True)
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)

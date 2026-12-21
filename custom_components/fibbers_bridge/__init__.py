@@ -15,19 +15,19 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_KIND, DOMAIN, KIND_BANK, REMOVED_OPTIONS, RENAMED_OPTIONS
-from .philips.ambilight import ensure_store
+from .runtime import bridge_data
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    store = ensure_store(hass)
+    data = bridge_data(hass)
     async_setup_services(hass)
 
     @callback
     def _cancel_lanes(_: Event) -> None:
-        for lane in store.get("touch_lanes", {}).values():
+        for lane in data.touch_lanes.values():
             lane.cancel()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _cancel_lanes)

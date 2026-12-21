@@ -17,7 +17,8 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from ..actions import Service, ws_twin
-from ..const import APPLE_TV_DOMAIN, ATV_ACTION_KEYS, ATV_KEYS, DOMAIN
+from ..const import APPLE_TV_DOMAIN, ATV_ACTION_KEYS, ATV_KEYS
+from ..runtime import bridge_data
 from . import touch
 from .touch import lane_for
 
@@ -122,7 +123,7 @@ async def _on_lane(
 ) -> None:
     """Run on the device's TouchLane (in order, time-boxed); pyatv errors -> HomeAssistantError."""
     try:
-        await run(lane_for(hass.data[DOMAIN], device_id))
+        await run(lane_for(bridge_data(hass).touch_lanes, device_id))
     except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
         raise HomeAssistantError(f"Apple TV {what} failed: {err!r}") from err
 

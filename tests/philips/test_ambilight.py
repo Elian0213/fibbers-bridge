@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from custom_components.fibbers_bridge.const import DEFAULT_RATE_HZ, MAX_RATE_HZ, MIN_RATE_HZ
+from custom_components.fibbers_bridge.philips import ambilight
 from custom_components.fibbers_bridge.philips.ambilight import (
     average_zones,
     clamp_rate,
@@ -116,11 +117,9 @@ async def test_start_sync_unknown_source_raises(hass: HomeAssistant) -> None:
         await start_sync(hass, entry_id="nope", target="light.rgb")
 
 
-async def test_start_sync_non_rgb_target_raises(hass: HomeAssistant) -> None:
-    # Register a fake source so we get past the source check to the target check.
-    hass.data.setdefault("fibbers_bridge", {}).setdefault("sources", {})[
-        "src"
-    ] = object()
+async def test_start_sync_non_rgb_target_raises(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A fake source gets past the source check to the target check.
+    monkeypatch.setattr(ambilight, "get_source", lambda hass_, entry_id: object())
     hass.states.async_set(
         "light.dimmable", "on", {"supported_color_modes": ["brightness"]}
     )

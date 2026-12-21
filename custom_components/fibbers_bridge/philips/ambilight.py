@@ -21,6 +21,7 @@ from collections.abc import Iterable, Mapping
 import logging
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
@@ -40,8 +41,8 @@ from ..const import (
     RGB_COLOR_MODES,
     SIGNAL_SOURCE_UPDATE,
 )
+from ..runtime import bridge_data
 from . import jointspace, tvsettings
-from .fanout import Fanout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -345,7 +346,7 @@ class AmbilightSync:
 
     @callback
     def _push(self, color: RGB | None, *, active: bool) -> None:
-        ensure_store(self.hass)["subscribers"].send(
+        bridge_data(self.hass).subscribers.send(
             self.target, self.payload(color, active=active)
         )
 
@@ -353,19 +354,21 @@ class AmbilightSync:
 # --- store helpers -------------------------------------------------------------
 
 
-def ensure_store(hass: HomeAssistant) -> dict[str, Any]:
-    """The integration's `hass.data` store, with every bucket present."""
-    store = hass.data.setdefault(DOMAIN, {})
-    store.setdefault("sources", {})
-    store.setdefault("syncs", {})
-    store.setdefault("subscribers", Fanout())
-    store.setdefault("probe_subscribers", Fanout())
-    return store
+type PhilipsConfigEntry = ConfigEntry[AmbilightSource]
+
+
+def sources(hass: HomeAssistant) -> list[AmbilightSource]:
+    """The loaded Philips TVs."""
+    return [
+        entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if CONF_HOST in entry.data and entry.state is ConfigEntryState.LOADED
+    ]
 
 
 def get_source(hass: HomeAssistant, entry_id: str) -> AmbilightSource:
     """Return a registered source or raise a clear error."""
-    source = ensure_store(hass)["sources"].get(entry_id)
+    source = next((s for s in sources(hass) if s.entry_id == entry_id), None)
     if source is None:
         raise ServiceValidationError(
             "That Philips Ambilight TV is not set up. Add it via "
@@ -383,7 +386,7 @@ def list_sources(hass: HomeAssistant) -> list[dict[str, Any]]:
             "host": s.host,
             "available": s.available,
         }
-        for s in ensure_store(hass)["sources"].values()
+        for s in sources(hass)
     ]
 
 
@@ -402,7 +405,7 @@ async def start_sync(
             f"{target} can't accept an RGB colour — pick a light with a colour "
             "mode (rgb / rgbw / hs)."
         )
-    syncs: dict[str, AmbilightSync] = ensure_store(hass)["syncs"]
+    syncs = bridge_data(hass).syncs
     existing = syncs.get(target)
     if existing is not None:
         await existing.stop()
@@ -414,7 +417,7 @@ async def start_sync(
 
 async def stop_sync(hass: HomeAssistant, target: str) -> bool:
     """Stop the mirror driving a target light. Returns True if one was running."""
-    sync = ensure_store(hass)["syncs"].pop(target, None)
+    sync = bridge_data(hass).syncs.pop(target, None)
     if sync is None:
         return False
     await sync.stop()
@@ -423,7 +426,7 @@ async def stop_sync(hass: HomeAssistant, target: str) -> bool:
 
 async def stop_all_syncs(hass: HomeAssistant, entry_id: str | None = None) -> None:
     """Stop every sync (optionally only those bound to one source)."""
-    syncs: dict[str, AmbilightSync] = ensure_store(hass)["syncs"]
+    syncs = bridge_data(hass).syncs
     for target, sync in list(syncs.items()):
         if entry_id is not None and sync.source.entry_id != entry_id:
             continue
@@ -433,8 +436,7 @@ async def stop_all_syncs(hass: HomeAssistant, entry_id: str | None = None) -> No
 
 def snapshot(hass: HomeAssistant, target: str | None = None) -> Iterable[dict[str, Any]]:
     """Current state of running syncs, for a card that just subscribed."""
-    syncs: dict[str, AmbilightSync] = ensure_store(hass)["syncs"]
-    for tgt, sync in syncs.items():
+    for tgt, sync in bridge_data(hass).syncs.items():
         if target is not None and tgt != target:
             continue
         yield sync.payload(sync.source.last_color, active=sync.active)

@@ -11,7 +11,6 @@ from homeassistant.core import HomeAssistant
 
 
 async def test_system_ids_are_redacted(hass: HomeAssistant) -> None:
-    hass.data[DOMAIN] = {"sources": {}, "syncs": {}}
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={

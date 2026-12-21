@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from custom_components.fibbers_bridge.const import DOMAIN
-from custom_components.fibbers_bridge.philips import jointspace, tvsettings
+from custom_components.fibbers_bridge.philips import jointspace, services, tvsettings
+from custom_components.fibbers_bridge.runtime import bridge_data
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -13,7 +14,11 @@ from homeassistant.setup import async_setup_component
 @pytest.fixture
 async def client(hass: HomeAssistant, hass_ws_client, monkeypatch: pytest.MonkeyPatch):
     assert await async_setup_component(hass, DOMAIN, {})
-    hass.data[DOMAIN]["sources"]["tv"] = object()
+    real_get_source = services.get_source
+    fake = object()
+    monkeypatch.setattr(
+        services, "get_source", lambda hass_, entry_id: fake if entry_id == "tv" else real_get_source(hass_, entry_id)
+    )
 
     async def list_settings(source, *, refresh=False):
         return {"controls": [], "refresh": refresh}
@@ -80,7 +85,7 @@ async def test_probe_annotate_takes_entry_id(client, hass: HomeAssistant) -> Non
 async def test_ambilight_subscribe_filters_by_target(client, hass: HomeAssistant) -> None:
     reply = await _ask(client, type="fibbers_bridge/ambilight_subscribe", target="light.a")
     assert reply["success"]
-    fanout = hass.data[DOMAIN]["subscribers"]
+    fanout = bridge_data(hass).subscribers
     fanout.send("light.b", {"target": "light.b"})
     fanout.send("light.a", {"target": "light.a"})
     event = await client.receive_json()

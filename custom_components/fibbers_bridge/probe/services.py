@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 
 from ..actions import ONLY, Service, ws_twin
 from ..const import PROBE_OUTCOMES
-from ..philips.ambilight import ensure_store
+from ..runtime import bridge_data
 from . import notebook
 
 _PROBE_CREATE_FIELDS = {
@@ -124,7 +124,7 @@ async def _ws_probe_subscribe(
     def forward(entry: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], entry))
 
-    connection.subscriptions[msg["id"]] = ensure_store(hass)["probe_subscribers"].add(name, forward)
+    connection.subscriptions[msg["id"]] = bridge_data(hass).probe_subscribers.add(name, forward)
     connection.send_result(msg["id"])
     for entry in entries:
         forward(entry)

@@ -285,6 +285,9 @@
       },
       "reads_today": {
         "name": "{account} keer gelezen vandaag"
+      },
+      "ambilight_color": {
+        "name": "Ambilight-kleur"
       }
     }
   },

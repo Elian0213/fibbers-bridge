@@ -21,8 +21,9 @@ from ..const import (
     MAX_WAIT_MS,
     MIN_RATE_HZ,
 )
+from ..runtime import bridge_data
 from . import macros, remote, tvsettings
-from .ambilight import ensure_store, get_source, list_sources, snapshot, start_sync, stop_sync
+from .ambilight import get_source, list_sources, snapshot, start_sync, stop_sync
 from .tvprobe import probe_capabilities
 
 _AMBILIGHT_START_FIELDS = {
@@ -173,7 +174,7 @@ def _ws_ambilight_subscribe(
     def forward(payload: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], payload))
 
-    connection.subscriptions[msg["id"]] = ensure_store(hass)["subscribers"].add(target, forward)
+    connection.subscriptions[msg["id"]] = bridge_data(hass).subscribers.add(target, forward)
     connection.send_result(msg["id"])
     for snap in snapshot(hass, target):
         forward(snap)

@@ -911,6 +911,9 @@
       },
       "reads_today": {
         "name": "{account} reads today"
+      },
+      "ambilight_color": {
+        "name": "Ambilight colour"
       }
     }
   },

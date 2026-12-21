@@ -23,7 +23,8 @@ from homeassistant.util import dt as dt_util, ulid as ulid_util
 
 from ..const import DOMAIN, PROBE_STORAGE_KEY, PROBE_STORAGE_VERSION
 from ..philips import jointspace, remote
-from ..philips.ambilight import ensure_store, get_source
+from ..philips.ambilight import get_source
+from ..runtime import bridge_data
 from . import export
 
 _LOGGER = logging.getLogger(__name__)
@@ -96,7 +97,7 @@ class ProbeJournal:
     def _append(self, notebook_id: str, entry: dict[str, Any]) -> dict[str, Any]:
         self._get(notebook_id)["entries"].append(entry)
         self._save()
-        ensure_store(self.hass)["probe_subscribers"].send(notebook_id, entry)
+        bridge_data(self.hass).probe_subscribers.send(notebook_id, entry)
         return entry
 
     def note(self, notebook_id: str, text: str) -> dict[str, Any]:
@@ -123,7 +124,7 @@ class ProbeJournal:
         if tags is not None:
             entry["tags"] = tags
         self._save()
-        ensure_store(self.hass)["probe_subscribers"].send(notebook_id, entry)
+        bridge_data(self.hass).probe_subscribers.send(notebook_id, entry)
         return entry
 
     def export(self, notebook_id: str) -> str:
@@ -191,10 +192,10 @@ def _new_entry(
 
 
 def get_journal(hass: HomeAssistant) -> ProbeJournal:
-    store = hass.data.setdefault(DOMAIN, {})
-    if "probe_journal" not in store:
-        store["probe_journal"] = ProbeJournal(hass)
-    return store["probe_journal"]
+    data = bridge_data(hass)
+    if data.journal is None:
+        data.journal = ProbeJournal(hass)
+    return data.journal
 
 
 # --- fire: execute a stimulus and record it ------------------------------------

@@ -9,6 +9,8 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_KIND, KIND_BANK
 
+PARALLEL_UPDATES = 0  # coordinator and push entities: nothing to throttle
+
 if TYPE_CHECKING:  # HA 2025.3+; only a type here, so older cores still load
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 

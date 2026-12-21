@@ -1,0 +1,39 @@
+{
+  "entity": {
+    "sensor": {
+      "category": {
+        "default": "mdi:cart-outline"
+      },
+      "extra_income": {
+        "default": "mdi:cash-plus"
+      },
+      "balance": {
+        "default": "mdi:bank-outline"
+      },
+      "last_sync": {
+        "default": "mdi:bank-transfer"
+      },
+      "reads_today": {
+        "default": "mdi:counter"
+      },
+      "valid_until": {
+        "default": "mdi:shield-key-outline"
+      },
+      "next_payday": {
+        "default": "mdi:cash-clock"
+      },
+      "household_savings": {
+        "default": "mdi:piggy-bank-outline"
+      },
+      "day_budget": {
+        "default": "mdi:wallet-outline"
+      },
+      "money_health": {
+        "default": "mdi:heart-pulse"
+      },
+      "ambilight_color": {
+        "default": "mdi:television-ambient-light"
+      }
+    }
+  }
+}

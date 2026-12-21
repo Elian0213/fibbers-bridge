@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.philips.ambilight import sources
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
@@ -22,4 +23,4 @@ async def test_unload_closes_the_client(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     client.aclose.assert_awaited_once()
-    assert entry.entry_id not in hass.data[DOMAIN]["sources"]
+    assert sources(hass) == []

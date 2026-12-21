@@ -159,10 +159,8 @@ def _lerp(a: int, b: int, frac: float) -> int:
     return round(a + (b - a) * min(max(frac, 0.0), 1.0))
 
 
-def lane_for(store: dict, device_id: str) -> TouchLane:
-    """The device's lane, created on first use under `store["touch_lanes"]`."""
-    lanes: dict[str, TouchLane] = store.setdefault("touch_lanes", {})
-    lane = lanes.get(device_id)
-    if lane is None:
+def lane_for(lanes: dict[str, TouchLane], device_id: str) -> TouchLane:
+    """The device's lane, created on first use."""
+    if (lane := lanes.get(device_id)) is None:
         lane = lanes[device_id] = TouchLane()
     return lane
