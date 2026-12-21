@@ -45,12 +45,12 @@ async def _async_apply(hass: HomeAssistant, entry: HouseholdConfigEntry, data: F
 
 async def _async_updated(hass: HomeAssistant, entry: HouseholdConfigEntry) -> None:
     """Options or a subentry changed: the banks sort again and the household
-    recomputes, without a reload. A category that came or went needs its sensor
-    added or dropped: that one reloads."""
+    recomputes, without a reload. A category that came, went or was renamed
+    needs its sensor added, dropped or renamed: that one reloads."""
     data = await async_finance(hass)
-    before = data.config.rules.keys if data.config else []
+    before = data.config.labels() if data.config else {}
     await _async_apply(hass, entry, data)
-    if data.config is not None and data.config.rules.keys != before:
+    if data.config is not None and data.config.labels() != before:
         hass.config_entries.async_schedule_reload(entry.entry_id)
         return
     entry.runtime_data.async_recompute()

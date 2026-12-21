@@ -4,7 +4,6 @@ the websocket command, on a salary day across two bank entries."""
 from __future__ import annotations
 
 import json
-from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -12,12 +11,12 @@ import pytest
 from custom_components.fibbers_bridge.finance import household as hh, transactions as tv
 from custom_components.fibbers_bridge.finance.classify import Classified
 from custom_components.fibbers_bridge.household.data import finance
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from . import household_data as data
-from .test_bank import FakeClient
-from .test_household import _entry
+from .conftest import bank_entry, household_mock, update_category
 
 SALARY_DAY = "2026-12-18"
 NOW = "2026-12-18T20:00:00+01:00"
@@ -57,18 +56,16 @@ def salary_day() -> dict[str, list[dict]]:
 
 
 @pytest.fixture(autouse=True)
-def fake_bank():
-    FakeClient.reset()
-    FakeClient.transactions = salary_day()
-    FakeClient.balances = {uid: data.balances(uid) for uid in ("uid-a", "uid-joint", "uid-b")}
-    with patch("custom_components.fibbers_bridge.bank.coordinator.EnableBankingClient", FakeClient):
-        yield FakeClient
+def fake_bank(fake_client):
+    fake_client.transactions = salary_day()
+    fake_client.balances = {uid: data.balances(uid) for uid in ("uid-a", "uid-joint", "uid-b")}
+    return fake_client
 
 
 @pytest.fixture
 async def household(hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactory):
     freezer.move_to(NOW)
-    a = _entry(
+    a = bank_entry(
         "a",
         "Bank A",
         [data.ACCOUNT_A, data.ACCOUNT_JOINT],
@@ -77,7 +74,7 @@ async def household(hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactor
         account_roles={"hash-joint": "joint"},
         income_match="employer a",
     )
-    b = _entry("b", "Bank B", [data.ACCOUNT_B], pem, person_name="Person B", income_match="employer b", payday_day=1)
+    b = bank_entry("b", "Bank B", [data.ACCOUNT_B], pem, person_name="Person B", income_match="employer b", payday_day=1)
     a.add_to_hass(hass)
     b.add_to_hass(hass)
     await hass.config_entries.async_setup("entry-a")
@@ -128,6 +125,15 @@ async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, househo
         (1900, "income", None),
         (-400, "transfer", "Joint"),
     }
+
+
+async def test_category_label_follows_the_subentry_title(hass: HomeAssistant, household) -> None:
+    await update_category(hass, "boodschappen", title="Food")
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    groceries = next(r for r in joint if r["kind"] == "expense")
+    assert (groceries["category"], groceries["category_label"]) == ("boodschappen", "Food")
+    assert hass.states.get("sensor.bank_boodschappen_periode").attributes["friendly_name"] == "Household Food this period"
+    assert {e.state for e in hass.config_entries.async_entries("fibbers_bridge")} == {ConfigEntryState.LOADED}
 
 
 async def test_account_numbers_are_masked(hass: HomeAssistant, household) -> None:
@@ -243,7 +249,8 @@ async def test_account_names_follow_the_household_options(
     hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactory
 ) -> None:
     freezer.move_to(NOW)
-    a = _entry(
+    household_mock(hass, {"joint_account_name": "Shared", "savings_account_name": "Pot"})
+    a = bank_entry(
         "a",
         "Bank A",
         [data.ACCOUNT_A, data.ACCOUNT_JOINT],
@@ -251,8 +258,6 @@ async def test_account_names_follow_the_household_options(
         person_name="Person A",
         account_roles={"hash-joint": "joint"},
         income_match="employer a",
-        joint_account_name="Shared",
-        savings_account_name="Pot",
     )
     a.add_to_hass(hass)
     await hass.config_entries.async_setup("entry-a")

@@ -44,6 +44,8 @@ class _ListFlow(ConfigSubentryFlow):
     """Add and edit one kind of subentry; a subclass says which fields and how
     the form turns into a title and data."""
 
+    _kept: tuple[str, ...] = ()  # data the form doesn't show, kept on reconfigure
+
     def _schema(self, values: dict[str, Any]) -> dict[Any, Any]:
         raise NotImplementedError
 
@@ -72,7 +74,7 @@ class _ListFlow(ConfigSubentryFlow):
         subentry = self._get_reconfigure_subentry()
         if user_input is None:
             return self._form("reconfigure", {"name": subentry.title, **subentry.data})
-        result = self._entry({**subentry.data, **user_input})
+        result = self._entry({**{k: subentry.data[k] for k in self._kept if k in subentry.data}, **user_input})
         if isinstance(result, str):
             return self._form("reconfigure", user_input, result)
         title, data = result
@@ -81,6 +83,8 @@ class _ListFlow(ConfigSubentryFlow):
 
 class CategoryFlow(_ListFlow):
     """A category: its name, icon, display order and the keywords that pick it."""
+
+    _kept = ("key",)
 
     def _schema(self, values: dict[str, Any]) -> dict[Any, Any]:
         return {

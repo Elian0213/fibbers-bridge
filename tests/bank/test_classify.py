@@ -1,12 +1,12 @@
-"""Pure bank logic: pay periods, rules, normalising, classifying, totals."""
+"""Pure bank logic: normalising, classifying, totals."""
 
 from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from custom_components.fibbers_bridge.finance import classify as bl
+from custom_components.fibbers_bridge.finance.merchants import savings_key
+from custom_components.fibbers_bridge.finance.rules import Category, Rules, default_rules, split
 
 
 def raw(
@@ -40,88 +40,6 @@ def raw(
     if mcc:
         tx["merchant_category_code"] = mcc
     return tx
-
-
-# --- rules -----------------------------------------------------------------------
-
-
-def test_default_rules_parse_and_cover_every_fibbers_category() -> None:
-    rules, categories = bl.parse_rules(bl.DEFAULT_RULES)
-    assert categories == list(bl.CATEGORIES)
-    assert len(rules) > 100
-
-
-def test_rules_errors_and_comments() -> None:
-    rules, categories = bl.parse_rules("# my rules\nHuisdieren: dierenarts, pets place\n\n")
-    assert categories == ["huisdieren", "overig"]
-    assert [r.keyword for r in rules] == ["dierenarts", "pets place"]
-    with pytest.raises(bl.RulesError, match="line 2"):
-        bl.parse_rules("boodschappen: lidl\nthis line has no colon")
-
-
-def test_keywords_match_whole_words_only() -> None:
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    assert bl.categorize({"shop": "NS GROEP IZ NS REIZIGERS"}, rules, cats) == "vervoer"
-    # "ns" must not match inside "Hornbach", which is a DIY store.
-    assert bl.categorize({"shop": "Hornbach Bouwmarkt"}, rules, cats) == "winkelen"
-    assert bl.categorize({"shop": "H&M 0123"}, rules, cats) == "kleding"
-    assert bl.categorize({"shop": "bol.com b.v."}, rules, cats) == "winkelen"
-    # First line wins: "uber eats" (bezorgd) is listed before "uber" (vervoer).
-    assert bl.categorize({"shop": "Uber Eats NL"}, rules, cats) == "bezorgd"
-    assert bl.categorize({"shop": "Uber BV"}, rules, cats) == "vervoer"
-
-
-def test_ampersand_star_and_prefix_keywords() -> None:
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    assert bl.categorize({"shop": "H & M Centrum"}, rules, cats) == "kleding"
-    assert bl.categorize({"shop": "H &M 0042"}, rules, cats) == "kleding"
-    assert bl.categorize({"shop": "Jack & Jones 0042"}, rules, cats) == "kleding"
-    # A "*" glues terminal prefixes on: BCK*MCDONALDS is still McDonald's.
-    assert bl.categorize({"shop": "BCK*MCDONALDS 0815"}, rules, cats) == "eten_buiten"
-    assert bl.categorize({"shop": "McDonalds Centrum"}, rules, cats) == "eten_buiten"
-    # "ns*" catches station kiosks written as one word.
-    assert bl.categorize({"shop": "NSDorpstad"}, rules, cats) == "vervoer"
-    assert bl.categorize({"shop": "Hornbach Bouwmarkt"}, rules, cats) == "winkelen"
-    rules2, cats2 = bl.parse_rules("winkelen: *, ab*")
-    assert bl.categorize({"shop": "Abcdef"}, rules2, cats2) == "winkelen"
-    assert bl.categorize({"shop": "Xyz"}, rules2, cats2) == "overig"
-
-
-@pytest.mark.parametrize(
-    ("shop", "category"),
-    [
-        ("Dienst Uitvoering Onderwijs", "vaste_lasten"),
-        ("Het CAK", "vaste_lasten"),
-        ("Infomedics", "vaste_lasten"),
-        ("Kaufland 0042", "boodschappen"),
-        ("Catering De Hoek", "eten_buiten"),
-        ("Bouwmarkt Dorp", "winkelen"),
-        ("Intratuin Dorp", "winkelen"),
-        ("Rituals 0099", "winkelen"),
-        # A glued store number or a plural still matches.
-        ("JUMBO1234", "boodschappen"),
-        ("Example Restaurants", "eten_buiten"),
-        ("Thuisbezorgd.nl", "bezorgd"),
-        ("Kruidvat 1234", "drogist_apotheek"),
-        ("Apotheek Example", "drogist_apotheek"),
-        ("OVpay Example", "vervoer"),
-        ("Alex via Tikkie", "betaalverzoek"),
-        ("Debetrente", "bankkosten"),
-        ("Kosten betaalrekening", "bankkosten"),
-    ],
-)
-def test_default_rules_new_keywords(shop: str, category: str) -> None:
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    assert bl.categorize({"shop": shop}, rules, cats) == category
-
-
-def test_mcc_fallback_then_overig() -> None:
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
-    assert bl.categorize({"shop": "Small Corner Shop", "mcc": "5411"}, rules, cats) == "boodschappen"
-    assert bl.categorize({"shop": "Unknown 12345"}, rules, cats) == "overig"
-    # An MCC category the user removed from their rules falls back to overig.
-    rules2, cats2 = bl.parse_rules("vaste_lasten: kpn")
-    assert bl.categorize({"shop": "x", "mcc": "5411"}, rules2, cats2) == "overig"
 
 
 # --- normalise / merge -------------------------------------------------------------
@@ -181,14 +99,14 @@ def test_keys_dedupe_by_entry_reference_and_keep_identical_twins() -> None:
 
 
 def _classified(raws, own=frozenset()):
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
+    rules = default_rules()
+    cats = rules.keys
     txs = _rows(raws)
     return bl.classify(
         txs,
         rules=rules,
-        categories=cats,
         own_ibans=set(own),
-        salary_keywords=bl.parse_keywords(bl.DEFAULT_SALARY_KEYWORDS),
+        salary_keywords=list(split(bl.DEFAULT_SALARY_KEYWORDS)),
     ), cats
 
 
@@ -219,9 +137,7 @@ def test_classify_kinds() -> None:
 
 
 def test_transfers_to_the_goal_savings_account_are_savings() -> None:
-    from custom_components.fibbers_bridge.finance.merchants import savings_key
-
-    rules, cats = bl.parse_rules(bl.DEFAULT_RULES)
+    rules = default_rules()
     txs = _rows(
         [
             raw(600, name="J. Voorbeeld", text="Naar Oranje Spaarrekening A1234567", ref="1"),
@@ -233,7 +149,6 @@ def test_transfers_to_the_goal_savings_account_are_savings() -> None:
     items = bl.classify(
         txs,
         rules=rules,
-        categories=cats,
         own_ibans=set(),
         salary_keywords=[],
         savings_ibans=frozenset({"NL00BANK0000000002"}),
@@ -288,99 +203,6 @@ def test_fetch_window() -> None:
     assert bl.fetch_window(today, date(2026, 12, 19), 400) == (date(2026, 12, 12), False)
 
 
-def test_merge_rules_adds_what_the_other_has() -> None:
-    base = "boodschappen: lidl\nhobby: example shop  # mine\n"
-    other = "boodschappen: lidl, jumbo\nhuisdieren: dierenarts\n"
-    merged = bl.merge_rules(base, other)
-    rules, categories = bl.parse_rules(merged)
-    assert categories == ["boodschappen", "hobby", "huisdieren", "overig"]
-    assert [(r.category, r.keyword) for r in rules] == [
-        ("boodschappen", "lidl"),
-        ("boodschappen", "jumbo"),
-        ("hobby", "example shop"),
-        ("huisdieren", "dierenarts"),
-    ]
-    assert "# mine" in merged
-    assert bl.merge_rules(merged, other) == merged
-
-
-def test_categories_have_labels_icons_and_order() -> None:
-    from custom_components.fibbers_bridge.finance import categories as cat
-
-    looks = cat.parse("hobby = Hobby, mdi:palette\nboodschappen = Food\nvervoer = mdi:bus\n")
-    found = cat.describe(["boodschappen", "hobby", "vervoer", "overig"], "nl", looks)
-    assert found == [
-        {"key": "boodschappen", "label": "Food", "icon": "mdi:cart-outline", "order": 0, "builtin": True},
-        {"key": "hobby", "label": "Hobby", "icon": "mdi:palette", "order": 1, "builtin": False},
-        {"key": "vervoer", "label": "Vervoer", "icon": "mdi:bus", "order": 2, "builtin": True},
-        {"key": "overig", "label": "Overig", "icon": "mdi:dots-horizontal-circle-outline", "order": 3, "builtin": True},
-    ]
-    assert cat.label("eten_buiten", "en-GB") == "Eating out"
-    assert cat.label("my_own_thing", "nl") == "My own thing"
-    assert cat.language("nl-BE") == "nl" and cat.language("fr") == "en" and cat.language(None) == "en"
-    for bad in ("hobby Hobby", "= Hobby", "hobby = Hobby, palette"):
-        with pytest.raises(cat.CategoriesError, match="line 1"):
-            cat.parse(bad)
-
-
-def _tx(shop: str, amount: float) -> dict:
-    return {"shop": shop, "text": "", "a": amount}
-
-
-def test_rules_with_amounts_and_groups() -> None:
-    rules, categories = bl.parse_rules(
-        "hobby: example shop @12.50|13.00, [fuel] @40-80\n"
-        "vervoer: [fuel], example shop\n"
-        "[fuel]: example station\n"
-    )
-    assert categories == ["hobby", "vervoer", "overig"]
-    # Rules with amounts come first, whatever their line.
-    assert [r.keyword for r in rules] == ["example shop @12.50|13.00", "[fuel] @40-80", "[fuel]", "example shop"]
-    assert bl.categorize(_tx("Example Shop", -12.5), rules, categories) == "hobby"
-    assert bl.categorize(_tx("Example Shop", -10.0), rules, categories) == "vervoer"
-    assert bl.categorize(_tx("Shell Example", -55.0), rules, categories) == "hobby"
-    assert bl.categorize(_tx("Shell Example", -20.0), rules, categories) == "vervoer"
-    # A group extended by a line of the rules.
-    assert bl.categorize(_tx("Example Station", -45.0), rules, categories) == "hobby"
-    # Only keywords: as before.
-    plain, cats = bl.parse_rules("boodschappen: lidl")
-    assert bl.categorize(_tx("Lidl 0042", -10.0), plain, cats) == "boodschappen"
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["hobby: shop @", "hobby: shop @ten", "hobby: shop @15-10", "hobby: [nope]", "hobby: @12"],
-)
-def test_bad_amount_rules(text: str) -> None:
-    with pytest.raises(bl.RulesError, match="line 1"):
-        bl.parse_rules(text)
-
-
-def test_add_keyword_takes_amounts_and_groups() -> None:
-    text = bl.add_keyword("hobby: club\n", "hobby", "Example Shop @10-15")
-    assert text == "hobby: club, example shop @10-15\n"
-    assert bl.add_keyword(text, "hobby", "[fuel]") == "hobby: club, example shop @10-15, [fuel]\n"
-    with pytest.raises(bl.RulesError):
-        bl.add_keyword(text, "hobby", "shop @x")
-
-
-def test_rules_from_before_013_are_upgraded() -> None:
-    assert bl.upgrade_rules(bl.RULES_V1) == bl.DEFAULT_RULES
-    edited = "boodschappen: lidl\nhobby: example shop\n"
-    upgraded = bl.upgrade_rules(edited)
-    _, categories = bl.parse_rules(upgraded)
-    assert categories == ["boodschappen", "hobby", *bl.NEW_IN_V2, "overig"]
-    assert upgraded.startswith(edited)
-    assert bl.upgrade_rules(upgraded) == upgraded
-
-
-def test_defaults_name_no_local_shops() -> None:
-    """City and regional companies left the defaults in 0.13."""
-    text = bl.DEFAULT_RULES.lower()
-    for local in ("waternet", "vitens", "evides", "dunea", "ymere", "eigen haard", "gvb", "kosten ing"):
-        assert local not in text
-
-
 def test_an_override_wins_and_sets_the_kind() -> None:
     spend = bl.Classified("k", {"d": "2026-12-01", "a": -10.0, "shop": "Example Shop"}, "own", None)
     assert bl.override(spend, "hobby") == bl.Classified(spend.key, spend.tx, "spend", "hobby", "override")
@@ -391,7 +213,10 @@ def test_an_override_wins_and_sets_the_kind() -> None:
 def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
     """A shop's refund is taken off the category; a friend paying their share of
     a dinner is a reimbursement that keeps the category for reporting."""
-    rules, cats = bl.parse_rules("eten_buiten: restaurant\nhobby: example shop\n")
+    rules = Rules.build(
+        [Category("eten_buiten", "Eating out", keywords=("restaurant",)), Category("hobby", "Hobby", keywords=("example shop",))]
+    )
+    cats = rules.keys
     txs = {
         "dinner": {"d": "2026-12-01", "a": -60.0, "shop": "Restaurant Example", "text": "", "iban": None},
         "share": {"d": "2026-12-02", "a": 30.0, "shop": "Alex", "text": "restaurant", "iban": "NL00TEST0000000005"},
@@ -400,7 +225,7 @@ def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
         "chargeback": {"d": "2026-12-04", "a": 60.0, "shop": "Payments Ltd", "text": "restaurant", "iban": None},
         "old": {"d": "2026-12-05", "a": 5.0, "shop": "Other", "text": "example shop", "iban": None},
     }
-    classified = bl.classify(txs, rules=rules, categories=cats, own_ibans=set(), salary_keywords=[])
+    classified = bl.classify(txs, rules=rules, own_ibans=set(), salary_keywords=[])
     found = {c.key: (c.kind, c.category) for c in classified}
     assert found["share"] == ("reimbursement", "eten_buiten")
     assert found["return"] == ("refund", "hobby")
@@ -413,7 +238,7 @@ def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
 
 
 def test_own_counterparties_by_name_are_own_transfers() -> None:
-    rules, cats = bl.parse_rules("winkelen: example wallet\n")
+    rules = Rules.build([Category("winkelen", "Shopping", keywords=("example wallet",))])
     txs = {
         "top-up": {"d": "2026-12-01", "a": -50.0, "shop": "Example Wallet", "text": "Top up", "iban": None},
         "back": {"d": "2026-12-02", "a": 10.0, "shop": "Example Wallet", "text": "", "iban": None},
@@ -422,7 +247,7 @@ def test_own_counterparties_by_name_are_own_transfers() -> None:
     found = {
         c.key: c.kind
         for c in bl.classify(
-            txs, rules=rules, categories=cats, own_ibans=set(), salary_keywords=[], own_names=["example wallet"]
+            txs, rules=rules, own_ibans=set(), salary_keywords=[], own_names=["example wallet"]
         )
     }
     assert found == {"top-up": "own", "back": "own", "shop": "spend"}
