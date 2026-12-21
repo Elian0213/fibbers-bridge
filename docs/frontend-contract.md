@@ -547,6 +547,24 @@ The new name shows up everywhere a savings account is named:
 `transfer_account`, `counterparty` and `account` on transactions. It's also the
 `bank_rename_savings_account` service.
 
+## `bank_refresh` results and reads today (0.13)
+
+```js
+const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });   // admin
+// [{ entry_id: "…", title: "Bank A", status: "skipped_hourly_limit", retry_in_min: 30,
+//    message: "Bank A was read less than an hour ago …", reads_today: { "Current account ···0001": 2 } }]
+```
+
+`status` is one of:
+- `read`: `message` is a warning for a partial read, or null.
+- `skipped_hourly_limit`: the entry was read less than an hour ago; `retry_in_min` says how long to wait.
+- `refused`: the bank or Enable Banking said no (rate limit, consent or key).
+- `error`: anything else.
+
+Every account also has a diagnostic sensor (`…_reads_today`) counting today's
+reads. Banks allow about 4 a day per account, and the counter resets at
+midnight.
+
 ## Setting one transaction's category (0.13)
 
 Rules can't fix a one-off. `fibbers_bridge/set_category` (websocket, any

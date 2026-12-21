@@ -349,7 +349,7 @@ except `bank_refresh`. Every service that returns data is also a websocket comma
 
 | Name | Service | Websocket | Returns |
 | --- | --- | --- | --- |
-| `bank_refresh` | yes | — | nothing |
+| `bank_refresh` | yes | optional | `{results}` |
 | `bank_transactions` | response only | yes | `{transactions}` |
 | `bank_query` | response only | yes | the query result |
 | `bank_day_budget` | response only | yes | the day budget's attributes for a date |
@@ -367,8 +367,17 @@ accounts. `bank_query` and `bank_periods` always use the household's periods;
 
 #### `bank_refresh`
 Read the bank now, outside the schedule. Counts against the bank's PSD2 limit of
-about 4 automatic reads a day, so it's refused (validation error naming the wait)
-within an hour of the last read.
+about 4 automatic reads a day, so an entry read less than an hour ago is skipped.
+Since 0.13 it says what happened (optional response, also
+`fibbers_bridge/bank_refresh`):
+
+→ `{ results: [{ entry_id, title, status, message, retry_in_min?, reads_today: {<account name>: n} }] }`
+
+`status` is `read` (`message` holds a warning for a partial read, else null),
+`skipped_hourly_limit` (with `retry_in_min`), `refused` (rate limit, consent or
+key; the bank or Enable Banking said no) or `error`. *Changed:* a skipped entry
+used to raise a validation error. Each account's reads today are also the
+diagnostic sensor `sensor.<bank>_<account>_reads_today`.
 
 #### `bank_transactions`
 

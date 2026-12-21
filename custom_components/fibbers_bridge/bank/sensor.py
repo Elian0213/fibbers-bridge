@@ -53,6 +53,7 @@ async def async_setup_entry(
     entities.extend(BalanceSensor(coordinator, account) for account in coordinator.accounts)
     entities.append(NextPaydaySensor(coordinator))
     entities.append(LastSyncSensor(coordinator))
+    entities.extend(ReadsTodaySensor(coordinator, account) for account in coordinator.accounts)
     entities.append(AccessEndsSensor(coordinator))
     host = hass.data[DOMAIN][BANKS].host
     if host is not None and host.config_entry.entry_id == entry.entry_id:
@@ -228,6 +229,24 @@ class LastSyncSensor(_BankEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"last_error": self._data.last_error}
+
+
+class ReadsTodaySensor(_BankEntity):
+    """How often an account was read today; banks allow about 4 reads a day."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:counter"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: BankCoordinator, account: dict[str, Any]) -> None:
+        self._key = account_key(account)
+        super().__init__(coordinator, f"reads_today_{self._key}")
+        self._attr_translation_key = "reads_today"
+        self._attr_translation_placeholders = {"account": account_label(account)}
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.reads_today().get(self._key, 0)
 
 
 class AccessEndsSensor(_BankEntity):

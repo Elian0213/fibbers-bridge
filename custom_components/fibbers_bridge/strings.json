@@ -908,6 +908,9 @@
           "almost": "Almost",
           "attention": "Needs attention"
         }
+      },
+      "reads_today": {
+        "name": "{account} reads today"
       }
     }
   },

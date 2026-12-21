@@ -282,6 +282,9 @@
           "almost": "Bijna",
           "attention": "Let op"
         }
+      },
+      "reads_today": {
+        "name": "{account} keer gelezen vandaag"
       }
     }
   },

@@ -131,6 +131,12 @@ All notable changes to this project are documented here. This project adheres to
   new). The contract lists every explanation, note, signal and advice key with
   its params. *Changed:* in an English Home Assistant, holiday names in
   `note_params` / `explanation_params` are now English.
+- **`bank_refresh` says what happened.** Per entry: `read`,
+  `skipped_hourly_limit` (with `retry_in_min`), `refused` (rate limit, consent,
+  key) or `error`, with each account's reads today. It's also the websocket
+  command `fibbers_bridge/bank_refresh`. A new diagnostic sensor per account,
+  `…_reads_today`, counts today's reads. *Changed:* an entry read less than an
+  hour ago is reported as skipped instead of raising an error.
 
 ## [0.12.2] — 2026-12-21
 

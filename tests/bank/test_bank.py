@@ -560,12 +560,26 @@ async def test_bank_refresh_is_throttled(
     await _setup(hass, entry)
     calls = len(FakeClient.calls)
     await _later(hass, freezer, 0.5)
-    with pytest.raises(ServiceValidationError, match="Try again in 30 min"):
-        await _refresh(hass)
+    skipped = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    (result,) = skipped["results"]
+    assert result["status"] == "skipped_hourly_limit" and result["retry_in_min"] == 30
+    assert "Try again in 30 min" in result["message"]
     assert len(FakeClient.calls) == calls
+    reads = result["reads_today"]
+    assert set(reads.values()) == {1}  # the first read, one per account
     await _later(hass, freezer, 0.5)
-    await _refresh(hass)
+    done = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    assert done["results"][0]["status"] == "read"
+    assert set(done["results"][0]["reads_today"].values()) == {2}
     assert len(FakeClient.calls) > calls
+    counters = [s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_reads_today")]
+    assert counters and {s.state for s in counters} == {"2"}
+    # A refusal by the bank says so.
+    FakeClient.fail = EnableBankingRateLimited("too many")
+    await _later(hass, freezer, 1.1)
+    refused = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    assert refused["results"][0]["status"] == "refused"
+    FakeClient.fail = None
 
 
 async def test_bank_error_keeps_last_data(

@@ -276,6 +276,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         self._view: _View | None = None
         self.keys_by_id: dict[str, str] = {}  # transaction item id → namespaced key
+        self._outcome: tuple[str, str | None] = ("error", None)  # the last read: status, message
         self._names = txview.Names()
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
 
@@ -346,18 +347,42 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def client(self) -> EnableBankingClient | None:
         return self._client
 
-    async def async_force_refresh(self) -> None:
-        """Read the bank now (the bank_refresh service), at most once an hour."""
+    async def async_force_refresh(self) -> dict[str, Any]:
+        """Read the bank now (the bank_refresh service), at most once an hour, and
+        say what happened: `read`, `skipped_hourly_limit`, `refused` (the bank or
+        Enable Banking said no: rate limit, consent, key) or `error`."""
+        result: dict[str, Any] = {"entry_id": self.config_entry.entry_id, "title": self.config_entry.title}
         if (last := self._last_read()) is not None:
             wait = timedelta(seconds=MIN_REFRESH_GAP_S) - (dt_util.utcnow() - last)
             if wait > timedelta(0):
                 minutes = max(1, round(wait.total_seconds() / 60))
-                raise ServiceValidationError(
-                    f"{self.config_entry.title} was read less than an hour ago and banks "
-                    f"allow about 4 reads a day. Try again in {minutes} min."
-                )
+                return {
+                    **result,
+                    "status": "skipped_hourly_limit",
+                    "message": f"{self.config_entry.title} was read less than an hour ago and banks "
+                    f"allow about 4 reads a day. Try again in {minutes} min.",
+                    "retry_in_min": minutes,
+                    "reads_today": self.reads_today(),
+                }
         self._force_next = True
+        self._outcome = ("error", None)
         await self.async_refresh()
+        status, message = self._outcome
+        return {**result, "status": status, "message": message, "reads_today": self.reads_today()}
+
+    def reads_today(self) -> dict[str, int]:
+        """{account key: reads of it today}; banks allow about 4 a day per account."""
+        reads = self._cache.get("reads") or {}
+        if reads.get("date") != dt_util.now().date().isoformat():
+            return {key: 0 for key in self._account_keys}
+        return {key: int(reads.get("counts", {}).get(key, 0)) for key in self._account_keys}
+
+    def _count_read(self, key: str, today: date) -> None:
+        reads = self._cache.setdefault("reads", {})
+        if reads.get("date") != today.isoformat():
+            reads.clear()
+            reads.update({"date": today.isoformat(), "counts": {}})
+        reads["counts"][key] = reads["counts"].get(key, 0) + 1
 
     @callback
     def _payday_changed(self, event: Event[EventStateChangedData]) -> None:
@@ -443,24 +468,29 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 warning = await self._sync()
         except EnableBankingAuthError as err:
             self.last_error = f"The bank no longer accepts this connection: {err}"
+            self._outcome = ("refused", self.last_error)
             if not has_data:
                 raise ConfigEntryAuthFailed(self.last_error) from err
             _LOGGER.warning("%s; showing the last data until you re-authorise", self.last_error)
             self._start_reauth()
         except EnableBankingKeyRejected as err:
             self.last_error = f"Enable Banking refuses the application key: {err}"
+            self._outcome = ("refused", self.last_error)
             self._create_issue(ISSUE_KEY_REJECTED)
             if not has_data:
                 raise ConfigEntryError(self.last_error) from err
             _LOGGER.error("%s", self.last_error)
         except EnableBankingRateLimited as err:
             self.last_error = f"Bank rate limit reached, showing the last data: {err}"
+            self._outcome = ("refused", self.last_error)
             _LOGGER.warning("%s", self.last_error)
         except EnableBankingError as err:
             self.last_error = str(err)
+            self._outcome = ("error", self.last_error)
             _LOGGER.warning("Bank sync failed, showing the last data: %s", err)
         else:
             self.last_error = warning
+            self._outcome = ("read", warning)
 
     async def _sync(self) -> str | None:
         """Read every account; returns a warning for a partial read."""
@@ -515,6 +545,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         # good read, and one added at a re-auth starts with full history.
         last_ok = dt_util.parse_date(entry.get("last_ok") or "") if entry.get("synced") else None
         date_from, longest = classify.fetch_window(today, last_ok, BANK_HISTORY_DAYS)
+        self._count_read(key, today)
         balances = await self._client.get_balances(uid)
         raws, complete = await self._client.get_transactions(
             uid, date_from=date_from, date_to=today, longest=longest

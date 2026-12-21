@@ -28,6 +28,7 @@ from ..const import (
 )
 from .coordinator import OVERRIDES
 from .logic import classify, query, savings, table, transactions as txview
+from .logic.household import account_key, account_label
 from .logic.merchants import masked_number
 from .logic.periods import comparison, periods_table
 from .settings import RULES, SAVINGS_NAMES, TABLE_MIN, TABLE_PCT, settings
@@ -184,16 +185,16 @@ def _host(hass: HomeAssistant) -> Any:
     return banks.host
 
 
-async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    coordinators = _bank_coordinators(hass, data.get("entry_id"))
-    refused: list[ServiceValidationError] = []
-    for coordinator in coordinators:
-        try:
-            await coordinator.async_force_refresh()
-        except ServiceValidationError as err:  # read too recently; the others still go
-            refused.append(err)
-    if len(refused) == len(coordinators):
-        raise refused[0]
+async def _bank_refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Read every bank (or one) now; per entry what happened and the reads of
+    each account today."""
+    results = []
+    for coordinator in _bank_coordinators(hass, data.get("entry_id")):
+        result = await coordinator.async_force_refresh()
+        names = {account_key(a): account_label(a) for a in coordinator.accounts}
+        result["reads_today"] = {names.get(k, k): n for k, n in result["reads_today"].items()}
+        results.append(result)
+    return {"results": results}
 
 
 async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -459,7 +460,7 @@ async def _ws_transactions(
 
 
 SERVICES = (
-    Service("bank_refresh", _settled(_bank_refresh), _BANK_REFRESH_FIELDS, admin=True),
+    Service("bank_refresh", _settled(_bank_refresh), _BANK_REFRESH_FIELDS, OPTIONAL, admin=True),
     Service("bank_transactions", _settled(_bank_transactions), _BANK_TRANSACTIONS_FIELDS, ONLY, admin=True),
     Service("bank_query", _settled(_bank_query), _BANK_QUERY_FIELDS, ONLY, admin=True),
     Service("bank_budget", _settled(_bank_budget), _BANK_BUDGET_FIELDS, ONLY, admin=True),
@@ -473,6 +474,7 @@ SERVICES = (
     Service("bank_rename_savings_account", _settled(_bank_rename_savings_account), _RENAME_SAVINGS_FIELDS, OPTIONAL),
 )
 WS_COMMANDS = (
+    ws_twin("bank_refresh", _BANK_REFRESH_FIELDS, _settled(_bank_refresh), admin=True),
     ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _settled(_bank_transactions), admin=True),
     ws_twin("bank_query", _BANK_QUERY_FIELDS, _settled(_bank_query), admin=True),
     ws_twin("bank_budget", _BANK_BUDGET_FIELDS, _settled(_bank_budget), admin=True),
