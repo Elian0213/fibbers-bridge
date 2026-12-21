@@ -2,6 +2,9 @@
 # homeassistant + pytest + pytest-asyncio, so we don't pin those ourselves.
 pytest-homeassistant-custom-component
 
+# habluetooth 10 dropped util.recover_adapter, which the HA test harness patches.
+habluetooth<10
+
 # Manifest requirement, pulled in here so the Philips pairing config flow can be
 # exercised under test (runtime imports it lazily; the flow test patches
 # haphilipsjs.PhilipsTV).
