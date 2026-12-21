@@ -96,3 +96,12 @@ def test_late_income() -> None:
         "params": {"person": "Person B", "days": 2},
     }
     assert h.evaluate(replace(FINE, late=[h.Late("Person B", 9)]))["verdict"] == "attention"
+
+
+def test_spending_on_days_without_money_isnt_over_budget() -> None:
+    """The week's budget covers four days; what was spent on the three days
+    without money doesn't count against it."""
+    i = replace(FINE, last_week_spent=90, last_week_budget=80, last_week_spent_budgeted=55, last_week_days_over=1)
+    assert h.last_week(i) == {"level": "ok", "key": "last_week_under", "params": {"amount": 25}}
+    nothing = replace(FINE, last_week_spent=40, last_week_budget=0, last_week_spent_budgeted=0)
+    assert h.last_week(nothing) is None

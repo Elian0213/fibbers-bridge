@@ -38,6 +38,11 @@ All notable changes to this project are documented here. This project adheres to
   payment is `late`, with `days_late`. Before that, a debit of the same
   counterparty up to 20 days off with an amount up to 30% different counts as
   paid (`amount_changed: true`).
+- **Last week's budget.** A day with no money left (budget 0) has no budget:
+  it's never "over". `last_week` adds `spent_budgeted`, `days_without_budget`,
+  `spent_without_budget` and `days[].no_money`; `budget`, `days_over` and the
+  `last_week_over` / `last_week_under` signal all count only the days that had a
+  budget. *Changed:* "over on 7 days" before payday no longer happens.
 
 ## [0.12.2] — 2026-12-21
 

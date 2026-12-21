@@ -556,6 +556,7 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
         "spent": 180,
         "budget": kept,
         "budget_source": "kept",
+        "no_money": False,
     }
 
 

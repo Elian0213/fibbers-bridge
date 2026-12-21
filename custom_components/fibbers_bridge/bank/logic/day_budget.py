@@ -228,19 +228,36 @@ def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
     amounts = [round(spent.get(d, 0.0), 2) for d in days]
     budgets = [plan.history.get(d) for d in days]
     known = [b for b in budgets if b is not None]
+    budgeted = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
     total = round(sum(amounts), 2)
+    with_budget = round(sum(a for a, _ in budgeted), 2)
     return {
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "spent": total,
-        "budget": round(sum(known), 2) if known else None,
+        "budget": round(sum(b for _, b in budgeted), 2) if known else None,
         "avg_per_day": round(total / WEEK, 2),
-        "days_over": sum(1 for a, b in zip(amounts, budgets) if b is not None and a > b),
+        "days_over": sum(1 for a, b in budgeted if a > b),
+        "spent_budgeted": with_budget,
+        "days_without_budget": WEEK - len(budgeted),
+        "spent_without_budget": round(total - with_budget, 2),
         "days": [
-            {"date": d.isoformat(), "spent": a, "budget": b, "budget_source": plan.source(d)}
+            {
+                "date": d.isoformat(),
+                "spent": a,
+                "budget": b,
+                "budget_source": plan.source(d),
+                "no_money": b == 0,
+            }
             for d, a, b in zip(days, amounts, budgets)
         ],
     }
+
+
+def has_budget(budget: float | None) -> bool:
+    """A day the period had money for. A budget of 0 means nothing was left: that
+    day has no budget to be over."""
+    return budget is not None and budget > 0
 
 
 def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
@@ -256,7 +273,7 @@ def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
         days.append(entry)
     total = round(sum(d["budget"] or 0.0 for d in days), 2)
     used = round(sum(d["spent"] or 0.0 for d in days), 2)
-    over = [d for d in days if d["spent"] is not None and d["budget"] is not None]
+    over = [d for d in days if d["spent"] is not None and has_budget(d["budget"])]
     return {
         "start": days[0]["date"],
         "end": days[-1]["date"],

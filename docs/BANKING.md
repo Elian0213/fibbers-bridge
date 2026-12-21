@@ -314,6 +314,11 @@ rebuilt: the same sum as on that day, from the transactions up to its end and
 the balances rolled back to then, with today's options. `budget_source` says
 which: `kept`, `reconstructed`, or `plan` for today and later.
 
+**When the money runs out.** A day the period has no money left for gets a budget
+of 0 and has no budget: it isn't "over", and its spending shows apart in
+`last_week.spent_without_budget`. `last_week.budget`, `days_over` and the
+money-health week signal only look at the days that had a budget.
+
 ### Money health
 
 `sensor.household_money_health` is `attention` with any bad signal, `almost` with

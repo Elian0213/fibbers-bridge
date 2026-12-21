@@ -103,7 +103,13 @@ def test_view_attributes() -> None:
     assert (last["start"], last["end"]) == ("2026-12-07", "2026-12-13")
     assert (last["spent"], last["budget"], last["days_over"]) == (147.5, 140, 2)
     assert last["avg_per_day"] == round(147.5 / 7, 2)
-    assert last["days"][2] == {"date": "2026-12-09", "spent": 40, "budget": 20, "budget_source": "kept"}
+    assert last["days"][2] == {
+        "date": "2026-12-09",
+        "spent": 40,
+        "budget": 20,
+        "budget_source": "kept",
+        "no_money": False,
+    }
 
     assert view["period"] == {
         "start": "2026-12-18",
@@ -221,3 +227,16 @@ def test_explanation_keys() -> None:
     assert (key, params["name"]) == ("holiday", "Christmas Day")
     tight = db.plan(db.Inputs(**{**_fields(INPUTS), "tight_below": 1000}))
     assert db.explanation(tight) == ("tight", {**base, "threshold": 1000})
+
+
+def test_days_without_money_have_no_budget_to_be_over() -> None:
+    """Before payday the money ran out: those days' budget is 0. Spending on them
+    is reported apart and never makes the week or a day "over"."""
+    history = {d(f"2026-12-{n:02d}"): b for n, b in ((7, 20), (8, 20), (9, 20), (10, 20), (11, 0), (12, 0), (13, 0))}
+    spent = {d(f"2026-12-{n:02d}"): a for n, a in ((7, 10), (8, 25), (9, 10), (10, 10), (11, 30), (12, 5), (13, 0))}
+    view = db.view(db.plan(INPUTS, history), d("2026-12-20"), spent)
+    last = view["last_week"]
+    assert last["budget"] == 80
+    assert (last["spent"], last["spent_budgeted"], last["spent_without_budget"]) == (90, 55, 35)
+    assert (last["days_over"], last["days_without_budget"]) == (1, 3)
+    assert [day["no_money"] for day in last["days"]] == [False] * 4 + [True] * 3

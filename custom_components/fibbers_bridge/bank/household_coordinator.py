@@ -390,6 +390,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 last_week_spent=view["last_week"]["spent"],
                 last_week_budget=view["last_week"]["budget"],
                 last_week_days_over=view["last_week"]["days_over"],
+                last_week_spent_budgeted=view["last_week"]["spent_budgeted"],
                 today_left=view["today"]["left"],
                 per_day=plan.budget(tomorrow) or 0.0,
                 until=plan.segment(tomorrow).end,

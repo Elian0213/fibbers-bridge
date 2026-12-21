@@ -50,6 +50,7 @@ class Inputs:
     current: float  # what the current accounts hold
     withdrawn: float  # taken out of savings this period
     late: Sequence[Late] = ()
+    last_week_spent_budgeted: float | None = None  # on days that had a budget; None: all spending
 
 
 Signal = dict[str, Any]  # {level, key, params}
@@ -67,13 +68,20 @@ def _signal(level: str, key: str, **params: Any) -> Signal:
 # --- signals ------------------------------------------------------------------------
 
 
-def last_week(i: Inputs) -> Signal | None:
-    if i.last_week_budget is None:
+def _over_last_week(i: Inputs) -> float | None:
+    """Spending on last week's budgeted days minus their budget; None without one."""
+    if not i.last_week_budget:
         return None
-    over = i.last_week_spent - i.last_week_budget
+    spent = i.last_week_spent if i.last_week_spent_budgeted is None else i.last_week_spent_budgeted
+    return spent - i.last_week_budget
+
+
+def last_week(i: Inputs) -> Signal | None:
+    if (over := _over_last_week(i)) is None:
+        return None
     if over <= 0:
         return _signal("ok", "last_week_under", amount=_money(-over))
-    level = "bad" if over > OVER_BAD * i.last_week_budget else "warn"
+    level = "bad" if over > OVER_BAD * (i.last_week_budget or 0.0) else "warn"
     return _signal(level, "last_week_over", amount=_money(over), days=i.last_week_days_over)
 
 
@@ -127,7 +135,7 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     """Two or three, the largest amount at stake first."""
     keep_to: dict[str, Any] = {"amount": i.per_day, "date": i.until.isoformat()}
     save: dict[str, Any] = {"amount": i.needed_per_payday, "date": i.next_payday.isoformat()}
-    over_week = i.last_week_spent - i.last_week_budget if i.last_week_budget is not None else 0.0
+    over_week = _over_last_week(i) or 0.0
     over_today = -i.today_left if i.today_left is not None else 0.0
     overspent = max(over_week, over_today)
     candidates: list[Advice] = []

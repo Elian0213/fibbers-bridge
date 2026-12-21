@@ -212,12 +212,29 @@ the balances rolled back to then. `days[].budget_source` is `kept` or
 {
   "start": "2026-11-23", "end": "2026-11-29",
   "spent": 162.4, "budget": 131.6, "avg_per_day": 23.2, "days_over": 3,
+  "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
   "days": [
-    {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed"},
-    {"date": "2026-11-29", "spent": 9.5, "budget": 19.2, "budget_source": "kept"}
+    {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed", "no_money": false},
+    {"date": "2026-11-28", "spent": 22.4, "budget": 0.0, "budget_source": "kept", "no_money": true},
+    {"date": "2026-11-29", "spent": 9.5, "budget": 19.2, "budget_source": "kept", "no_money": false}
   ]
 }
 ```
+
+**Days without money (0.13).** When the period has no money left (after the
+fixed costs and the savings still to make), a day's budget is `0` and
+`no_money` is true. Such a day has **no budget**: it's never counted in
+`days_over`, and what was spent on it is reported as `spent_without_budget`.
+
+- `budget` is the sum of the days that had a budget (above 0).
+- `spent_budgeted` is the spending on those days.
+- `days_over` counts only those days.
+- `days_without_budget` counts the days at 0 plus the days with no budget known.
+- The money-health signal `last_week_over` / `last_week_under` compares
+  `spent_budgeted` with `budget`, so the three always agree. There is no signal
+  when no day had a budget.
+- `spent` stays everything spent that week.
+- `this_week.days_over` follows the same rule.
 
 ### Explanation keys
 
