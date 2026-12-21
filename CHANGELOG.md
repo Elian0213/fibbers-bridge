@@ -109,6 +109,12 @@ All notable changes to this project are documented here. This project adheres to
   deposits into savings positive) and `fill: true` (zero rows for every day,
   week, month or period without transactions). The defaults keep today's
   output.
+- **Savings accounts.** The default savings pattern accepts any own savings
+  account (`Spaarrekening`, `Oranje Spaarrekening`, `Savings account`, with or
+  without a letter). The new `fibbers_bridge/savings_accounts` command lists
+  them (name, masked number, linked), and `bank_rename_savings_account` /
+  `fibbers_bridge/rename_savings_account` renames one everywhere.
+  *Migration:* a stored copy of the old default pattern becomes the new one.
 
 ## [0.12.2] — 2026-12-21
 

@@ -139,3 +139,15 @@ def test_payment_request() -> None:
     assert m.payment_request("Example Shop", "hobby") is None
     assert m.title("A" * 50) == "A" * 39 + "…"
     assert m.title("Example Shop") == "Example Shop"
+
+
+def test_the_default_pattern_finds_any_own_savings_account() -> None:
+    txs = [
+        {"shop": "Person A", "text": "Naar Oranje Spaarrekening X11112222"},
+        {"shop": "Spaarrekening 33334444", "text": ""},
+        {"shop": "Person A", "text": "To savings account Z55556666"},
+        {"shop": "Example Shop", "text": "Spaarrekening 2026"},  # too short for a number
+    ]
+    numbers = m.savings_numbers(txs)
+    assert sorted(numbers.values()) == ["33334444", "X11112222", "Z55556666"]
+    assert all(key.startswith("cp:") for key in numbers)

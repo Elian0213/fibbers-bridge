@@ -644,6 +644,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         txs = [tx for _, _, tx in self._checking_items()]
         return merchants.savings_accounts(txs, self.savings_pattern)
 
+    def savings_numbers(self) -> dict[str, str]:
+        """{id: account number} of the unlinked savings accounts the transfers name."""
+        return merchants.savings_numbers([tx for _, _, tx in self._checking_items()], self.savings_pattern)
+
     def savings_choices(self) -> dict[str, str]:
         """{option value: label}: no account, the linked accounts, unlinked savings accounts."""
         txs = [tx for _, _, tx in self._checking_items()]
@@ -754,7 +758,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
         }
         currency = next((c for _, c in balances.values()), "EUR")
-        names = txview.names(household(self.hass), self.savings_pattern, settings(self.hass).labels())
+        store = settings(self.hass)
+        names = txview.names(household(self.hass), self.savings_pattern, store.labels(), store.savings_names())
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))

@@ -414,7 +414,12 @@ The *Savings account* option can name an own savings account that isn't linked
 (ING's *Oranje Spaarrekening A1234567* in a description). The *Savings account
 pattern* finds those: a regular expression, matched in any case against the
 counterparty and the description, whose capture groups are the account number.
-The default is `oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b`. Transfers to it
+The default (0.13) is `(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b`:
+any savings account written as *Spaarrekening*, *Oranje Spaarrekening* or
+*Savings account* with a number of 5 to 10 digits (an optional letter in front).
+A stored copy of the old ING-only default is replaced by it.
+`fibbers_bridge/savings_accounts` lists them all, and `bank_rename_savings_account`
+gives one a name. Transfers to it
 are kind `savings`; transfers to other own accounts are kind `own`.
 
 ## Queries

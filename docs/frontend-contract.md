@@ -454,6 +454,25 @@ await hass.callWS({
 - `fill: true` gives every day, week, month or period of the range a row, even
   when there was nothing (total 0, count 0).
 
+## Savings accounts (0.13)
+
+`fibbers_bridge/savings_accounts` (websocket, any logged-in user) lists every own
+savings account: the linked ones and those that only transfers name (any
+`Spaarrekening 12345678`, `Oranje Spaarrekening X11112222` or `Savings account
+B1234567`). Numbers are always masked.
+
+```js
+const { accounts } = await hass.callWS({ type: "fibbers_bridge/savings_accounts" });
+// [{ id: "cp:4f1c0a9e2b7d6e33", name: "Savings X", number: "X ···· 2222", linked: false, renamed: false },
+//  { id: "hash-savings", name: "Savings account ···0004", number: "NL..0004", linked: true, renamed: false }]
+await hass.callWS({ type: "fibbers_bridge/rename_savings_account", account: "cp:4f1c0a9e2b7d6e33", name: "Holiday" });
+// → { account: "cp:4f1c0a9e2b7d6e33", name: "Holiday" }; without name (or empty) back to "Savings X"
+```
+
+The new name shows up everywhere a savings account is named:
+`transfer_account`, `counterparty` and `account` on transactions. It's also the
+`bank_rename_savings_account` service.
+
 ## Setting one transaction's category (0.13)
 
 Rules can't fix a one-off. `fibbers_bridge/set_category` (websocket, any

@@ -187,9 +187,12 @@ def parse_time(text: str | None, raw: dict[str, Any] | None = None) -> str | Non
 
 # --- own savings accounts that aren't linked ------------------------------------
 
-# ING: "Oranje Spaarrekening A12345678" as counterparty or in the description. The
-# capture groups together are the account number, the text before them its name.
-DEFAULT_SAVINGS_PATTERN = r"oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b"
+# "Oranje Spaarrekening A12345678", "Spaarrekening 12345678", "Savings account
+# B1234567" as counterparty or in the description. The capture groups together
+# are the account number, the text before them its name.
+DEFAULT_SAVINGS_PATTERN = r"(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b"
+# The default until 0.12 (ING's only); a stored copy of it becomes the new default.
+SAVINGS_PATTERN_V1 = r"oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b"
 SAVINGS_PREFIX = "cp:"
 
 
@@ -243,6 +246,18 @@ def savings_accounts(
         name = match.string[match.start() : first].strip().title() or "Savings"
         found.setdefault(savings_key(number), (name, masked_number(number)))
     return dict(sorted(found.items(), key=lambda item: item[1]))
+
+
+def savings_numbers(
+    transactions: list[dict[str, Any]], pattern: re.Pattern[str] = SAVINGS_RE
+) -> dict[str, str]:
+    """{option value: account number} of the savings accounts the transfers name.
+    The number stays inside the bridge; only its masked form is shown."""
+    found: dict[str, str] = {}
+    for tx in transactions:
+        if (number := savings_number(tx, pattern)) is not None:
+            found.setdefault(savings_key(number), number)
+    return found
 
 
 def savings_candidates(

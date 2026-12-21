@@ -943,3 +943,20 @@ bank_set_category:
       required: false
       selector:
         text:
+
+bank_rename_savings_account:
+  name: Rename a savings account
+  description: Names an own savings account as transactions and cards show it. An empty name goes back to the default.
+  fields:
+    account:
+      name: Savings account
+      description: Its id from fibbers_bridge/savings_accounts.
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      description: The new name; empty for the default.
+      required: false
+      selector:
+        text:

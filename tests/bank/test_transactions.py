@@ -304,3 +304,27 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
         {"type": "fibbers_bridge/set_category", "transaction_id": cafe["id"], "category": "nope"}
     )
     assert not (await client.receive_json())["success"]
+
+
+async def test_savings_accounts_are_listed_and_renamed(hass: HomeAssistant, household, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "fibbers_bridge/savings_accounts"})
+    reply = await client.receive_json()
+    assert reply["success"]
+    accounts = {a["name"]: a for a in reply["result"]["accounts"]}
+    assert {"Savings X", "Savings Y", "Savings Z"} <= set(accounts)
+    x = accounts["Savings X"]
+    assert (x["number"], x["linked"], x["renamed"]) == ("X ···· 2222", False, False)
+    assert X not in json.dumps(reply["result"])  # never the full number
+
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/rename_savings_account", "account": x["id"], "name": "Holiday"}
+    )
+    assert (await client.receive_json())["result"] == {"account": x["id"], "name": "Holiday"}
+    await hass.async_block_till_done(wait_background_tasks=True)
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    assert "Holiday" in {r["transfer_account"] for r in joint}
+    await client.send_json_auto_id({"type": "fibbers_bridge/rename_savings_account", "account": x["id"]})
+    assert (await client.receive_json())["result"]["name"] is None
+    await client.send_json_auto_id({"type": "fibbers_bridge/rename_savings_account", "account": "nope", "name": "x"})
+    assert not (await client.receive_json())["success"]

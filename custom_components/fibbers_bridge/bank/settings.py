@@ -40,6 +40,7 @@ OWN_IBANS = "own_ibans"
 SAVINGS_PATTERN = "savings_pattern"
 CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
 OWN_COUNTERPARTIES = "own_counterparties"  # wallets and other banks: names or IBANs
+SAVINGS_NAMES = "savings_names"  # {savings account id: name}
 TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far from its row's average is flagged
 TABLE_MIN = "table_threshold_min"  # and at least this much
 RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
@@ -51,6 +52,7 @@ DEFAULTS: dict[str, Any] = {
     SAVINGS_PATTERN: merchants.DEFAULT_SAVINGS_PATTERN,
     CATEGORIES: "",
     OWN_COUNTERPARTIES: "",
+    SAVINGS_NAMES: {},
     TABLE_PCT: 25.0,
     TABLE_MIN: 10.0,
     RULES_VERSION: 2,
@@ -139,6 +141,8 @@ class Settings:
                 stored[RULES] = classify.upgrade_rules(stored.get(RULES) or classify.DEFAULT_RULES)
             except classify.RulesError as err:
                 _LOGGER.warning("Rules not upgraded: %s", err)
+            if stored.get(SAVINGS_PATTERN) == merchants.SAVINGS_PATTERN_V1:
+                stored[SAVINGS_PATTERN] = merchants.DEFAULT_SAVINGS_PATTERN
             stored[RULES_VERSION] = 2
             await self._store.async_save(stored)
         self.data = {**DEFAULTS, **stored}
@@ -181,6 +185,9 @@ class Settings:
         """Other own IBANs, those among the own counterparties included."""
         found = [k.upper() for k in classify.parse_keywords(self.data[OWN_COUNTERPARTIES]) if _is_iban(k)]
         return "\n".join([str(self.data[OWN_IBANS]), *found])
+
+    def savings_names(self) -> dict[str, str]:
+        return {str(k): str(v) for k, v in dict(self.data[SAVINGS_NAMES] or {}).items() if v}
 
     def labels(self) -> dict[str, str]:
         return {key: categories.label(key, self.language, self.looks) for key in self.categories}

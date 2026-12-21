@@ -26,8 +26,9 @@ from ..const import (
 )
 from .coordinator import OVERRIDES
 from .logic import classify, query, savings, table, transactions as txview
+from .logic.merchants import masked_number
 from .logic.periods import comparison, periods_table
-from .settings import RULES, TABLE_MIN, TABLE_PCT, settings
+from .settings import RULES, SAVINGS_NAMES, TABLE_MIN, TABLE_PCT, settings
 
 DAY_BUDGET_AHEAD_DAYS = 62
 
@@ -95,6 +96,10 @@ _SPENDING_TABLE_FIELDS = {
     vol.Exclusive("months", "columns"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
     vol.Exclusive("periods", "columns"): vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS)),
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
+}
+_RENAME_SAVINGS_FIELDS = {
+    vol.Required("account"): cv.string,
+    vol.Optional("name"): vol.Any(None, cv.string),
 }
 _SET_CATEGORY_FIELDS = {
     vol.Required("transaction_id"): cv.string,
@@ -283,6 +288,60 @@ async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Co
     return {"basis": "month" if by_month else "period", "month_basis": data["month_basis"], **result}
 
 
+def _savings_list(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Every own savings account: linked ones and those only transfers name."""
+    from .coordinator import household  # noqa: PLC0415
+
+    home = household(hass)
+    names = settings(hass).savings_names()
+    out: list[dict[str, Any]] = [
+        {
+            "id": account.key,
+            "name": names.get(account.key) or account.label,
+            "number": txview.mask_iban(account.iban) if account.iban else None,
+            "linked": True,
+            "renamed": account.key in names,
+        }
+        for account in home.accounts
+        if account.role == "savings"
+    ]
+    seen: dict[str, str] = {}
+    for coordinator in _bank_coordinators(hass, None):
+        for key, number in coordinator.savings_numbers().items():
+            seen.setdefault(key, number)
+    out += [
+        {
+            "id": key,
+            "name": names.get(key) or txview.savings_name(number, home.savings_name),
+            "number": masked_number(number),
+            "linked": False,
+            "renamed": key in names,
+        }
+        for key, number in sorted(seen.items(), key=lambda kv: kv[1])
+    ]
+    return out
+
+
+async def _savings_accounts(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    return {"accounts": _savings_list(hass)}
+
+
+async def _bank_rename_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Name a savings account as transactions and cards show it; an empty name
+    goes back to the default."""
+    if data["account"] not in {a["id"] for a in _savings_list(hass)}:
+        raise ServiceValidationError(f"No savings account {data['account']}")
+    store = settings(hass)
+    names = store.savings_names()
+    name = (data.get("name") or "").strip()
+    if name:
+        names[data["account"]] = name
+    else:
+        names.pop(data["account"], None)
+    await store.async_update({SAVINGS_NAMES: names})
+    return {"account": data["account"], "name": name or None}
+
+
 async def _bank_set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Set one transaction's category by its id; no category (or an empty one)
     clears it and the rules decide again. Survives a re-sync and wins over rules."""
@@ -360,6 +419,7 @@ SERVICES = (
     Service("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, admin=True),
     Service("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, admin=True),
     Service("bank_set_category", _bank_set_category, _SET_CATEGORY_FIELDS, OPTIONAL),
+    Service("bank_rename_savings_account", _bank_rename_savings_account, _RENAME_SAVINGS_FIELDS, OPTIONAL),
 )
 WS_COMMANDS = (
     ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
@@ -373,4 +433,6 @@ WS_COMMANDS = (
     _ws_categories,
     ws_twin("set_category", _SET_CATEGORY_FIELDS, _bank_set_category),
     ws_twin("spending_table", _SPENDING_TABLE_FIELDS, _spending_table),
+    ws_twin("savings_accounts", {}, _savings_accounts),
+    ws_twin("rename_savings_account", _RENAME_SAVINGS_FIELDS, _bank_rename_savings_account),
 )

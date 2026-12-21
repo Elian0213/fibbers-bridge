@@ -1855,7 +1855,7 @@ async def test_categories_page_validates_brands_and_pattern(
     schema = result["data_schema"].schema
     defaults = {str(key): key.default() for key in schema if callable(key.default)}
     assert defaults["store_brands"].startswith("albert heijn: Albert Heijn\n")
-    assert "oranje spaarrekening" in defaults["savings_pattern"]
+    assert "spaarrekening" in defaults["savings_pattern"]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],

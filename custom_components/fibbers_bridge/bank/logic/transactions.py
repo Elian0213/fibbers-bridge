@@ -15,7 +15,7 @@ from typing import Any
 from ...const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .household import Household
-from .merchants import SAVINGS_RE, merchant, payment_request, savings_number, title
+from .merchants import SAVINGS_RE, merchant, payment_request, savings_key, savings_number, title
 from .redact import mask as mask, mask_iban as mask_iban, redact
 
 RECENT = 25
@@ -48,6 +48,7 @@ class Names:
     pattern: re.Pattern[str] = SAVINGS_RE
     savings_prefix: str = DEFAULT_SAVINGS_NAME
     labels: Mapping[str, str] = field(default_factory=dict)  # category key → label
+    savings_names: Mapping[str, str] = field(default_factory=dict)  # savings account id → name
 
     def account(self, key: str) -> str | None:
         return self.by_key.get(key)
@@ -55,12 +56,15 @@ class Names:
     def counterparty(self, tx: Mapping[str, Any]) -> str | None:
         """The own account on the other side of a transfer, if it's known."""
         if number := savings_number(dict(tx), self.pattern):
-            return savings_name(number, self.savings_prefix)
+            return self.savings_names.get(savings_key(number)) or savings_name(number, self.savings_prefix)
         return self.by_iban.get(tx.get("iban") or "")
 
 
 def names(
-    home: Household, pattern: re.Pattern[str] = SAVINGS_RE, labels: Mapping[str, str] | None = None
+    home: Household,
+    pattern: re.Pattern[str] = SAVINGS_RE,
+    labels: Mapping[str, str] | None = None,
+    savings_names: Mapping[str, str] | None = None,
 ) -> Names:
     by_key: dict[str, str] = {}
     by_iban: dict[str, str] = {}
@@ -70,11 +74,11 @@ def names(
         elif account.role == "joint":
             name = home.joint_name
         else:
-            name = account.label
+            name = (savings_names or {}).get(account.key) or account.label
         by_key[account.key] = name
         if account.iban:
             by_iban[account.iban] = name
-    return Names(by_key, by_iban, pattern, home.savings_name, dict(labels or {}))
+    return Names(by_key, by_iban, pattern, home.savings_name, dict(labels or {}), dict(savings_names or {}))
 
 
 def item_id(key: str) -> str:
