@@ -107,7 +107,8 @@ async def test_probe_fire_http_failure_is_a_ha_error(
 ) -> None:
     from homeassistant.exceptions import HomeAssistantError
 
-    from custom_components.fibbers_bridge import jointspace, probe
+    from custom_components.fibbers_bridge.philips import jointspace
+    from custom_components.fibbers_bridge.probe import notebook as probe
 
     notebook = await _setup(hass)
 

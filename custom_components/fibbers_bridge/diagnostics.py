@@ -162,8 +162,8 @@ def _period_flags(data: Any) -> dict[str, Any] | None:
 
 def _household_flags(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any] | None:
     """On the entry that hosts it: how the household was worked out."""
-    from .bank import household  # noqa: PLC0415
-    from .bank_household import BANKS  # noqa: PLC0415
+    from .bank.coordinator import household  # noqa: PLC0415
+    from .bank.household_coordinator import BANKS  # noqa: PLC0415
 
     banks = hass.data.get(DOMAIN, {}).get(BANKS)
     host = banks.host if banks is not None else None

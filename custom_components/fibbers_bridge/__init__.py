@@ -52,7 +52,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .ambilight import (
+from .philips.ambilight import (
     AmbilightSource,
     ensure_store,
     get_source,
@@ -62,10 +62,16 @@ from .ambilight import (
     stop_all_syncs,
     stop_sync,
 )
-from . import bankquery, banklogic, macros, probe, remote, touch, tvsettings
-from . import transactions as txview
-from .touch import lane_for
-from .tvprobe import probe_capabilities
+from .bank.logic import query
+from .bank.logic import classify
+from .philips import macros
+from .probe import notebook
+from .philips import remote
+from .appletv import touch
+from .philips import tvsettings
+from .bank.logic import transactions as txview
+from .appletv.touch import lane_for
+from .philips.tvprobe import probe_capabilities
 from .const import (
     AMBILIGHT_MODES,
     APPLE_TV_DOMAIN,
@@ -187,7 +193,7 @@ _PROBE_NOTE_FIELDS = {vol.Required("notebook"): cv.string, vol.Required("text"):
 _PROBE_EXPORT_FIELDS = {vol.Required("notebook"): cv.string}
 _PROBE_PROMOTE_FIELDS = {
     vol.Required("notebook"): cv.string,
-    vol.Required("name"): vol.All(cv.string, vol.Match(probe.MACRO_NAME)),
+    vol.Required("name"): vol.All(cv.string, vol.Match(notebook.MACRO_NAME)),
     vol.Optional("entry_ids", default=list): [cv.string],
     vol.Optional("args"): dict,
 }
@@ -215,18 +221,18 @@ _BANK_RANGE = vol.Any(
 _BANK_QUERY_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Optional("range"): _BANK_RANGE,
-    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(bankquery.KINDS)]),
+    vol.Optional("kinds"): vol.All(cv.ensure_list, [vol.In(query.KINDS)]),
     vol.Optional("categories"): _STRINGS,
     vol.Optional("exclude_categories"): _STRINGS,
     vol.Optional("accounts"): _STRINGS,
     vol.Optional("search"): cv.string,
     vol.Optional("group_by", default=list): vol.All(
         cv.ensure_list,
-        [vol.In(bankquery.DIMENSIONS)],
-        vol.Length(max=bankquery.MAX_GROUP_BY),
+        [vol.In(query.DIMENSIONS)],
+        vol.Length(max=query.MAX_GROUP_BY),
         vol.Unique(),
     ),
-    vol.Optional("order", default="total"): vol.In(bankquery.ORDERS),
+    vol.Optional("order", default="total"): vol.In(query.ORDERS),
     vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
 }
 _MONEY = vol.All(vol.Coerce(float), vol.Range(min=0, max=100_000_000))
@@ -337,8 +343,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start syncing one bank (see bank.py) and add its finance sensors."""
-    from .bank import BankCoordinator  # noqa: PLC0415
-    from .bank_household import (  # noqa: PLC0415
+    from .bank.coordinator import BankCoordinator  # noqa: PLC0415
+    from .bank.household_coordinator import (  # noqa: PLC0415
         HouseholdCoordinator,
         async_banks,
         async_household_changed,
@@ -346,7 +352,7 @@ async def _async_setup_bank(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_release,
         host_entry_id,
     )
-    from .enablebanking import InvalidPrivateKey  # noqa: PLC0415
+    from .bank.api import InvalidPrivateKey  # noqa: PLC0415
 
     banks = await async_banks(hass)
     coordinator = banks.coordinators[entry.entry_id] = BankCoordinator(hass, entry, banks.db)
@@ -405,8 +411,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     Enable Banking session, which revokes the bank consent where the bank allows."""
     if entry.data.get(CONF_KIND) != KIND_BANK:
         return
-    from .bank import async_remove_bank  # noqa: PLC0415
-    from .bank_household import async_forget_entry  # noqa: PLC0415
+    from .bank.coordinator import async_remove_bank  # noqa: PLC0415
+    from .bank.household_coordinator import async_forget_entry  # noqa: PLC0415
 
     await async_remove_bank(hass, entry)
     await async_forget_entry(hass, entry)
@@ -646,8 +652,8 @@ async def _tv_macro_list(hass: HomeAssistant, data: dict[str, Any], context: Con
     return {"macros": await macros.list_macros(hass, get_source(hass, data["entry_id"]))}
 
 
-async def _journal(hass: HomeAssistant) -> probe.ProbeJournal:
-    journal = probe.get_journal(hass)
+async def _journal(hass: HomeAssistant) -> notebook.ProbeJournal:
+    journal = notebook.get_journal(hass)
     await journal.ensure_loaded()
     return journal
 
@@ -665,7 +671,7 @@ async def _probe_delete(hass: HomeAssistant, data: dict[str, Any], context: Cont
 
 
 async def _probe_fire(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await probe.fire(
+    return await notebook.fire(
         hass,
         data["notebook"],
         kind=data["kind"],
@@ -734,7 +740,7 @@ async def _bank_transactions(hass: HomeAssistant, data: dict[str, Any], context:
 
 def _household_data(hass: HomeAssistant) -> Any:
     """What the household coordinator last worked out; raise before it has."""
-    from .bank_household import BANKS  # noqa: PLC0415
+    from .bank.household_coordinator import BANKS  # noqa: PLC0415
 
     banks = hass.data.get(DOMAIN, {}).get(BANKS)
     if banks is None or banks.host is None or banks.host.data is None:
@@ -743,22 +749,22 @@ def _household_data(hass: HomeAssistant) -> Any:
 
 
 async def _bank_query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Sum transactions by up to two dimensions (bankquery.py) over the household's
+    """Sum transactions by up to two dimensions (query.py) over the household's
     periods; with entry_id only that bank's accounts."""
     coordinators = _bank_coordinators(hass, data.get("entry_id"))
     home = _household_data(hass)
     accounts = {k: a for c in coordinators for k, a in c.query_accounts.items()}
     pairs = [(account, item) for account, item in home.pairs if account in accounts]
-    rules = bankquery.QueryRules(home.today, coordinators[0].brands, accounts)
+    rules = query.QueryRules(home.today, coordinators[0].brands, accounts)
     try:
-        return bankquery.run(pairs, data, home.bounds, rules)
-    except bankquery.QueryError as err:
+        return query.run(pairs, data, home.bounds, rules)
+    except query.QueryError as err:
         raise ServiceValidationError(str(err)) from err
 
 
 async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The household's period and savings goal, for another goal too, with what-ifs."""
-    from .bank_household import BANKS  # noqa: PLC0415
+    from .bank.household_coordinator import BANKS  # noqa: PLC0415
 
     home = _household_data(hass)
     if (goal_date := data.get("goal_date")) is not None and goal_date <= home.today:
@@ -770,7 +776,7 @@ async def _bank_budget(hass: HomeAssistant, data: dict[str, Any], context: Conte
 async def _bank_periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Per household period: income, fixed costs, variable spending and savings;
     with entry_id only that bank's accounts."""
-    from .periods import periods_table  # noqa: PLC0415
+    from .bank.logic.periods import periods_table  # noqa: PLC0415
 
     accounts = {k for c in _bank_coordinators(hass, data.get("entry_id")) for k in c.query_accounts}
     home = _household_data(hass)
@@ -799,8 +805,8 @@ async def _bank_day_budget(hass: HomeAssistant, data: dict[str, Any], context: C
 async def _bank_savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The household's savings per month, and its withdrawals with what each was
     probably for."""
-    from . import savings  # noqa: PLC0415
-    from .bank_household import BANKS  # noqa: PLC0415
+    from .bank.logic import savings  # noqa: PLC0415
+    from .bank.household_coordinator import BANKS  # noqa: PLC0415
 
     home = _household_data(hass)
     months = savings.months(home.flows, home.savings["balance"] or 0.0, home.today, data["months"])
@@ -842,12 +848,12 @@ async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Con
     for coordinator in _bank_coordinators(hass, data.get("entry_id")):
         entry = coordinator.config_entry
         try:
-            rules = banklogic.add_keyword(
-                entry.options.get(OPT_RULES, banklogic.DEFAULT_RULES),
+            rules = classify.add_keyword(
+                entry.options.get(OPT_RULES, classify.DEFAULT_RULES),
                 data["category"],
                 data["keyword"],
             )
-        except banklogic.RulesError as err:
+        except classify.RulesError as err:
             raise ServiceValidationError(str(err)) from err
         hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_RULES: rules})
 

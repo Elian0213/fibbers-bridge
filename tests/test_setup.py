@@ -20,7 +20,7 @@ async def test_services_without_any_entry(hass: HomeAssistant, hass_ws_client) -
 
 
 async def test_stop_cancels_touch_lanes(hass: HomeAssistant) -> None:
-    from custom_components.fibbers_bridge.touch import lane_for
+    from custom_components.fibbers_bridge.appletv.touch import lane_for
 
     assert await async_setup_component(hass, DOMAIN, {})
     lane = lane_for(hass.data[DOMAIN], "atv")

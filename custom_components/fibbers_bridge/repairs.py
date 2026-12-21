@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import entity_registry as er
 
-from .bank_sensor import REPLACED, REPLACEMENTS
+from .bank.sensor import REPLACED, REPLACEMENTS
 from .const import DOMAIN
 
 

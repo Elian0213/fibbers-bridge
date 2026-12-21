@@ -48,7 +48,7 @@ from .const import (
     PAIR_APP_ID,
     PAIR_APP_NAME,
 )
-from .bank_flow import BankFlowMixin, BankOptionsFlow
+from .bank.config_flow import BankFlowMixin, BankOptionsFlow
 
 _LOGGER = logging.getLogger(__name__)
 

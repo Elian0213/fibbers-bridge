@@ -17,7 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .ambilight import AmbilightSource
+from .philips.ambilight import AmbilightSource
 from .const import CONF_KIND, DOMAIN, KIND_BANK, SIGNAL_SOURCE_UPDATE
 
 if TYPE_CHECKING:  # HA 2025.3+; only a type here, so older cores still load
@@ -31,7 +31,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the colour sensor for a Philips source, or a bank's finance sensors."""
     if entry.data.get(CONF_KIND) == KIND_BANK:
-        from .bank_sensor import async_setup_entry as async_setup_bank  # noqa: PLC0415
+        from .bank.sensor import async_setup_entry as async_setup_bank  # noqa: PLC0415
 
         await async_setup_bank(hass, entry, async_add_entities)
         return

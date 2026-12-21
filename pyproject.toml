@@ -22,24 +22,13 @@ python_version = "3.14"
 # The bank modules. The TV modules, the flows and the service table type against
 # Home Assistant's own schema library, which voluptuous doesn't satisfy statically.
 files = [
-    "custom_components/fibbers_bridge/bank.py",
-    "custom_components/fibbers_bridge/bank_sensor.py",
-    "custom_components/fibbers_bridge/banklogic.py",
-    "custom_components/fibbers_bridge/bankquery.py",
-    "custom_components/fibbers_bridge/day_budget.py",
+    "custom_components/fibbers_bridge/bank/logic",
+    "custom_components/fibbers_bridge/bank/api.py",
+    "custom_components/fibbers_bridge/bank/coordinator.py",
+    "custom_components/fibbers_bridge/bank/household_coordinator.py",
+    "custom_components/fibbers_bridge/bank/sensor.py",
+    "custom_components/fibbers_bridge/bank/store.py",
     "custom_components/fibbers_bridge/diagnostics.py",
-    "custom_components/fibbers_bridge/bank_household.py",
-    "custom_components/fibbers_bridge/enablebanking.py",
-    "custom_components/fibbers_bridge/fixed_costs.py",
-    "custom_components/fibbers_bridge/health.py",
-    "custom_components/fibbers_bridge/household.py",
-    "custom_components/fibbers_bridge/income.py",
-    "custom_components/fibbers_bridge/merchants.py",
-    "custom_components/fibbers_bridge/payday.py",
-    "custom_components/fibbers_bridge/periods.py",
-    "custom_components/fibbers_bridge/savings.py",
-    "custom_components/fibbers_bridge/store.py",
-    "custom_components/fibbers_bridge/transactions.py",
 ]
 follow_imports = "silent"
 ignore_missing_imports = true
