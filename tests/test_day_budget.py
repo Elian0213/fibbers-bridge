@@ -103,7 +103,7 @@ def test_view_attributes() -> None:
     assert (last["start"], last["end"]) == ("2026-12-07", "2026-12-13")
     assert (last["spent"], last["budget"], last["days_over"]) == (147.5, 140, 2)
     assert last["avg_per_day"] == round(147.5 / 7, 2)
-    assert last["days"][2] == {"date": "2026-12-09", "spent": 40, "budget": 20}
+    assert last["days"][2] == {"date": "2026-12-09", "spent": 40, "budget": 20, "budget_source": "kept"}
 
     assert view["period"] == {
         "start": "2026-12-18",
@@ -161,3 +161,63 @@ def test_two_incomes_on_one_day_add_up() -> None:
     both = (db.Expected(date(2026, 12, 31), "Person B", 2000), db.Expected(date(2026, 12, 31), "Person A", 300))
     plan = db.plan(db.Inputs(**{**_fields(INPUTS), "incomes": both, "next_period": None}))
     assert plan.budget(d("2026-12-31")) == round((2300 - 1200 - 15 - 110 - 25 - 342.86) / 25, 2)
+
+
+def test_this_week_runs_monday_to_sunday_with_what_was_spent() -> None:
+    monday = d("2026-12-14")
+    kept = {monday + timedelta(days=n): 50.0 for n in range(3)}
+    rebuilt = {monday + timedelta(days=n): 60.0 for n in range(6)}
+    plan = db.plan(INPUTS, kept, rebuilt)
+    spent = {monday: 70.0, d("2026-12-17"): 10.0, data.TODAY: 180.0}
+    week = db.view(plan, data.TODAY, spent)["this_week"]
+    assert (week["start"], week["end"]) == ("2026-12-14", "2026-12-20")
+    assert [day["budget_source"] for day in week["days"]] == ["kept"] * 3 + ["reconstructed"] * 3 + ["plan"]
+    today = plan.budget(data.TODAY)
+    assert week["total"] == round(3 * 50 + 3 * 60 + today, 2)
+    assert (week["spent"], week["left"]) == (260, round(week["total"] - 260, 2))
+    assert week["days_over"] == 1  # Monday
+    assert week["days"][0] == {
+        "date": "2026-12-14",
+        "budget": 50,
+        "note_key": "normal",
+        "note_params": {},
+        "spent": 70,
+        "budget_source": "kept",
+    }
+    # Midweek, the days ahead count with the plan's budget and nothing spent yet.
+    midweek = db.view(db.plan(INPUTS), data.TODAY, {})
+    ahead = db.this_week(db.plan(db.Inputs(**{**_fields(INPUTS), "today": d("2026-12-16")})), d("2026-12-16"), {})
+    assert [day["spent"] for day in ahead["days"]][2:4] == [0, None]
+    assert midweek["week_from_tomorrow"]["start"] == "2026-12-21"
+
+
+def test_kept_budgets_win_over_rebuilt_ones() -> None:
+    plan = db.plan(INPUTS, {d("2026-12-14"): 50.0}, {d("2026-12-14"): 99.0, d("2026-12-15"): 60.0})
+    assert plan.budget(d("2026-12-14")) == 50 and plan.source(d("2026-12-14")) == "kept"
+    assert plan.budget(d("2026-12-15")) == 60 and plan.source(d("2026-12-15")) == "reconstructed"
+    assert plan.source(d("2026-12-16")) is None and plan.source(data.TODAY) == "plan"
+
+
+def test_explanation_keys() -> None:
+    plan = db.plan(INPUTS)
+    per_day = plan.budget(data.TODAY)
+    base = {"per_day": per_day, "days": 11, "date": "2026-12-31", "person": "Person B"}
+    assert db.explanation(plan, {data.TODAY: 100.0}) == ("until_income", base)
+    assert db.explanation(plan, {data.TODAY: 500.0}) == (
+        "over_budget",
+        {**base, "over": round(500 - per_day, 2), "per_day_from_tomorrow": 417.0},
+    )
+    # 300 left yesterday is 27.27 a day over the 11 days: under a tenth of the budget.
+    small = db.plan(INPUTS, {d("2026-12-19"): 395.0})
+    assert db.explanation(small, {d("2026-12-19"): 95.0})[0] == "until_income"
+    # 600 overspent yesterday takes 54.55 a day.
+    big = db.plan(INPUTS, {d("2026-12-19"): 395.0})
+    assert db.explanation(big, {d("2026-12-19"): 995.0}) == (
+        "carried_over",
+        {**base, "amount": -600, "per_day_change": -54.55},
+    )
+    christmas = db.plan(db.Inputs(**{**_fields(INPUTS), "today": d("2026-12-25")}))
+    key, params = db.explanation(christmas)
+    assert (key, params["name"]) == ("holiday", "Christmas Day")
+    tight = db.plan(db.Inputs(**{**_fields(INPUTS), "tight_below": 1000}))
+    assert db.explanation(tight) == ("tight", {**base, "threshold": 1000})

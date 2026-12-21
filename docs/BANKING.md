@@ -244,16 +244,31 @@ spent today moves forward and an overspend comes off the following days.
 
 Each forecast day gets a note for the cards: `income_expected` (with `person`) when
 an income is due, `tight` below the *Tight below* option, `holiday` (with `name`)
-on a public holiday, else `normal`. The explanation is `until_income` (with
-`per_day`, `days`, `date` and `person`), `until_period_end` (with `per_day`,
-`days` and `date`) or `no_income_known`.
+on a public holiday, else `normal`.
+
+The explanation says how today's budget is worked out, the first that applies:
+
+| `explanation_key` | When | `explanation_params` |
+| --- | --- | --- |
+| `no_income_known` | no salary seen yet | — |
+| `over_budget` | spent today is more than today's budget | base + `over`, `per_day_from_tomorrow` |
+| `carried_over` | yesterday's leftover (+) or overspend (−) moves the budget per day by at least a tenth | base + `amount`, `per_day_change` |
+| `holiday` | today is a public holiday | base + `name` |
+| `tight` | today's budget is below *Tight below* | base + `threshold` |
+| `until_income` | the normal case: the money lasts until the next income | base (with `person`) |
+| `until_period_end` | the normal case without an income before the period ends | base |
+
+The base params are `per_day` (today's budget), `days` (days the money has to
+last, today included), `date` (the next income, or the period's last day) and,
+with an income, `person`.
 
 | Attribute | |
 | --- | --- |
 | `today` | `{date, budget, spent, left}`; `left` is the state |
 | `tomorrow` | `{date, budget, note_key, note_params}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params}]}`, seven days |
-| `last_week` | `{start, end, spent, budget, avg_per_day, days_over, days: [{date, spent, budget}]}`, Monday to Sunday of the week before, against the budget each day had |
+| `this_week` | `{start, end, total, spent, left, days_over, days: [{date, budget, note_key, note_params, spent, budget_source}]}`, Monday to Sunday of this week; `spent` is null for days still ahead |
+| `last_week` | `{start, end, spent, budget, avg_per_day, days_over, days: [{date, spent, budget, budget_source}]}`, Monday to Sunday of the week before, against the budget each day had |
 | `period` | `{start, end, day_index, days_total}` |
 | `next_income` | `{date, person, amount}` or null |
 | `explanation_key`, `explanation_params` | how today's budget is worked out |
@@ -262,7 +277,11 @@ on a public holiday, else `normal`. The explanation is `until_income` (with
 | `fixed_costs` | `[{name, owner, day, amount, status}]`; `owner` is null for the joint account |
 
 Each day's budget is kept in the database, so last week compares spending with
-the budget that applied then. Until a week has passed, `last_week.budget` is null.
+the budget that applied then. A day of this week or last week without a kept
+budget (before the database existed, or while Home Assistant was down) is
+rebuilt: the same sum as on that day, from the transactions up to its end and
+the balances rolled back to then, with today's options. `budget_source` says
+which: `kept`, `reconstructed`, or `plan` for today and later.
 
 ### Money health
 

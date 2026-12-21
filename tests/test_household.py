@@ -501,6 +501,40 @@ async def test_last_week_reads_the_kept_budgets_after_a_restart(
     assert result["today"]["budget"] == kept
 
 
+async def test_past_days_without_a_kept_budget_are_rebuilt(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    attributes = hass.states.get("sensor.household_day_budget").attributes
+    last_week = attributes["last_week"]
+    assert last_week["budget"] is not None
+    assert {d["budget_source"] for d in last_week["days"]} == {"reconstructed"}
+    assert all(d["budget"] is not None for d in last_week["days"])
+    week = attributes["this_week"]
+    assert (week["start"], week["end"]) == ("2026-12-14", "2026-12-20")
+    assert week["days"][-1]["budget"] == attributes["today"]["budget"]
+    assert week["days"][-1]["budget_source"] == "plan"
+    assert week["total"] == round(sum(d["budget"] for d in week["days"]), 2)
+    assert week["spent"] == round(sum(d["spent"] for d in week["days"]), 2)
+
+    # A day rebuilt afterwards comes out as the budget kept on it.
+    kept = attributes["today"]["budget"]
+    host = hass.data[DOMAIN][BANKS].host
+    freezer.move_to("2026-12-21T12:00:00+01:00")
+    assert host._derive(date(2026, 12, 20), as_of=True).plan.budget(date(2026, 12, 20)) == kept
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    week = hass.states.get("sensor.household_day_budget").attributes["this_week"]
+    assert week["start"] == "2026-12-21" and week["days"][0]["budget_source"] == "plan"
+    assert hass.states.get("sensor.household_day_budget").attributes["last_week"]["days"][-1] == {
+        "date": "2026-12-20",
+        "spent": 180,
+        "budget": kept,
+        "budget_source": "kept",
+    }
+
+
 async def test_money_health_sensor(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -510,7 +544,9 @@ async def test_money_health_sensor(
     # 2,100 short of the goal is more than a quarter of it.
     assert state.state == "attention"
     assert state.attributes["options"] == ["good", "almost", "attention"]
+    # Last week's budgets are rebuilt from the transactions: nothing was kept yet.
     assert state.attributes["signals"] == [
+        {"level": "ok", "key": "last_week_under", "params": {"amount": 2713.64}},
         {"level": "bad", "key": "savings_behind", "params": {"shortfall": 2100}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
     ]

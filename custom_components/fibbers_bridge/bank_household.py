@@ -6,8 +6,9 @@ the loaded entries. The household is rebuilt whenever an entry comes or goes.
 The oldest enabled bank entry hosts the household. Its `HouseholdCoordinator`
 works out incomes, fixed costs, the household's pay period, savings and the day
 budget whenever a bank entry updates, from what the entries hold; it never reads
-a bank. Each day's budget is kept in the database, for last week's view. When
-the host goes, the next entry takes over.
+a bank. Each day's budget is kept in the database, for last week's view; a day
+of this week or last week that wasn't kept is rebuilt from the transactions up
+to that day. When the host goes, the next entry takes over.
 """
 
 from __future__ import annotations
@@ -182,6 +183,22 @@ class HouseholdData:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
 
 
+@dataclass(slots=True)
+class _Derived:
+    period: payday.Period
+    incomes: list[income.Income]
+    main: income.Income | None
+    costs: list[fixed_costs.FixedCost]
+    pairs: list[tuple[str, Classified]]
+    bounds: list[tuple[date, date]]
+    balances: dict[str, float]
+    currency: str
+    flows: list[savings.Flow]
+    saved: dict[str, Any]
+    spent: dict[date, float]
+    plan: day_budget.Plan
+
+
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     """Derives the household from every loaded bank entry."""
 
@@ -193,6 +210,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
         self._banks = banks
         self._history: dict[date, float] = {}  # the day budget as it was
+        self._rebuilt: dict[date, float] = {}  # days without one kept, worked out afterwards
+        self._rebuilt_for: tuple[Any, ...] = ()
 
     async def _async_setup(self) -> None:
         stored = await self._banks.db.async_budgets()
@@ -230,9 +249,51 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _compute(self) -> HouseholdData:
         today = dt_util.now().date()
+        d = self._derive(today)
+        self._remember(today, d.plan.budget(today))
+        plan = day_budget.plan(d.plan.inputs, self._history, self._rebuild(today, d))
+        today_view = day_budget.view(plan, today, d.spent)
+        return HouseholdData(
+            today=today,
+            period=d.period,
+            incomes=d.incomes,
+            main=d.main,
+            fixed_costs=d.costs,
+            pairs=d.pairs,
+            bounds=d.bounds,
+            balances=d.balances,
+            currency=d.currency,
+            flows=d.flows,
+            savings=d.saved,
+            plan=plan,
+            spent=d.spent,
+            day_budget=today_view,
+            health=self._health(plan, today_view, d.period, d.incomes, d.costs, d.saved, d.flows),
+        )
+
+    def _rebuild(self, today: date, now: _Derived) -> dict[date, float]:
+        """This week's and last week's days without a kept budget, as they ended."""
+        key = (today, len(now.pairs), len(now.flows), round(sum(now.balances.values()), 2))
+        if key != self._rebuilt_for:
+            self._rebuilt, self._rebuilt_for = {}, key
+        first = min((item.tx["d"] for _, item in now.pairs), default=None)
+        monday = today - timedelta(days=today.weekday() + day_budget.WEEK)
+        for n in range((today - monday).days):
+            day = monday + timedelta(days=n)
+            if day in self._history or day in self._rebuilt or first is None or day.isoformat() < first:
+                continue
+            if (budget := self._derive(day, as_of=True).plan.budget(day)) is not None:
+                self._rebuilt[day] = budget
+        return self._rebuilt
+
+    def _derive(self, today: date, *, as_of: bool = False) -> _Derived:
+        """Everything the household's sensors show; with `as_of`, as it stood at
+        the end of `today` (a past day): later transactions left out and the
+        balances rolled back to then."""
         host = self._host
         options = self.config_entry.options
         members = self._members()
+        last = today.isoformat() if as_of else "9999"
 
         pairs: dict[str, tuple[str, Classified]] = {}
         incomes: list[income.Income] = []
@@ -242,11 +303,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             view, data = member.view, member.data
             assert view is not None
             for account, item in view.pairs:
-                pairs.setdefault(item.key, (account, item))
+                if item.tx["d"] <= last:
+                    pairs.setdefault(item.key, (account, item))
             for account, (amount, unit) in data.balances.items():
-                balances.setdefault(account, amount)
+                later = sum(tx["a"] for tx in member.stored(account).values() if tx["d"] > last)
+                balances.setdefault(account, round(amount - later, 2))
                 currency = unit
-            received = [item.tx for _, item in view.pairs if item.kind in INCOME_KINDS]
+            received = [
+                item.tx for _, item in view.pairs if item.kind in INCOME_KINDS and item.tx["d"] <= last
+            ]
             for rule in member.income_rules:
                 if (found := income.expected(rule, received, today, member.is_holiday)) is not None:
                     incomes.append(found)
@@ -262,10 +327,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         try:
             edits = fixed_costs.parse_edits(options.get(OPT_FIXED_COSTS, ""))
         except fixed_costs.EditsError as err:
-            _LOGGER.warning("Fixed-cost edits ignored: %s", err)
+            if not as_of:
+                _LOGGER.warning("Fixed-cost edits ignored: %s", err)
             edits = fixed_costs.Edits()
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), edits, debits)
-        flows = self._flows(members, pairs.values())
+        flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
         saved = self._savings(flows, balances, period, main, today)
         fixed_keys = {key for cost in costs for key in cost.keys}
         spent: dict[date, float] = {}
@@ -274,24 +340,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
         plan = self._plan(today, period, main, incomes, costs, balances, saved, spent)
-        self._remember(today, plan.budget(today))
-        today_view = day_budget.view(plan, today, spent)
-        return HouseholdData(
-            today=today,
-            period=period,
-            incomes=incomes,
-            main=main,
-            fixed_costs=costs,
-            pairs=list(pairs.values()),
-            bounds=bounds,
-            balances=balances,
-            currency=currency,
-            flows=flows,
-            savings=saved,
-            plan=plan,
-            spent=spent,
-            day_budget=today_view,
-            health=self._health(plan, today_view, period, incomes, costs, saved, flows),
+        return _Derived(
+            period, incomes, main, costs, list(pairs.values()), bounds, balances, currency, flows, saved, spent, plan
         )
 
     def _health(

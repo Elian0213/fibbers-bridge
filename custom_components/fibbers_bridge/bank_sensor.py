@@ -363,6 +363,7 @@ class DayBudgetSensor(_HouseholdMoney):
             "today",
             "tomorrow",
             "week_from_tomorrow",
+            "this_week",
             "last_week",
             "period",
             "next_income",
