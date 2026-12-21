@@ -129,6 +129,7 @@ from .logic import classify, fixed_costs, household, income, payday
 from .logic.household import Member, account_key, account_label, default_savings_account
 from .settings import (
     CATEGORIES,
+    OWN_COUNTERPARTIES,
     OWN_IBANS,
     RULES,
     SAVINGS_PATTERN,
@@ -565,6 +566,7 @@ class BankOptionsFlow(OptionsFlow):
                 RULES: user_input.get(RULES) or "",
                 OWN_IBANS: user_input.get(OWN_IBANS) or "",
                 CATEGORIES: user_input.get(CATEGORIES) or "",
+                OWN_COUNTERPARTIES: user_input.get(OWN_COUNTERPARTIES) or "",
                 STORE_BRANDS: user_input.get(STORE_BRANDS) or "",
                 SAVINGS_PATTERN: (user_input.get(SAVINGS_PATTERN) or "").strip(),
             }
@@ -581,6 +583,9 @@ class BankOptionsFlow(OptionsFlow):
                 vol.Optional(OWN_IBANS, description={"suggested_value": current[OWN_IBANS]}): TextSelector(
                     TextSelectorConfig(multiline=True)
                 ),
+                vol.Optional(
+                    OWN_COUNTERPARTIES, description={"suggested_value": current[OWN_COUNTERPARTIES]}
+                ): TextSelector(TextSelectorConfig(multiline=True)),
                 vol.Optional(CATEGORIES, description={"suggested_value": current[CATEGORIES]}): TextSelector(
                     TextSelectorConfig(multiline=True)
                 ),

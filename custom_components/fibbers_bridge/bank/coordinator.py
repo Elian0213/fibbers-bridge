@@ -710,6 +710,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings_ibans=home.savings_ibans,
             savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
+            own_names=settings(self.hass).own_names(),
         )
         fixed: dict[str, str] = self.hass.data.get(DOMAIN, {}).get(OVERRIDES) or {}
         if fixed and not savings:

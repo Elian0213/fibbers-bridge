@@ -505,8 +505,11 @@ def classify(
     savings_ibans: frozenset[str] = frozenset(),
     savings_keys: frozenset[str] = frozenset(),
     savings_pattern: re.Pattern[str] = SAVINGS_RE,
+    own_names: Iterable[str] = (),
 ) -> list[Classified]:
     """Tell spending, refunds, own transfers, salary and extra income apart.
+    `own_names` are counterparties that are the household's own (a wallet,
+    another bank) by name: money to and from them is `own`, never spending.
 
     Money in that matches a category is a `refund` only when it comes from a
     counterparty that was paid before (within `REFUND_DAYS`) or reverses a
@@ -520,13 +523,14 @@ def classify(
     with `savings_pattern`), are `own`. Neither is spending or income.
     """
     out: list[Classified] = []
+    names = list(own_names)
     for key, tx in transactions.items():
         counter = tx.get("iban")
         number = savings_number(tx, savings_pattern)
         if (counter and counter in savings_ibans) or (number and savings_key(number) in savings_keys):
             out.append(Classified(key, tx, "savings", None))
             continue
-        if (counter and counter in own_ibans) or number:
+        if (counter and counter in own_ibans) or number or (names and matches_any(tx, names)):
             out.append(Classified(key, tx, "own", None))
             continue
         if tx["a"] < 0:

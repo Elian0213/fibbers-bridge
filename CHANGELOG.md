@@ -92,6 +92,10 @@ All notable changes to this project are documented here. This project adheres to
   `reimbursement`: category kept, but left out of the spending totals by
   default. *Changed:* a friend paying their share no longer makes a category go
   down or negative; transaction items can have `kind: "reimbursement"`.
+- **External own accounts.** *Other own accounts by name* on the *Categories &
+  rules* page: wallets and other banks, by name or IBAN. Money to and from them
+  is an own transfer, not spending, and spending made from them is then
+  invisible to the bridge.
 
 ## [0.12.2] — 2026-12-21
 

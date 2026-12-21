@@ -731,3 +731,15 @@ async def test_categories_command_lists_labels_icons_and_order(
     await client.send_json_auto_id({"type": "fibbers_bridge/categories"})
     reply = await client.receive_json()
     assert reply["result"]["categories"][1]["label"] == "Boodschappen"
+
+
+async def test_own_counterparties_are_not_spending(
+    hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    store = settings(hass)
+    await store.async_update({"own_counterparties": "Example Wallet\nNL00TEST0000000077"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert store.own_names() == ["example wallet"]
+    assert "NL00TEST0000000077" in hass.data[DOMAIN][HOUSEHOLD].own_ibans

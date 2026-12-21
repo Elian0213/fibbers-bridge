@@ -410,3 +410,19 @@ def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
     totals = bl.category_totals(classified, cats, date(2026, 11, 1), date(2026, 12, 31))
     assert totals["eten_buiten"]["total"] == 0  # 60 out, 60 reversed; the share isn't subtracted
     assert totals["hobby"]["total"] == 0
+
+
+def test_own_counterparties_by_name_are_own_transfers() -> None:
+    rules, cats = bl.parse_rules("winkelen: example wallet\n")
+    txs = {
+        "top-up": {"d": "2026-12-01", "a": -50.0, "shop": "Example Wallet", "text": "Top up", "iban": None},
+        "back": {"d": "2026-12-02", "a": 10.0, "shop": "Example Wallet", "text": "", "iban": None},
+        "shop": {"d": "2026-12-02", "a": -10.0, "shop": "Example Shop", "text": "", "iban": None},
+    }
+    found = {
+        c.key: c.kind
+        for c in bl.classify(
+            txs, rules=rules, categories=cats, own_ibans=set(), salary_keywords=[], own_names=["example wallet"]
+        )
+    }
+    assert found == {"top-up": "own", "back": "own", "shop": "spend"}

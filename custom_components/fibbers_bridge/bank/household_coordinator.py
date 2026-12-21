@@ -56,7 +56,7 @@ from .logic import day_budget, fixed_costs, health, income, merchants, payday, s
 from .logic.classify import Classified, matches_any
 from .logic.fixed_costs import Due
 from .logic.household import account_key, build
-from .settings import OWN_IBANS, async_load_settings, settings
+from .settings import async_load_settings, settings
 from .store import FILENAME, TransactionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -122,7 +122,7 @@ def async_rebuild_household(hass: HomeAssistant) -> None:
         (c.member for c in coordinators),
         str(host.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
         str(host.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
-        str(settings(hass).data[OWN_IBANS]),
+        settings(hass).own_ibans(),
     )
     for coordinator in coordinators:
         coordinator.rederive()

@@ -779,6 +779,7 @@
         "data": {
           "rules": "Category rules",
           "own_ibans": "Other own IBANs",
+          "own_counterparties": "Other own accounts by name",
           "categories": "Category labels and icons",
           "store_brands": "Store brands",
           "savings_pattern": "Savings account pattern"
@@ -786,6 +787,7 @@
         "data_description": {
           "rules": "One line per category: `category: keyword, keyword`. A keyword matches the counterparty or the description (whole words, any case; a trailing * matches the start of a word). The first matching line wins; unmatched spending goes to `overig`. Each category becomes sensor.bank_CATEGORY_periode.",
           "own_ibans": "IBANs of your own accounts at other banks (one per line or comma separated). Transfers to and from them aren't spending or income.",
+          "own_counterparties": "Wallets and accounts elsewhere that money moves to and from (a payment wallet you top up, a second bank): one name or IBAN per line or comma separated. Money to and from them is an own transfer, not spending. Spending made from those accounts isn't seen at all.",
           "categories": "One line per category: `key = Label, mdi:icon` (`hobby = Hobby, mdi:palette`). Either part may be left out. Built-in categories have a label in Home Assistant's language and an icon already.",
           "store_brands": "One line per brand: `needle: Brand`. A needle matches whole words of the counterparty name; the first matching line wins. Groups shops into stores in bank_query (`group_by: store`).",
           "savings_pattern": "Regular expression (any case) that finds your own savings account in a transfer's name or description. Its capture groups are the account number, the text before them the name. The default finds ING's `Oranje Spaarrekening A1234567`."

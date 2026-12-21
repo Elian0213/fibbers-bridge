@@ -39,6 +39,7 @@ STORE_BRANDS = "store_brands"
 OWN_IBANS = "own_ibans"
 SAVINGS_PATTERN = "savings_pattern"
 CATEGORIES = "categories"  # `key = Label, mdi:icon` lines
+OWN_COUNTERPARTIES = "own_counterparties"  # wallets and other banks: names or IBANs
 RULES_VERSION = "rules_version"  # 2: the 0.13 default categories were offered
 
 DEFAULTS: dict[str, Any] = {
@@ -47,6 +48,7 @@ DEFAULTS: dict[str, Any] = {
     OWN_IBANS: "",
     SAVINGS_PATTERN: merchants.DEFAULT_SAVINGS_PATTERN,
     CATEGORIES: "",
+    OWN_COUNTERPARTIES: "",
     RULES_VERSION: 2,
 }
 
@@ -106,6 +108,13 @@ def from_entries(entries: Iterable[ConfigEntry]) -> dict[str, Any]:
     return out
 
 
+_IBAN_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$")
+
+
+def _is_iban(text: str) -> bool:
+    return bool(_IBAN_RE.match(text.replace(" ", "").upper()))
+
+
 class Settings:
     """The household's settings, parsed, with listeners for changes."""
 
@@ -159,6 +168,15 @@ class Settings:
     def language(self) -> str:
         """`en` or `nl`: Home Assistant's language."""
         return categories.language(self._hass.config.language)
+
+    def own_names(self) -> list[str]:
+        """The own counterparties given by name (IBANs count as own IBANs)."""
+        return [k for k in classify.parse_keywords(self.data[OWN_COUNTERPARTIES]) if not _is_iban(k)]
+
+    def own_ibans(self) -> str:
+        """Other own IBANs, those among the own counterparties included."""
+        found = [k.upper() for k in classify.parse_keywords(self.data[OWN_COUNTERPARTIES]) if _is_iban(k)]
+        return "\n".join([str(self.data[OWN_IBANS]), *found])
 
     def labels(self) -> dict[str, str]:
         return {key: categories.label(key, self.language, self.looks) for key in self.categories}
