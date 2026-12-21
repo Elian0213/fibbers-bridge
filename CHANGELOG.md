@@ -10,9 +10,10 @@ in the Home Assistant UI, a day budget, money health, savings and a goal, and th
 queries and transactions the Fibbers finance cards read. Builds on 0.9.0.
 
 The 0.11, 0.12 and 0.13 pre-releases are withdrawn, and so is the earlier 0.10.0.
-There is no upgrade path from them: remove the bank entries (and a Household
-entry, if there is one) and add the banks again. History comes back from the
-bank's first read.
+There is no upgrade path from them or from 0.9.0: remove the bank entries (and
+a Household entry, if there is one) and add the banks again; history comes back
+from the bank's first read. HACS doesn't offer 0.10.0 as an update to 0.12 or
+0.13: pick it under *Redownload*.
 
 ### Added
 
