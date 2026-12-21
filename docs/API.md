@@ -325,6 +325,11 @@ recorder. Cards refresh their queries when `sensor.<bank>_last_sync` or
 one balance sensor's transactions: `{entity_id, limit?, before?, kind?}` →
 `{transactions, has_more}`, see [frontend-contract.md](frontend-contract.md#fibbers_bridgetransactions).
 
+`fibbers_bridge/set_category` (websocket, any logged-in user; also the service
+`bank_set_category`) `{transaction_id, category?}` → `{id, category}`: one
+transaction's category by hand, or cleared without `category`. See
+[frontend-contract.md](frontend-contract.md#setting-one-transactions-category-013).
+
 `fibbers_bridge/categories` (websocket only, any logged-in user) → `{language,
 categories: [{key, label, icon, order, builtin}]}`, see
 [frontend-contract.md](frontend-contract.md#categories-013).

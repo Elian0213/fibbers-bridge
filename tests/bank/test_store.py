@@ -93,3 +93,12 @@ async def test_reopening_keeps_the_data(tmp_path: Path) -> None:
     await again.async_open()
     assert (await again.async_load(["acc-1"]))["acc-1"] == {"id:a": tx(-10)}
     await again.async_close()
+
+
+async def test_overrides_are_set_and_cleared(store: TransactionStore) -> None:
+    await store.async_set_override("acc:k1", "hobby")
+    await store.async_set_override("acc:k2", "boodschappen")
+    await store.async_set_override("acc:k1", "uitjes")
+    assert await store.async_overrides() == {"acc:k1": "uitjes", "acc:k2": "boodschappen"}
+    await store.async_set_override("acc:k2", None)
+    assert await store.async_overrides() == {"acc:k1": "uitjes"}

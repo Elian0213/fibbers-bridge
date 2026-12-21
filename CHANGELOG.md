@@ -82,6 +82,10 @@ All notable changes to this project are documented here. This project adheres to
   ING-only fee line left the defaults. *Migration:* rules equal to the old
   defaults become the new ones; edited rules get the four new categories
   appended once. Each new category adds its `sensor.bank_<category>_periode`.
+- **One transaction's category.** New service `bank_set_category` and websocket
+  command `fibbers_bridge/set_category` set or clear the category of one
+  transaction by its id. Stored by transaction key (survives a re-sync) and wins
+  over the rules; items show `category_source: rule|override`.
 
 ## [0.12.2] — 2026-12-21
 

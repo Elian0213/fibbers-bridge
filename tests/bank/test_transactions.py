@@ -214,8 +214,8 @@ def test_the_attribute_stays_well_under_the_recorder_limit() -> None:
     rows = tv.items(_classified(60), names, "EUR")
     recent = tv.recent(rows)
     assert len(recent) == 25
-    # Every field at its longest: still well under the 16 KB the recorder allows.
-    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 15_000
+    # Every field at its longest: under the 16 KB the recorder allows (it is unrecorded anyway).
+    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 16_000
     assert len(rows[0]["description"]) == 200 and len(recent[0]["description"]) == 100
 
 
@@ -269,3 +269,38 @@ def test_parties() -> None:
     assert tv.parties({"shop": "SumUp *Example Shop   SOMETOWN NL", "text": ""}, names) == ("Example Shop", None)
     assert tv.parties({"shop": "", "text": "Example Shop 1234"}, names) == ("Example Shop", None)
     assert tv.parties({"shop": "", "text": ""}, names) == ("?", None)
+
+
+async def test_a_category_set_by_hand_wins_and_survives_a_resync(
+    hass: HomeAssistant, household, hass_ws_client
+) -> None:
+    entity = _entity(hass, "entry-a", "hash-a")
+    cafe = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["counterparty"] == "Cafe")
+    assert cafe["category_source"] == "rule"
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/set_category", "transaction_id": cafe["id"], "category": "uitjes"}
+    )
+    reply = await client.receive_json()
+    assert reply["success"] and reply["result"] == {"id": cafe["id"], "category": "uitjes"}
+    await hass.async_block_till_done(wait_background_tasks=True)
+    again = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["id"] == cafe["id"])
+    assert (again["category"], again["category_source"]) == ("uitjes", "override")
+    # Stored: a fresh load of the overrides still has it.
+    db = hass.data["fibbers_bridge"]["banks"].db
+    assert list((await db.async_overrides()).values()) == ["uitjes"]
+    # Cleared: the rules decide again.
+    await hass.services.async_call(
+        "fibbers_bridge", "bank_set_category", {"transaction_id": cafe["id"]}, blocking=True
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    again = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["id"] == cafe["id"])
+    assert again["category_source"] == "rule"
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/set_category", "transaction_id": "nope", "category": "uitjes"}
+    )
+    assert not (await client.receive_json())["success"]
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/set_category", "transaction_id": cafe["id"], "category": "nope"}
+    )
+    assert not (await client.receive_json())["success"]

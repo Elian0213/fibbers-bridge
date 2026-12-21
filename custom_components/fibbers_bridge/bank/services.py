@@ -15,7 +15,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..actions import ONLY, Service, ws_twin
+from ..actions import ONLY, OPTIONAL, Service, ws_twin
 from ..const import (
     BANK_HISTORY_DAYS,
     BANK_MAX_PERIODS,
@@ -24,6 +24,7 @@ from ..const import (
     KIND_BANK,
     OPT_SAVINGS_ACCOUNT,
 )
+from .coordinator import OVERRIDES
 from .logic import classify, query, savings, transactions as txview
 from .logic.periods import comparison, periods_table
 from .settings import RULES, settings
@@ -87,6 +88,10 @@ _BANK_ADD_RULE_FIELDS = {
     vol.Optional("entry_id"): cv.string,
     vol.Required("category"): cv.string,
     vol.Required("keyword"): cv.string,
+}
+_SET_CATEGORY_FIELDS = {
+    vol.Required("transaction_id"): cv.string,
+    vol.Optional("category"): vol.Any(None, cv.string),
 }
 _TRANSACTIONS_FIELDS = {
     vol.Required("entity_id"): cv.entity_id,
@@ -243,6 +248,28 @@ async def _bank_add_rule(hass: HomeAssistant, data: dict[str, Any], context: Con
     await store.async_update({RULES: rules})
 
 
+async def _bank_set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Set one transaction's category by its id; no category (or an empty one)
+    clears it and the rules decide again. Survives a re-sync and wins over rules."""
+    from .household_coordinator import BANKS, async_rebuild_household  # noqa: PLC0415
+
+    coordinators = _bank_coordinators(hass, None)
+    key = next((k for c in coordinators if (k := c.keys_by_id.get(data["transaction_id"]))), None)
+    if key is None:
+        raise ServiceValidationError(f"No transaction {data['transaction_id']}")
+    category = classify.slug(data.get("category") or "") or None
+    if category is not None and category not in settings(hass).categories:
+        raise ServiceValidationError(f"No category {category!r} in the rules")
+    await hass.data[DOMAIN][BANKS].db.async_set_override(key, category)
+    fixed = hass.data[DOMAIN].setdefault(OVERRIDES, {})
+    if category is None:
+        fixed.pop(key, None)
+    else:
+        fixed[key] = category
+    async_rebuild_household(hass)
+    return {"id": data["transaction_id"], "category": category}
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
 @callback
 def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -297,6 +324,7 @@ SERVICES = (
     Service("bank_savings", _bank_savings, _BANK_SAVINGS_FIELDS, ONLY, admin=True),
     Service("bank_set_savings_account", _bank_set_savings_account, _BANK_SET_SAVINGS_FIELDS, admin=True),
     Service("bank_add_rule", _bank_add_rule, _BANK_ADD_RULE_FIELDS, admin=True),
+    Service("bank_set_category", _bank_set_category, _SET_CATEGORY_FIELDS, OPTIONAL),
 )
 WS_COMMANDS = (
     ws_twin("bank_transactions", _BANK_TRANSACTIONS_FIELDS, _bank_transactions, admin=True),
@@ -308,4 +336,5 @@ WS_COMMANDS = (
     ws_twin("bank_savings", _BANK_SAVINGS_FIELDS, _bank_savings, admin=True),
     _ws_transactions,
     _ws_categories,
+    ws_twin("set_category", _SET_CATEGORY_FIELDS, _bank_set_category),
 )

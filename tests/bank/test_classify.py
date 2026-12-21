@@ -374,3 +374,10 @@ def test_defaults_name_no_local_shops() -> None:
     text = bl.DEFAULT_RULES.lower()
     for local in ("waternet", "vitens", "evides", "dunea", "ymere", "eigen haard", "gvb", "kosten ing"):
         assert local not in text
+
+
+def test_an_override_wins_and_sets_the_kind() -> None:
+    spend = bl.Classified("k", {"d": "2026-12-01", "a": -10.0, "shop": "Example Shop"}, "own", None)
+    assert bl.override(spend, "hobby") == bl.Classified(spend.key, spend.tx, "spend", "hobby", "override")
+    back = bl.Classified("k", {"d": "2026-12-01", "a": 10.0, "shop": "Alex"}, "extra_income", None)
+    assert (bl.override(back, "hobby").kind, bl.override(back, "hobby").category) == ("refund", "hobby")

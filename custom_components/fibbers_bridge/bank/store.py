@@ -40,6 +40,8 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX transactions_account_date ON transactions (account, date)",
         "CREATE TABLE budget_history (date TEXT PRIMARY KEY, budget REAL NOT NULL)",
     ),
+    # 0.13: a category set by hand for one transaction, by its namespaced key.
+    ("CREATE TABLE category_overrides (key TEXT PRIMARY KEY, category TEXT NOT NULL)",),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -172,6 +174,29 @@ class TransactionStore:
             self._db.executemany(
                 "DELETE FROM transactions WHERE account = ?", [(a,) for a in accounts]
             )
+
+    # --- categories set by hand ---------------------------------------------------------
+
+    async def async_overrides(self) -> dict[str, str]:
+        """{namespaced transaction key: category}."""
+        return await self._run(self._overrides)
+
+    def _overrides(self) -> dict[str, str]:
+        return dict(self._db.execute("SELECT key, category FROM category_overrides").fetchall())
+
+    async def async_set_override(self, key: str, category: str | None) -> None:
+        """Set one transaction's category, or clear it with None."""
+        await self._run(self._set_override, key, category)
+
+    def _set_override(self, key: str, category: str | None) -> None:
+        with self._db:
+            if category is None:
+                self._db.execute("DELETE FROM category_overrides WHERE key = ?", (key,))
+            else:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO category_overrides (key, category) VALUES (?, ?)",
+                    (key, category),
+                )
 
     # --- the day budget as it was ------------------------------------------------------
 

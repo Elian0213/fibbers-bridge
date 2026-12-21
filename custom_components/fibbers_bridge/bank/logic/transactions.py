@@ -116,6 +116,7 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "note": note,
         "category": category,
         "category_label": (names.labels.get(category) or category_label(category)) if category else None,
+        "category_source": item.source if category else None,
         "kind": kind,
         "transfer_account": names.counterparty(tx) if kind == "transfer" else None,
         "pending": False,

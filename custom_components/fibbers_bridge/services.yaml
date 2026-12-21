@@ -909,3 +909,20 @@ bank_add_rule:
       required: true
       selector:
         text:
+
+bank_set_category:
+  name: Set a transaction's category
+  description: Sets the category of one transaction by its id. It wins over the rules and survives a re-sync. Leave category empty to clear it.
+  fields:
+    transaction_id:
+      name: Transaction
+      description: The transaction's id (from fibbers_bridge/transactions or recent_transactions).
+      required: true
+      selector:
+        text:
+    category:
+      name: Category
+      description: A category key from the rules; empty clears the override.
+      required: false
+      selector:
+        text:

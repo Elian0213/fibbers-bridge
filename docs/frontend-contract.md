@@ -51,6 +51,7 @@ One shape everywhere:
 | `title` | `counterparty` cut to at most 40 characters (ending in `…`), for list rows |
 | `note` | a payment request's own text (`hobby`), masked like `description`; null otherwise |
 | `category`, `category_label` | for `expense` only: the slug the `sensor.bank_<category>_periode` sensors use (`boodschappen`, `eten_buiten`, `winkelen`, `vervoer`, `vaste_lasten`, `overig`, …) and its label (`Eten buiten`); null otherwise |
+| `category_source` | for `expense`: `rule` (the rules or the MCC code decided) or `override` (set by hand with `fibbers_bridge/set_category`); null otherwise |
 | `kind` | `expense`, `income` or `transfer` |
 | `transfer_account` | for `transfer`: the own account on the other side, by its display name: the joint account's name, a person's name, or a savings account as its name plus the letter of its number (`"Savings X"`); null when it's an own account the bridge can't name (an extra own IBAN) |
 | `pending` | always `false`: only booked transactions are kept |
@@ -376,6 +377,25 @@ For "X less than the previous period", use `comparison.difference.variable`
   }
 }
 ```
+
+## Setting one transaction's category (0.13)
+
+Rules can't fix a one-off. `fibbers_bridge/set_category` (websocket, any
+logged-in user) and the `bank_set_category` service set the category of one
+transaction by its item `id`. The override is stored in the local database by
+the transaction's key, so it survives a re-sync, and it wins over the rules.
+Money out becomes spending in that category, money in a refund to it. Leave
+`category` out (or null or empty) to clear it.
+
+```js
+await hass.callWS({ type: "fibbers_bridge/set_category", transaction_id: "3f9c2a71d04be815", category: "hobby" });
+// → { id: "3f9c2a71d04be815", category: "hobby" }
+await hass.callWS({ type: "fibbers_bridge/set_category", transaction_id: "3f9c2a71d04be815" });
+// → { id: "3f9c2a71d04be815", category: null }   (the rules decide again)
+```
+
+An unknown id or a category that isn't in the rules fails with
+`fibbers_bridge_error`. The transaction shows `category_source: "override"`.
 
 ## Categories (0.13)
 

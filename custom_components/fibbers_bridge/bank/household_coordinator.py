@@ -44,7 +44,14 @@ from ..const import (
     OPT_SAVINGS_NAME,
     OPT_TIGHT_THRESHOLD,
 )
-from .coordinator import HOUSEHOLD, HOUSEHOLD_PERIOD, BankCoordinator, household, period_view
+from .coordinator import (
+    HOUSEHOLD,
+    HOUSEHOLD_PERIOD,
+    OVERRIDES,
+    BankCoordinator,
+    household,
+    period_view,
+)
 from .logic import day_budget, fixed_costs, health, income, merchants, payday, savings
 from .logic.classify import Classified, matches_any
 from .logic.fixed_costs import Due
@@ -85,6 +92,7 @@ async def async_banks(hass: HomeAssistant) -> Banks:
     store = await async_load_settings(hass)
     banks.unsub_settings = store.async_listen(lambda changed: _settings_changed(hass, changed))
     await banks.db.async_open()
+    domain[OVERRIDES] = await banks.db.async_overrides()
     return banks
 
 

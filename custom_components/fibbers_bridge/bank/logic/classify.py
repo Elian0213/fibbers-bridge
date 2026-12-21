@@ -458,6 +458,13 @@ class Classified:
     tx: dict[str, Any]
     kind: str  # "spend" | "refund" | "own" | "savings" | "salary" | "extra_income"
     category: str | None
+    source: str = "rule"  # or "override": the category was set by hand
+
+
+def override(item: Classified, category: str) -> Classified:
+    """A category set by hand wins over the rules: money out is spending in it,
+    money in a refund to it."""
+    return Classified(item.key, item.tx, "spend" if item.tx["a"] < 0 else "refund", category, "override")
 
 
 def classify(

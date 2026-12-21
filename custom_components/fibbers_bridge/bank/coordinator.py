@@ -103,6 +103,7 @@ def issue_id(kind: str, entry: ConfigEntry) -> str:
 
 HOUSEHOLD = "household"  # hass.data[DOMAIN] key
 HOUSEHOLD_PERIOD = "household_period"  # the household's pay period, once known
+OVERRIDES = "overrides"  # hass.data[DOMAIN] key: {namespaced key: category} set by hand
 
 
 def household(hass: HomeAssistant) -> Household:
@@ -271,6 +272,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for key, a in self._by_key.items()
         }
         self._view: _View | None = None
+        self.keys_by_id: dict[str, str] = {}  # transaction item id → namespaced key
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
 
     # --- the household's settings ---------------------------------------------------
@@ -709,6 +711,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
         )
+        fixed: dict[str, str] = self.hass.data.get(DOMAIN, {}).get(OVERRIDES) or {}
+        if fixed and not savings:
+            classified = [
+                classify.override(item, fixed[item.key]) if item.key in fixed else item for item in classified
+            ]
         return [(account_of[item.key], item) for item in classified]
 
     def _derive(self) -> BankData:
@@ -754,6 +761,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             key: txview.items(rows, names, balances.get(key, (0.0, currency))[1])
             for key, rows in by_account.items()
         }
+        self.keys_by_id = {txview.item_id(item.key): item.key for rows in by_account.values() for _, item in rows}
         return BankData(
             period_start=start,
             period_end=end,

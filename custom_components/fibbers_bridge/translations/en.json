@@ -673,6 +673,20 @@
           "description": "Matches the counterparty or the description, whole words."
         }
       }
+    },
+    "bank_set_category": {
+      "name": "Set a transaction's category",
+      "description": "Sets the category of one transaction by its id (from fibbers_bridge/transactions or recent_transactions). It wins over the rules and survives a re-sync. Leave category empty to clear it.",
+      "fields": {
+        "transaction_id": {
+          "name": "Transaction",
+          "description": "The transaction's id."
+        },
+        "category": {
+          "name": "Category",
+          "description": "A category key from the rules; empty clears the override."
+        }
+      }
     }
   },
   "options": {
