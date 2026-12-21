@@ -49,6 +49,8 @@ def test_pace_to_the_goal() -> None:
         "shortfall": 2100,
         # 3,100 was left at this period's start, over 7 paydays; 100 saved since.
         "needed_this_period": 342.86,
+        # Sep, Oct and Nov saved 300 each; Jun, Jul and Aug nothing.
+        "avg_per_payday": 150,
     }
     assert sv.pace(None, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)["goal"] is None
     reached = sv.pace(sv.Goal(4000, GOAL.day), 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)
@@ -70,3 +72,34 @@ def test_withdrawals_and_what_they_were_probably_for() -> None:
     ]
     assert sv.withdrawals(FLOWS, [], date(2026, 12, 1))[0]["probably_for"] is None
     assert sv.withdrawals(FLOWS, spending, date(2026, 12, 20)) == []
+
+
+def test_totals() -> None:
+    assert sv.totals(FLOWS, data.TODAY) == {
+        "total_in": 1200,
+        "total_out": 200,
+        "withdrawn_this_month": 200,
+        "first_deposit_date": "2026-09-25",
+    }
+    assert sv.totals([], data.TODAY)["first_deposit_date"] is None
+
+
+def _check(pace: dict, balance: float) -> None:
+    n = pace["paydays_left"]
+    assert round(balance + n * pace["avg_per_payday"], 2) == pace["projected_at_goal_date"]
+    assert round(pace["goal"] - pace["projected_at_goal_date"], 2) == pace["shortfall"]
+    assert round((pace["goal"] - balance) / n, 2) == pace["needed_per_payday"]
+
+
+def test_the_projection_adds_the_average_once_per_payday() -> None:
+    # Jun to Oct 1,200 each and Nov 1,900: 7,900 over six months; December doesn't count.
+    flows = [(date(2026, m, 25), 1200.0) for m in range(6, 11)]
+    flows += [(date(2026, 11, 25), 1900.0), (date(2026, 12, 18), 2400.0), (date(2025, 3, 1), 2100.0)]
+    paydays = [date(2027, m, 25) for m in range(1, 6)]
+    goal = sv.Goal(25000, date(2027, 5, 25))
+    pace = sv.pace(goal, 12400, sorted(flows), paydays, date(2026, 12, 18), data.TODAY)
+    assert pace["avg_per_payday"] == 1316.67
+    assert (pace["paydays_left"], pace["needed_per_payday"]) == (5, 2520)
+    assert (pace["projected_at_goal_date"], pace["shortfall"]) == (18983.35, 6016.65)
+    _check(pace, 12400)
+    _check(sv.pace(GOAL, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY), 5000)

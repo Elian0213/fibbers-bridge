@@ -294,8 +294,23 @@ after that date.
 | `goal`, `goal_date`, `progress_pct` | the goal from the *Household* page |
 | `needed_per_payday`, `paydays_left` | what each of the main earner's paydays until the goal date must add |
 | `projected_at_goal_date`, `shortfall` | where the average month of the last six ends on the goal date, and how far that is from the goal |
+| `avg_per_payday` | what the projection adds per payday (below) |
+| `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
+| `total_in`, `total_out` | everything that went into and out of savings, as far as the history reaches |
+| `withdrawn_this_month`, `first_deposit_date` | out of savings this calendar month; the first deposit seen |
 | `last_withdrawal` | the last day money left savings |
 | `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
+
+`avg_per_payday` is the net (in − out) of the last six complete calendar months,
+divided by six, to the cent. Months before the first deposit count as zero and
+the current month doesn't count, so it's a month's average applied per payday:
+
+```text
+avg_per_payday         = (net of the last six complete months) / 6
+projected_at_goal_date = state + paydays_left × avg_per_payday
+shortfall              = max(0, goal − projected_at_goal_date)
+needed_per_payday      = max(0, goal − state) / paydays_left
+```
 
 ### Savings accounts that aren't linked
 

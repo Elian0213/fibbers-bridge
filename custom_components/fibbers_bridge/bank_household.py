@@ -417,11 +417,14 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
         paydays = self._paydays(period, main, goal)
         withdrawn = savings.last_withdrawal(flows)
+        person = main.person if main else None
         return {
             "balance": now,
             **savings.pace(goal, now, flows, paydays, period.start, today),
             "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
             "months": savings.months(flows, now or 0.0, today),
+            **savings.totals(flows, today),
+            "paydays_remaining": [{"date": d.isoformat(), "person": person} for d in paydays],
         }
 
     @staticmethod

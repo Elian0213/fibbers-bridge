@@ -388,6 +388,13 @@ async def test_household_savings_sensor_and_service(
         "balance": 5000,
     }
     assert "needed_this_period" not in attributes
+    assert attributes["avg_per_payday"] == 150
+    assert (attributes["total_in"], attributes["total_out"]) == (1200, 200)
+    assert (attributes["withdrawn_this_month"], attributes["first_deposit_date"]) == (200, "2026-09-25")
+    remaining = attributes["paydays_remaining"]
+    assert len(remaining) == attributes["paydays_left"]
+    assert remaining[0] == {"date": "2027-01-25", "person": "Person A"}
+    assert 5000 + 6 * attributes["avg_per_payday"] == attributes["projected_at_goal_date"]
     # Only the host has the household's sensors, on one Household device.
     entity = er.async_get(hass).async_get("sensor.household_savings")
     assert entity.config_entry_id == "entry-a" and entity.unique_id == "household_savings"

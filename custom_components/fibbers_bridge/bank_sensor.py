@@ -334,7 +334,7 @@ class HouseholdSavingsSensor(_HouseholdMoney):
     _attr_translation_key = "household_savings"
     _attr_icon = "mdi:piggy-bank-outline"
     _attr_state_class = SensorStateClass.TOTAL
-    _unrecorded_attributes = frozenset({"months"})
+    _unrecorded_attributes = frozenset({"months", "paydays_remaining"})
 
     @property
     def native_value(self) -> float | None:

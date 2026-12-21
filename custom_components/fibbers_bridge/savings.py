@@ -7,7 +7,9 @@ linked savings accounts' when there are any, else an anchor (the balance on a
 day) plus the flows after it.
 
 The pace compares the goal with where the average month of the last six ends
-on the goal date. A withdrawal is "probably for" the largest spending in the
+on the goal date: `avg_per_payday` is the net saved in the last six complete
+calendar months divided by six (months before the first deposit count as zero,
+this month doesn't count), added once per payday left. A withdrawal is "probably for" the largest spending in the
 three days after it; that guess is for the service, never for entity state.
 
 No Home Assistant imports; unit-tested directly.
@@ -89,9 +91,20 @@ def net_between(flows: Iterable[Flow], start: date, end: date) -> float:
 
 
 def average_month(flows: Sequence[Flow], today: date) -> float:
-    """Net saved in an average complete month of the last six."""
+    """Net saved in the last six complete calendar months, divided by six, to the cent."""
     history = months(flows, 0.0, today, AVERAGE_MONTHS + 1)[:-1]
-    return sum(m["net"] for m in history) / len(history)
+    return round(sum(m["net"] for m in history) / len(history), 2)
+
+
+def totals(flows: Sequence[Flow], today: date) -> dict[str, Any]:
+    """Everything in and out, withdrawn this month and the first deposit."""
+    month = _month(today)
+    return {
+        "total_in": round(sum(a for _, a in flows if a > 0), 2),
+        "total_out": round(-sum(a for _, a in flows if a < 0), 2),
+        "withdrawn_this_month": round(-sum(a for d, a in flows if a < 0 and _month(d) == month), 2),
+        "first_deposit_date": next((d.isoformat() for d, a in sorted(flows) if a > 0), None),
+    }
 
 
 def pace(
@@ -115,12 +128,14 @@ def pace(
             "projected_at_goal_date",
             "shortfall",
             "needed_this_period",
+            "avg_per_payday",
         )
     )
     if goal is None or balance_now is None:
         return empty
     left = max(0.0, goal.amount - balance_now)
-    projected = balance_now + average_month(flows, today) * len(paydays)
+    avg = average_month(flows, today)
+    projected = round(balance_now + avg * len(paydays), 2)
     saved = net_between(flows, period_start, today)
     # This period's payday counts too: what's left at its start, over it and the ones to come.
     at_start = max(0.0, goal.amount - (balance_now - saved))
@@ -130,9 +145,10 @@ def pace(
         "progress_pct": round(100 * balance_now / goal.amount, 1) if goal.amount else None,
         "needed_per_payday": round(left / max(1, len(paydays)), 2),
         "paydays_left": len(paydays),
-        "projected_at_goal_date": round(projected, 2),
+        "projected_at_goal_date": projected,
         "shortfall": round(max(0.0, goal.amount - projected), 2),
         "needed_this_period": round(max(0.0, at_start / (len(paydays) + 1) - saved), 2),
+        "avg_per_payday": avg,
     }
 
 
