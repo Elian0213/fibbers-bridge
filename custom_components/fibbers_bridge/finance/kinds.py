@@ -1,0 +1,14 @@
+"""What a classified transaction is, and the amounts the views share."""
+
+from __future__ import annotations
+
+KINDS = ("spend", "refund", "reimbursement", "own", "savings", "salary", "extra_income")
+SPEND_KINDS = ("spend", "refund")  # spending: money out positive, refunds negative
+INCOME_KINDS = ("salary", "extra_income")
+# A rule category people used to keep savings transfers out of spending; never spending.
+SAVINGS_CATEGORY = "sparen"
+DEFAULT_CURRENCY = "EUR"
+
+
+def money(amount: float) -> float:
+    return round(amount, 2)
