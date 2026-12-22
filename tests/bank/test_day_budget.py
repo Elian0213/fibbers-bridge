@@ -438,20 +438,21 @@ def test_the_projection_with_a_salary_that_is_months_late() -> None:
 
 
 @pytest.mark.parametrize(
-    ("available", "spent", "runs_out", "below"),
+    ("available", "spent", "last", "below"),
     [
-        (1000, 0, date(2026, 12, 30), True),  # ten days of 100
-        (1050, 0, date(2026, 12, 30), True),
-        (1000, 300, date(2026, 12, 28), True),  # 700 left after today
-        (50, 0, data.TODAY, True),
-        (1790, 0, date(2027, 1, 6), True),  # 59.67 a day
-        (1800, 0, date(2027, 1, 7), False),  # 60 a day is 60% of usual
+        (1000, 0, date(2026, 12, 29), True),  # ten days of 100, today the first
+        (1050, 0, date(2026, 12, 29), True),
+        (1000, 300, date(2026, 12, 27), True),  # 700 left after today
+        (100, 0, data.TODAY, True),
+        (50, 0, None, True),  # not even today
+        (1790, 0, date(2027, 1, 5), True),  # 59.67 a day
+        (1800, 0, date(2027, 1, 6), False),  # 60 a day is 60% of usual
         (9000, 0, date(2027, 1, 18), False),  # longer than the period
     ],
 )
-def test_how_long_the_money_lasts_at_the_usual_pace(available: float, spent: float, runs_out: date, below: bool) -> None:
+def test_how_long_the_money_lasts_at_the_usual_pace(available: float, spent: float, last: date | None, below: bool) -> None:
     plan = db.plan(_until_18_jan(available, spent_today=spent, usual_per_day=100))
-    assert db.usual(plan) == {"usual_per_day": 100, "lasts_until": runs_out.isoformat(), "below_usual": below}
+    assert db.usual(plan) == {"usual_per_day": 100, "lasts_until": last and last.isoformat(), "below_usual": below}
 
 
 def test_nothing_usual_known_yet() -> None:

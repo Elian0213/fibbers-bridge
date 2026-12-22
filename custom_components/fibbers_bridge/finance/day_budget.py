@@ -430,19 +430,20 @@ def flow(plan: Plan) -> dict[str, Any]:
 
 
 def usual(plan: Plan) -> dict[str, Any]:
-    """The budget next to what a day usually costs: when the period's free money runs
-    out at that pace (the period's last day when it lasts), and whether the budget is
-    far below it."""
+    """The budget next to what a day usually costs: the last day the period's free
+    money covers at that pace (None when it doesn't cover today), and whether the
+    budget is far below it."""
     inputs = plan.inputs
     pace = inputs.usual_per_day
     if not pace or not inputs.income_known:
         return {"usual_per_day": None, "lasts_until": None, "below_usual": False}
     left = remaining(inputs) - max(pace, inputs.spent_today)
     # In cents: 9.0 days as a float can be 8.99….
-    lasts = 0 if left < 0 else 1 + round(left * 100) // round(pace * 100)
+    cents = round(left * 100)
+    last = min(inputs.today + timedelta(days=cents // round(pace * 100)), inputs.last_day)
     return {
         "usual_per_day": pace,
-        "lasts_until": min(inputs.today + timedelta(days=lasts), inputs.last_day).isoformat(),
+        "lasts_until": last.isoformat() if cents >= 0 else None,
         "below_usual": plan.segments[0].per_day < BELOW_USUAL * pace,
     }
 

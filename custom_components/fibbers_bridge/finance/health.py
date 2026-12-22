@@ -55,7 +55,7 @@ class Inputs:
     withdrawn: float  # taken out of savings this period
     below_usual: bool = False  # the budget is far below what a day usually costs
     usual_per_day: float | None = None
-    lasts_until: str | None = None  # when the free money runs out at that pace
+    lasts_until: str | None = None  # the last day with money at that pace
     late: Sequence[Late] = ()
     chosen_short: float = 0.0  # what the current accounts miss for the amount chosen to save
 

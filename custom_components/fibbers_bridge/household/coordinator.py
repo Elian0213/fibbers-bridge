@@ -435,13 +435,16 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 today=today,
                 since=data.since,
                 reported=self._reported(today),
+                period_start=data.period.start,
+                last_day=inputs.last_day,
+                remaining=day_budget.remaining(inputs) if inputs.income_known else None,
                 spent=data.spent,
                 usual_per_day=inputs.usual_per_day,
-                saved=savings.net_between(data.flows, data.period.start, today),
+                flows=data.flows,
                 dues=data.fixed_due,
                 short=day_budget.shortfall(inputs),
-                payday=inputs.last_day + timedelta(days=1),
                 table=self.spending_table(data, data.months[-2:], by_month=True, due=True),
+                so_far=table.so_far(data.pairs, data.months, data.since, data.fixed_paid),
                 questions=len(data.questions) + len(shops["rows"]),
             )
         )

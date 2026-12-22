@@ -68,9 +68,13 @@ async def test_the_household_as_it_starts(hass: HomeAssistant, household) -> Non
 
 async def test_how_it_is_going(hass: HomeAssistant, household) -> None:
     found = budget(hass)["insights"]
-    assert (found["per_day"], found["streak"]) == (90, 5)
+    # 756.90 is left and 927.96 was spent since 21 February: 60.17 over 28 days.
+    assert (found["per_day"], found["streak"]) == (90, 0)
+    assert found["plan"] == {"per_day": 60.17, "days": 10, "planned": 601.7, "spent": 927.96, "difference": -326.26}
     assert [(day["spent"], day["known"]) for day in found["days"]] == [(spent, True) for spent in sample.WEEK]
-    assert found["good"][0] == {"kind": "saved", "params": {"amount": 250}, "opens": "savings"}
+    assert [day["within"] for day in found["days"]] == [False, False, True, True, True, True, False]
+    # Nothing was saved in March yet and more than usual is spent, but February was cheap.
+    assert [line["kind"] for line in found["good"]] == ["month_less"]
     # The shops the questions card asks about; the phone bill of the 1st isn't late yet.
     (asked,) = [line for line in found["watch"] if line["kind"] == "questions"]
     shops = await hass.services.async_call(

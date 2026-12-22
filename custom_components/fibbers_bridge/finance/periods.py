@@ -13,7 +13,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -41,6 +41,28 @@ def usual_per_day(
     amounts = [amount for day, amount in payments if start <= day <= end]
     week = WEEK * sum(amounts) / days
     return money(sum(amount for amount in amounts if abs(amount) <= week) / days)
+
+
+def spent_between(spent: Mapping[date, float], start: date, end: date) -> float:
+    """Spending per day added up over [start, end]."""
+    return money(sum(amount for day, amount in spent.items() if start <= day <= end))
+
+
+@dataclass(slots=True, frozen=True)
+class Pace:
+    days: int
+    spent: float
+    since: str  # payday | last_period
+
+    @property
+    def per_day(self) -> float:
+        return money(self.spent / self.days)
+
+
+def since_start(spent: Mapping[date, float], start: date, reported: date) -> Pace | None:
+    """Over the full days since the period started that every bank `reported`."""
+    days = (reported - start).days + 1
+    return Pace(days, spent_between(spent, start, reported), "payday") if days > 0 else None
 
 
 def _day(item: Classified) -> date:

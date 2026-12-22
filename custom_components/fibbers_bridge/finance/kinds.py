@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from math import floor
+
 KINDS = ("spend", "refund", "reimbursement", "own", "savings", "salary", "extra_income")
 SPEND_KINDS = ("spend", "refund")  # spending: money out positive, refunds negative
 INCOME_KINDS = ("salary", "extra_income")
@@ -12,3 +14,8 @@ DEFAULT_CURRENCY = "EUR"
 
 def money(amount: float) -> float:
     return round(amount, 2) + 0.0  # never -0.0
+
+
+def euros(amount: float) -> int:
+    """Whole euros as the cards round them: a half goes up."""
+    return floor(money(amount) + 0.5)
