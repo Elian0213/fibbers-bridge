@@ -10,7 +10,7 @@ without spaces. Amount rules go first; then the longest matching keyword wins, s
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 import re
 from typing import Any
@@ -85,6 +85,12 @@ def keyword_pattern(keyword: str) -> re.Pattern[str]:
 def haystack(tx: Mapping[str, Any]) -> str:
     # Terminal prefixes glue the name on with a "*" (BCK*SHOP); read it as a space.
     return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
+
+
+def longest_match(tx: Mapping[str, Any], keywords: Iterable[str]) -> int:
+    """The length of the longest keyword that matches; 0 when none does."""
+    text = haystack(tx)
+    return max((len(k.rstrip("*")) for k in keywords if keyword_pattern(k).search(text)), default=0)
 
 
 def matches_any(tx: Mapping[str, Any], keywords: Iterable[str]) -> bool:
@@ -171,7 +177,3 @@ def default_rules(labels: Mapping[str, str] | None = None) -> Rules:
 def split(text: str) -> tuple[str, ...]:
     """A typed list: one per line or comma separated."""
     return tuple(k.strip().lower() for k in re.split(r"[,\n]", text or "") if k.strip())
-
-
-def amounts(values: Sequence[float | str]) -> tuple[float, ...]:
-    return tuple(round(float(v), 2) for v in values)

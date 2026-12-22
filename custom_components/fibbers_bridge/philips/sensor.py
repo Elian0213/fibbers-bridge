@@ -1,11 +1,5 @@
-"""A small observability sensor per Philips Ambilight source.
-
-The live colour stream runs over websockets (high rate, off the event bus). This
-sensor is the low-rate, always-visible counterpart: it shows the last colour the
-bridge read as a hex string, with the RGB tuple and health as attributes — handy
-in Developer Tools → States and for automations, without the event-bus flood that
-made core omit it. It never polls on its own; it only reflects reads a running
-sync already made.
+"""The last Ambilight colour per Philips TV. It never polls: it shows what a running
+sync read. The live stream goes over websockets, off the event bus.
 """
 
 from __future__ import annotations

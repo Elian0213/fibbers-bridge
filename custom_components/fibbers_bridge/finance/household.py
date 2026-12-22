@@ -115,6 +115,10 @@ class Household:
     def account(self, key: str) -> Account | None:
         return next((a for a in self.accounts if a.key == key), None)
 
+    def owner(self, account: Account) -> str:
+        """Whose it is, as shown: the person, or the joint account's name."""
+        return self.joint_name if account.role == "joint" else account.person or account.label
+
     def keys(self, *roles: str) -> set[str]:
         return {a.key for a in self.accounts if a.role in roles}
 

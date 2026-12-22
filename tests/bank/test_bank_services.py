@@ -305,11 +305,12 @@ async def test_budget_websocket_overrides_and_what_if(
     ]
     assert (await ws_call(client, {"type": "fibbers_bridge/bank_budget"}))["result"]["what_if"] == []
 
-    # Another goal: 2,000 more needs 400 more per payday, from the same base.
+    # Another goal: 2,000 more is spread over this period and the five paydays.
     bigger = (await ws_call(
         client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 22_000}
     ))["result"]
-    assert bigger["goal"]["needed_per_payday"] == goal["needed_per_payday"] + 400
+    for part in ("needed_this_period", "needed_per_payday"):
+        assert bigger["goal"][part] == pytest.approx(goal[part] + 2000 / 6, abs=0.01)
     assert bigger["goal"]["base_at_goal"] == goal["base_at_goal"]
     sooner = (await ws_call(
         client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2027-02-25"}

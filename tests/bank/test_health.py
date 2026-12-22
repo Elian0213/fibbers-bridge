@@ -6,21 +6,22 @@ from dataclasses import replace
 from datetime import date
 
 from custom_components.fibbers_bridge.finance import health as h
+from custom_components.fibbers_bridge.finance.day_budget import Compared
 
 FINE = h.Inputs(
-    last_week_spent=120,
-    last_week_budget=140,
-    last_week_days_over=1,
+    last_week=Compared(days=7, days_over=1, budget=140, spent=120),
     today_left=5,
     per_day=20,
     until=date(2026, 12, 30),
     goal=8000,
     shortfall=0,
+    needed_this_period=0,
+    save_by=date(2026, 12, 31),
     needed_per_payday=500,
     next_payday=date(2027, 1, 25),
     fixed_open=1480,
     fixed_open_count=5,
-    current=4300,
+    fixed_short=0,
     withdrawn=0,
 )
 
@@ -33,7 +34,7 @@ def test_all_good() -> None:
     result = h.evaluate(FINE)
     assert result["verdict"] == "good"
     assert result["signals"] == [
-        {"level": "ok", "key": "last_week_under", "params": {"amount": 20}},
+        {"level": "ok", "key": "last_week_under", "params": {"amount": 20, "days_compared": 7}},
         {"level": "ok", "key": "savings_on_track", "params": {}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
     ]
@@ -45,10 +46,10 @@ def test_all_good() -> None:
 
 
 def test_overspending_last_week_and_today() -> None:
-    a_bit = h.evaluate(replace(FINE, last_week_spent=160, last_week_days_over=3))
+    a_bit = h.evaluate(replace(FINE, last_week=Compared(7, 3, 140, 160)))
     assert ("warn", "last_week_over") in keys(a_bit) and a_bit["verdict"] == "almost"
-    assert a_bit["signals"][0]["params"] == {"amount": 20, "days": 3}
-    a_lot = h.evaluate(replace(FINE, last_week_spent=200))
+    assert a_bit["signals"][0]["params"] == {"amount": 20, "days": 3, "days_compared": 7}
+    a_lot = h.evaluate(replace(FINE, last_week=Compared(7, 1, 140, 200)))
     assert ("bad", "last_week_over") in keys(a_lot) and a_lot["verdict"] == "attention"
     today = h.evaluate(replace(FINE, today_left=-12.5))
     assert today["signals"][1] == {"level": "warn", "key": "today_over", "params": {"amount": 12.5}}
@@ -56,7 +57,7 @@ def test_overspending_last_week_and_today() -> None:
 
 
 def test_no_budget_kept_for_last_week_yet() -> None:
-    result = h.evaluate(replace(FINE, last_week_budget=None))
+    result = h.evaluate(replace(FINE, last_week=Compared(0, 0, 0, 0)))
     assert "last_week_under" not in [k for _, k in keys(result)]
 
 
@@ -74,9 +75,26 @@ def test_savings_behind() -> None:
     assert [a["key"] for a in no_goal["advice"]] == ["max_per_day"]
 
 
+def test_what_this_period_still_saves_comes_before_the_payday_after_it() -> None:
+    this_period = {"key": "save_this_period", "params": {"amount": 150, "date": "2026-12-31"}}
+    payday = {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}}
+    assert h.evaluate(replace(FINE, needed_this_period=150, shortfall=1000))["advice"] == [this_period, payday]
+    on_track = h.evaluate(replace(FINE, needed_this_period=150))["advice"]
+    assert [a["key"] for a in on_track] == ["save_this_period", "max_per_day"]
+    crowded = replace(FINE, needed_this_period=150, shortfall=1000, today_left=-20, withdrawn=200)
+    assert [a["key"] for a in h.evaluate(crowded)["advice"]] == [
+        "save_this_period",
+        "save_on_payday",
+        "stop_savings_withdrawals",
+    ]
+    # The last period before the goal date: no payday after it to save on.
+    last = replace(FINE, needed_this_period=150, needed_per_payday=0, shortfall=150)
+    assert [a["key"] for a in h.evaluate(last)["advice"]] == ["save_this_period", "max_per_day"]
+
+
 def test_fixed_costs_not_covered_come_first() -> None:
     result = h.evaluate(
-        replace(FINE, current=1000, shortfall=300, withdrawn=200, last_week_spent=180)
+        replace(FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week=Compared(7, 1, 140, 180))
     )
     assert result["verdict"] == "attention"
     assert {"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1480, "count": 5}} in result["signals"]
@@ -98,10 +116,6 @@ def test_late_income() -> None:
     assert h.evaluate(replace(FINE, late=[h.Late("Person B", 9)]))["verdict"] == "attention"
 
 
-def test_spending_on_days_without_money_isnt_over_budget() -> None:
-    """The week's budget covers four days; what was spent on the three days
-    without money doesn't count against it."""
-    i = replace(FINE, last_week_spent=90, last_week_budget=80, last_week_spent_budgeted=55, last_week_days_over=1)
-    assert h.last_week(i) == {"level": "ok", "key": "last_week_under", "params": {"amount": 25}}
-    nothing = replace(FINE, last_week_spent=40, last_week_budget=0, last_week_spent_budgeted=0)
-    assert h.last_week(nothing) is None
+def test_a_part_of_last_week_says_so() -> None:
+    signal = h.last_week(replace(FINE, last_week=Compared(3, 0, 80, 55)))
+    assert signal == {"level": "ok", "key": "last_week_under", "params": {"amount": 25, "days_compared": 3}}

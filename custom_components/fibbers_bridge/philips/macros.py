@@ -1,8 +1,6 @@
-"""Named, per-model key macros — shipped with the integration, overridable by the user.
+"""Named key macros per TV model, shipped here and overridable by the user.
 
-A macro is a reliable key sequence for one thing (e.g. set the picture style). It
-says what it *sent*; it can never report what the TV now *is* — Titan OS gives no
-feedback.
+A macro reports what it sent, never what the TV now is: Titan OS gives no feedback.
 """
 
 from __future__ import annotations

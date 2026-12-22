@@ -1,15 +1,12 @@
 """Per-device sequencing for Apple TV native touch.
 
-Every websocket message runs in its own task, and nothing used to order them:
-overlapping `atv_swipe` calls interleaved their press/hold/release streams, a
-stalled Companion connection piled holds up behind it at ~30 Hz, and a failure
-mid-gesture left the touch pressed on the Apple TV. A `TouchLane` per device fixes
-all three:
+Every websocket message runs in its own task, so gestures could interleave, pile up
+behind a stalled connection or stay pressed after a failure. A `TouchLane` per
+device prevents that:
 
 - one lock, so phases reach pyatv in arrival order (asyncio.Lock is FIFO, and the
-  handlers reach `run` without awaiting anything first, so arrival = acquire order);
-- hold coalescing: while a hold is already queued, a newer one only updates the
-  coordinates the queued one will send — only the latest finger position matters;
+  handlers reach `run` without awaiting anything first);
+- while a hold is queued, a newer one only updates the coordinates it will send;
 - a timeout on every pyatv call, and a best-effort release when a press/hold
   fails or a pressed touch goes quiet for `STALE_S`.
 
@@ -17,7 +14,7 @@ Swipes are streamed here rather than via pyatv's `touch.swipe`: it sends the fir
 hold right after the press and overshoots the end on its last step, so the release
 drags back (pyatv #2914).
 
-Pure asyncio, no Home Assistant or pyatv imports, so it is unit-testable alone.
+No Home Assistant or pyatv imports; unit-tested directly.
 """
 
 from __future__ import annotations

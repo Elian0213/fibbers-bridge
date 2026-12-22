@@ -72,7 +72,7 @@ from ..finance.household import Member, account_key, account_label, account_tail
 from ..finance.kinds import DEFAULT_CURRENCY
 from ..finance.rules import matches_any, split
 from ..household.config import HouseholdConfig
-from ..household.data import FinanceData, account_names
+from ..household.data import FinanceData, account_names, counting_bank
 from .api import (
     MAX_TRANSACTION_PAGES,
     EnableBankingAuthError,
@@ -85,6 +85,7 @@ from .api import (
 from .store import Rows
 
 _LOGGER = logging.getLogger(__name__)
+
 
 def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
@@ -147,11 +148,10 @@ def payday_rule(options: Mapping[str, Any]) -> payday.PaydayRule:
 
 
 def income_rules(
-    options: Mapping[str, Any], person: str, salary: list[str], rule: payday.PaydayRule
+    options: Mapping[str, Any], person: str, salary: list[str], rule: payday.PaydayRule, amount: str
 ) -> tuple[income.IncomeRule, ...]:
     """This entry's salary, and its allowance when one is set."""
     gap = int(options.get(OPT_INCOME_MIN_GAP_DAYS) or payday.MIN_PERIOD_DAYS)
-    amount = options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT)
     rules = [income.IncomeRule(person, tuple(salary), rule, "salary", gap, amount)]
     if allowance := split(options.get(OPT_ALLOWANCE_MATCH, "")):
         rules.append(
@@ -165,8 +165,6 @@ def income_rules(
             )
         )
     return tuple(rules)
-
-
 
 
 class BankCoordinator(DataUpdateCoordinator[BankData]):
@@ -208,7 +206,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
         self.payday_rule = payday_rule(options)
-        self.income_rules = income_rules(options, self.person, self.salary_keywords, self.payday_rule)
+        self.income_amount = str(options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT))
+        self.income_rules = income_rules(
+            options, self.person, self.salary_keywords, self.payday_rule, self.income_amount
+        )
         self.member = Member(
             entry_id=entry.entry_id,
             person=self.person,
@@ -268,7 +269,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [payday_entity], self._payday_changed)
             )
-
 
     @callback
     def async_shutdown_listeners(self) -> None:
@@ -488,17 +488,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return complete
 
     def _count_extra_income(self) -> None:
-        """Add newly seen extra income to the running total; take back cancelled ones."""
+        """Add newly seen extra income to the running total; take back cancelled ones.
+        On an account another bank counts, it's seen for 0: the total stays what it
+        was, and nothing old is added should this bank take the account over."""
         extra = self._cache["extra_income"]
         seen: dict[str, list[Any]] = extra.setdefault("seen", {})
         total = float(extra.get("total", 0))
         for key in self._cancelled & seen.keys():
             total -= seen.pop(key)[1]
-        for _, item in self._classified():
+        counted = {a for a in self._account_keys if counting_bank(self.hass, a) == self.config_entry.entry_id}
+        for account, item in self._classified():
             key = item.key
             if item.kind == "extra_income" and item.tx["d"] >= extra["since"] and key not in seen:
-                seen[key] = [item.tx["d"], item.tx["a"]]
-                total += item.tx["a"]
+                amount = item.tx["a"] if account in counted else 0.0
+                seen[key] = [item.tx["d"], amount]
+                total += amount
         extra["total"] = round(total, 2)
         cutoff = (dt_util.now().date() - timedelta(days=BANK_HISTORY_DAYS)).isoformat()
         extra["seen"] = {k: v for k, v in seen.items() if v[0] >= cutoff}

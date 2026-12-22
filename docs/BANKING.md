@@ -100,7 +100,7 @@ pages. Saving reloads that bank entry; it doesn't read the bank.
 | Payday in December | 0 (the same day) | For example 19. |
 | December weekday | any day | *Friday*: the Friday on or before the December day. |
 | Days between two salaries | 12 | A payment this soon after the salary (holiday pay, a correction) belongs to it. |
-| Expected salary | the last one | Or the median of the last six. |
+| Expected amount | the last one | Or the median of the last six. For the salary and this person's allowances. |
 | Allowance keywords / day / for | — / 20 / this person | A regular allowance (a benefit, a pension): its own day, never moved off a weekend. |
 
 An employer that pays on the 25th, the working day before a weekend or holiday,
@@ -295,6 +295,12 @@ an allowance. For each, the bridge finds the payments, the last date and amount,
 and the next expected date and amount (the last one or the median of the last
 six). An income whose expected day passed without it is *late*.
 
+A payment counts for one person. On a joint account that two banks link, one that
+both persons' keywords match goes to the longest keyword, then to the person who
+has no salary on an account of their own, then to the first bank. When both
+salaries come in there, use the employers' names. Extra income on such an account
+counts at the bank that was added first.
+
 Allowances nobody configured are found by themselves: monthly payments from the
 Belastingdienst into a personal or the joint current account (zorgtoeslag,
 huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf; any
@@ -302,8 +308,14 @@ other is `toeslag`). One per account owner and kind, with `person` the partner
 or the *Joint account name*. It needs at least two payments 20 to 45 days apart,
 the last within two months, so a yearly tax refund or a stopped allowance doesn't
 count. It's expected on the median day it came on (a weekend or holiday moves it
-to the working day before), at the median of the last six amounts. Payments an
-*Allowance keywords* rule already matches aren't found twice.
+to the working day before), for the *Expected amount* of the bank the account came
+with: the last one or the median of the last six. Payments an *Allowance keywords*
+rule already matches aren't found twice.
+
+A back payment never becomes the expected amount of an allowance: one with
+*nabetaling*, *definitieve*, *herberekening* or *correctie* in its description.
+Next to a regular payment it's left out; instead of one it counts as that month's
+payment, and the amount before it stays the expected one.
 
 ## Fixed costs
 
@@ -333,16 +345,18 @@ attributes all read that list. Spending on a fixed cost is `fixed` in
 the balances of the personal and joint current accounts, never the savings:
 
 ```text
-money now     = current accounts + variable spending today
-until income  = (money now − fixed costs due before the next income) / days until it
-after income  = (income − fixed costs due before the following one
-                 − savings still needed this period) / days until the following one
-next period   = (expected income − a month of fixed costs − savings per payday) / its days
+money now    = current accounts + variable spending today
+this period  = (money now + income still to come − fixed costs still due
+                − savings still needed) / days left
+next period  = (expected income − a month of fixed costs − savings per payday) / its days
 ```
 
-The next income is whichever comes first: either partner's salary or an
-allowance. Savings still needed this period come off the first income in the
-period (or the money now, when no other income comes before the period ends).
+Income still to come is either partner's salary or an allowance. It isn't spent
+before it's in: when the money now, less the fixed costs due before an income,
+is too little for the even amount, the days until that income share what there
+is and the days after it get more. So an income never lowers the budget, and
+money a later bill needs stays aside. Savings still needed this period come off
+the first income in the period, or the money now when none is coming.
 From tomorrow on, today's leftover is spread over the days left, so money not
 spent today moves forward and an overspend comes off the following days.
 
@@ -357,8 +371,9 @@ rebuilt: the same sum, from the transactions up to its end and the balances
 rolled back to then, with today's settings.
 
 **When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
-"over", and its spending shows apart. Last week's budget, days over and the
-money-health week signal only look at the days that had a budget.
+"over", and its spending shows apart. Last week's budget and days over only look at
+the days that had a budget, and the money-health week signal only at days whose
+budget was kept: nobody could keep to one rebuilt afterwards.
 
 ## Money health
 
@@ -370,12 +385,16 @@ any warning, else `good`.
 | Last week under / over its budget | ok / warn, bad when over by more than a quarter |
 | Today over | warn |
 | Savings on track / behind the goal | ok / warn, bad when short by more than a quarter of the goal |
-| Fixed costs covered / open | ok / bad when the current accounts can't pay the fixed costs still due |
+| Fixed costs covered / open | ok / bad when a fixed cost comes before the money for it |
 | An income late | warn, bad after a week |
 
+Whether the fixed costs are covered goes by date: what the current accounts hold,
+each income on its day and each fixed cost on its due date (a late one today). Only
+when that drops below zero is there a shortfall, and it's the amount to cover.
+
 Advice is two or three items, the largest amount at stake first: cover the fixed
-costs, keep to a daily amount until a date, save on payday, stop taking money
-out of savings.
+costs, keep to a daily amount until a date, save this period, save on payday, stop
+taking money out of savings.
 
 ## Savings and the goal
 
@@ -390,7 +409,9 @@ the goal date must add, and where the pace of the last six months ends:
 avg_per_payday         = (net in − out of the last six complete months) / 6
 projected_at_goal_date = savings + paydays_left × avg_per_payday
 shortfall              = max(0, goal − projected_at_goal_date)
-needed_per_payday      = max(0, goal − savings) / paydays_left
+needed_this_period     = what was missing when the period began / (paydays_left + 1),
+                         less what this period saved already (at least 0)
+needed_per_payday      = (max(0, goal − savings) − needed_this_period) / paydays_left
 ```
 
 Months before the first deposit count as zero and the current month doesn't

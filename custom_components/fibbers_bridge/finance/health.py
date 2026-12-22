@@ -4,7 +4,7 @@ Each rule looks at one thing and gives a signal, `{level, key, params}` with
 level `ok`, `warn` or `bad`. The verdict is `attention` with any bad signal,
 `almost` with any warning, else `good`. Advice, `{key, params}`, is what would
 put the most money right (covering the fixed costs, keeping to a daily amount,
-saving on payday, leaving savings alone), two or three, the largest amount
+saving this period and on payday, leaving savings alone), two or three, the largest amount
 first; when little is wrong, keeping to the day budget and saving on payday
 fill up.
 
@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from .day_budget import Compared
 from .kinds import money
 
 VERDICTS = ("good", "almost", "attention")
@@ -37,27 +38,25 @@ class Late:
 
 @dataclass(slots=True, frozen=True)
 class Inputs:
-    last_week_spent: float
-    last_week_budget: float | None  # None while no budget was kept for it
-    last_week_days_over: int
+    last_week: Compared  # on the days whose budget was shown
     today_left: float | None
     per_day: float  # the day budget from tomorrow
     until: date  # the last day that budget lasts
     goal: float | None
     shortfall: float | None
+    needed_this_period: float | None  # still to save before the next payday
+    save_by: date  # when that can be saved
     needed_per_payday: float | None
     next_payday: date
     fixed_open: float  # fixed costs still due this period
     fixed_open_count: int
-    current: float  # what the current accounts hold
+    fixed_short: float  # what the current accounts miss for them, with the income due in time
     withdrawn: float  # taken out of savings this period
     late: Sequence[Late] = ()
-    last_week_spent_budgeted: float | None = None  # on days that had a budget; None: all spending
 
 
 Signal = dict[str, Any]  # {level, key, params}
 Advice = tuple[float, str, dict[str, Any]]  # (impact, key, params)
-
 
 
 def _signal(level: str, key: str, **params: Any) -> Signal:
@@ -67,21 +66,14 @@ def _signal(level: str, key: str, **params: Any) -> Signal:
 # --- signals ------------------------------------------------------------------------
 
 
-def _over_last_week(i: Inputs) -> float | None:
-    """Spending on last week's budgeted days minus their budget; None without one."""
-    if not i.last_week_budget:
-        return None
-    spent = i.last_week_spent if i.last_week_spent_budgeted is None else i.last_week_spent_budgeted
-    return spent - i.last_week_budget
-
-
 def last_week(i: Inputs) -> Signal | None:
-    if (over := _over_last_week(i)) is None:
+    week = i.last_week
+    if week.left is None:
         return None
-    if over <= 0:
-        return _signal("ok", "last_week_under", amount=money(-over))
-    level = "bad" if over > OVER_BAD * (i.last_week_budget or 0.0) else "warn"
-    return _signal(level, "last_week_over", amount=money(over), days=i.last_week_days_over)
+    if week.left >= 0:
+        return _signal("ok", "last_week_under", amount=week.left, days_compared=week.days)
+    level = "bad" if -week.left > OVER_BAD * week.budget else "warn"
+    return _signal(level, "last_week_over", amount=-week.left, days=week.days_over, days_compared=week.days)
 
 
 def today(i: Inputs) -> Signal | None:
@@ -100,7 +92,7 @@ def savings(i: Inputs) -> Signal | None:
 
 
 def fixed_costs(i: Inputs) -> Signal:
-    if i.fixed_open <= i.current:
+    if i.fixed_short <= 0:
         return _signal("ok", "fixed_costs_covered", amount=money(i.fixed_open))
     return _signal("bad", "fixed_costs_open", amount=money(i.fixed_open), count=i.fixed_open_count)
 
@@ -131,21 +123,21 @@ def verdict(found: Sequence[Signal]) -> str:
 
 
 def advice(i: Inputs) -> list[dict[str, Any]]:
-    """Two or three, the largest amount at stake first."""
+    """Two or three, the largest amount at stake first. Saving this period ranks
+    with the goal's shortfall, ahead of the payday after it."""
     keep_to: dict[str, Any] = {"amount": i.per_day, "date": i.until.isoformat()}
     save: dict[str, Any] = {"amount": i.needed_per_payday, "date": i.next_payday.isoformat()}
-    over_week = _over_last_week(i) or 0.0
-    over_today = -i.today_left if i.today_left is not None else 0.0
-    overspent = max(over_week, over_today)
+    overspent = max(-(i.last_week.left or 0.0), -(i.today_left or 0.0))
     candidates: list[Advice] = []
-    if i.fixed_open > i.current:
-        missing = i.fixed_open - i.current
-        candidates.append(
-            (missing, "cover_fixed_costs", {"amount": money(missing), "to_keep": money(i.fixed_open)})
-        )
+    if i.fixed_short > 0:
+        cover = {"amount": money(i.fixed_short), "to_keep": money(i.fixed_open)}
+        candidates.append((i.fixed_short, "cover_fixed_costs", cover))
     if overspent > 0:
         candidates.append((overspent, "max_per_day", keep_to))
-    if i.goal is not None and i.shortfall:
+    if i.needed_this_period:
+        now = {"amount": i.needed_this_period, "date": i.save_by.isoformat()}
+        candidates.append((max(i.needed_this_period, i.shortfall or 0.0), "save_this_period", now))
+    if i.goal is not None and i.shortfall and i.needed_per_payday:
         candidates.append((i.shortfall, "save_on_payday", save))
     if i.withdrawn > 0:
         candidates.append((i.withdrawn, "stop_savings_withdrawals", {"amount": money(i.withdrawn)}))

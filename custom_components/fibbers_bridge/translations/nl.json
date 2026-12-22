@@ -131,7 +131,7 @@
           "december_day": "Salarisdag in december",
           "december_weekday": "Weekdag in december",
           "income_min_gap_days": "Dagen tussen twee salarissen",
-          "income_amount": "Verwacht salaris",
+          "income_amount": "Verwacht bedrag",
           "allowance_match": "Trefwoorden voor een toeslag",
           "allowance_day": "Dag van de toeslag",
           "allowance_person": "Toeslag voor"
@@ -144,7 +144,7 @@
           "december_day": "Een andere dag voor december, bijvoorbeeld 19; 0 gebruikt de salarisdag hierboven.",
           "december_weekday": "Vrijdag: de laatste vrijdag op of voor de decemberdag (of de salarisdag).",
           "income_min_gap_days": "Een betaling zo kort na het salaris (vakantiegeld, een correctie) hoort erbij, en het volgende salaris wordt minstens zoveel dagen later verwacht.",
-          "income_amount": "Het bedrag dat je de volgende keer verwacht.",
+          "income_amount": "Het bedrag dat je de volgende keer verwacht, ook van de toeslagen van deze persoon.",
           "allowance_match": "Woorden die een vaste toeslag (een uitkering, een pensioen) vinden tussen de inkomende betalingen. Leeg: geen.",
           "allowance_day": "Dag van de maand waarop die komt; hij schuift niet bij een weekend.",
           "allowance_person": "Van wie die is, zoals getoond. Leeg: deze persoon."
@@ -222,7 +222,7 @@
     },
     "income_amount": {
       "options": {
-        "last": "Het laatste salaris",
+        "last": "Het laatste",
         "median": "De mediaan van de laatste zes"
       }
     },
@@ -342,10 +342,6 @@
       "name": "Bankbudget",
       "description": "De periode en het spaardoel van het huishouden, eventueel voor een ander bedrag of een andere datum, met wat-als-berekeningen per bedrag per dag.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Heeft geen effect: het budget is van het huishouden."
-        },
         "goal_amount": {
           "name": "Doel",
           "description": "In plaats van het ingestelde doel; 0 voor geen."

@@ -97,7 +97,7 @@
   "services": {
     "atv_swipe": {
       "name": "Apple TV swipe",
-      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol.",
+      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol. Start a horizontal swipe well in from the edge it moves away from (400 to 1000, not 100 to 900).",
       "fields": {
         "device_id": {
           "name": "Apple TV",
@@ -597,10 +597,6 @@
       "name": "Bank budget",
       "description": "The household's pay period and savings goal, optionally for another goal amount or date, with what-if projections per daily amount.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Has no effect: the budget is the household's."
-        },
         "goal_amount": {
           "name": "Goal",
           "description": "Instead of the configured goal; 0 for none."
@@ -663,10 +659,6 @@
       "name": "Set savings account",
       "description": "Choose the savings account of the goal: a linked account or one from bank_accounts. Transfers to and from it count as saving.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Only this bank entry (default: all)."
-        },
         "account": {
           "name": "Account",
           "description": "The `key` from bank_accounts."
@@ -677,10 +669,6 @@
       "name": "Add category rule",
       "description": "Add a keyword to a category's line in the rules.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Only this bank entry (default: all)."
-        },
         "category": {
           "name": "Category",
           "description": "For example boodschappen."
@@ -757,7 +745,7 @@
           "december_day": "Payday in December",
           "december_weekday": "December weekday",
           "income_min_gap_days": "Days between two salaries",
-          "income_amount": "Expected salary",
+          "income_amount": "Expected amount",
           "allowance_match": "Allowance keywords",
           "allowance_day": "Allowance day",
           "allowance_person": "Allowance for"
@@ -770,7 +758,7 @@
           "december_day": "Another day for December, for example 19; 0 uses the payday above.",
           "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
           "income_min_gap_days": "A payment this soon after the salary (holiday pay, a correction) belongs to it, and the next salary is expected at least this many days later.",
-          "income_amount": "The amount to expect next time.",
+          "income_amount": "The amount to expect next time, of this person's allowances too.",
           "allowance_match": "Words that find a regular allowance (a benefit, a pension) among incoming payments. Empty: none.",
           "allowance_day": "Day of the month it's due; it isn't moved off weekends.",
           "allowance_person": "Whose it is, as shown. Empty: this person."
@@ -848,7 +836,7 @@
     },
     "income_amount": {
       "options": {
-        "last": "The last salary",
+        "last": "The last one",
         "median": "The median of the last six"
       }
     },

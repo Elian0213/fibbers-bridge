@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from custom_components.fibbers_bridge.finance import savings as sv
 
 from . import household_data as data
@@ -42,7 +44,7 @@ def test_pace_to_the_goal() -> None:
         "goal": 8000,
         "goal_date": "2027-06-25",
         "progress_pct": 62.5,
-        "needed_per_payday": 500,
+        "needed_per_payday": 442.86,  # the 2,657.14 left after this period, over 6
         "paydays_left": 6,
         # The last six complete months saved 150 a month on average.
         "projected_at_goal_date": 5900,
@@ -55,6 +57,20 @@ def test_pace_to_the_goal() -> None:
     assert sv.pace(None, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)["goal"] is None
     reached = sv.pace(sv.Goal(4000, GOAL.day), 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)
     assert (reached["needed_per_payday"], reached["shortfall"], reached["needed_this_period"]) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("saved", [0.0, 200.0, 500.0, 900.0, -300.0])
+@pytest.mark.parametrize("paydays_left", [0, 1, 5])
+def test_this_period_and_the_paydays_after_it_add_up_to_what_is_missing(saved: float, paydays_left: int) -> None:
+    """Nothing, a part, all or more than this period's share saved, or money taken out."""
+    start = date(2026, 12, 18)
+    paydays = [date(2027, month, 25) for month in range(1, paydays_left + 1)]
+    balance = 7000 + saved
+    pace = sv.pace(sv.Goal(10_000, date(2027, 5, 25)), balance, [(start, saved)], paydays, start, data.TODAY)
+    planned = pace["needed_this_period"] + paydays_left * pace["needed_per_payday"]
+    assert planned == pytest.approx(3000 - saved, abs=0.01 * max(1, paydays_left))
+    if paydays_left == 5:  # 500 for this period and each payday
+        assert pace["needed_this_period"] == max(0, 500 - saved)
 
 
 def test_withdrawals_and_what_they_were_probably_for() -> None:
@@ -88,7 +104,9 @@ def _check(pace: dict, balance: float) -> None:
     n = pace["paydays_left"]
     assert round(balance + n * pace["avg_per_payday"], 2) == pace["projected_at_goal_date"]
     assert round(pace["goal"] - pace["projected_at_goal_date"], 2) == pace["shortfall"]
-    assert round((pace["goal"] - balance) / n, 2) == pace["needed_per_payday"]
+    assert pace["needed_this_period"] + n * pace["needed_per_payday"] == pytest.approx(
+        pace["goal"] - balance, abs=0.01 * n
+    )
 
 
 def test_the_projection_adds_the_average_once_per_payday() -> None:
@@ -99,7 +117,7 @@ def test_the_projection_adds_the_average_once_per_payday() -> None:
     goal = sv.Goal(25000, date(2027, 5, 25))
     pace = sv.pace(goal, 12400, sorted(flows), paydays, date(2026, 12, 18), data.TODAY)
     assert pace["avg_per_payday"] == 1316.67
-    assert (pace["paydays_left"], pace["needed_per_payday"]) == (5, 2520)
+    assert (pace["paydays_left"], pace["needed_per_payday"]) == (5, 2500)
     assert (pace["projected_at_goal_date"], pace["shortfall"]) == (18983.35, 6016.65)
     _check(pace, 12400)
     _check(sv.pace(GOAL, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY), 5000)

@@ -39,7 +39,6 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-
 def _remove_stale(hass: HomeAssistant, entry: ConfigEntry, keep: set[str | None]) -> None:
     """A dropped category, account or savings choice shouldn't linger as unavailable."""
     registry = er.async_get(hass)

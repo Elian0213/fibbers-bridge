@@ -2,8 +2,9 @@
 expose, for any card or automation (contract in docs/API.md).
 
 Four kinds of entry: a bank (bank/), the household the banks share (household/),
-a Philips TV (philips/) and the plain services entry. Apple TV (appletv/) and the probe journal (probe/) need no entry
-of their own. Every action is registered once, in `async_setup` (services.py).
+a Philips TV (philips/) and the plain services entry. Apple TV (appletv/) and the
+probe journal (probe/) need no entry of their own. Every action is registered once,
+in `async_setup` (services.py).
 """
 
 from __future__ import annotations

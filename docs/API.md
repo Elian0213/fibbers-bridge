@@ -307,7 +307,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | Entity | State | Attributes |
 | --- | --- | --- |
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
-| `sensor.bank_extra_inkomen` | extra income since setup (only goes up) | — |
+| `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
 | `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error` |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
@@ -353,7 +353,7 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 
 | Field | |
 | --- | --- |
-| `id` | stable per transaction (16 hex characters), for paging, keys and `set_category` |
+| `id` | stable and unique per transaction (16 hex characters, made from the account and the bank's reference), for paging, keys and `set_category` |
 | `date`, `time` | booking date; `time` is `HH:MM` when the bank or the description gives one, else null |
 | `amount` | signed: negative is money out |
 | `currency` | the account's |
@@ -431,6 +431,8 @@ the same as the day budget's `period`.
 | `period` | `{start, end, day_index, days_total}` |
 | `next_income` | `{date, person, amount}` or null |
 | `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
+| `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what today has left plus the budgets of the days after it. Null while no income is known |
+| `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
 | `currency` | the accounts' currency |
 | `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
 | `fixed_costs` | one row per fixed cost, below |
@@ -462,8 +464,8 @@ the seven days from tomorrow.
 ```json
 {
   "start": "2026-11-23", "end": "2026-11-29",
-  "spent": 162.4, "budget": 131.6, "avg_per_day": 23.2, "days_over": 3,
-  "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
+  "spent": 162.4, "budget": 131.6, "left": -8.4, "avg_per_day": 23.2, "days_over": 3,
+  "days_compared": 6, "days_kept": 5, "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
   "days": [
     {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed", "no_money": false},
     {"date": "2026-11-28", "spent": 22.4, "budget": 0.0, "budget_source": "kept", "no_money": true}
@@ -471,17 +473,23 @@ the seven days from tomorrow.
 }
 ```
 
-A day with no money left has budget `0` and `no_money: true`; it has no budget.
-`budget` sums the days that had one, `spent_budgeted` is the spending on those
-days, `days_over` counts only those (in `this_week` too), and
-`days_without_budget` counts the days at 0 plus those with no budget known.
-`spent` is everything spent that week.
+A day with no money left has budget `0` and `no_money: true`; a day whose budget
+isn't known has `null`. Neither is compared. `days_compared` counts the other
+days, `budget` sums their budgets, `spent_budgeted` is the spending on them and
+`left = budget − spent_budgeted` (negative is over; null with no days to compare).
+`days_over` counts only those days (in `this_week` too) and `days_without_budget`
+the rest of the week. `days_kept` is how many of the compared days have
+`budget_source: kept`, a budget that was shown on the day; a `reconstructed` one is
+worked out afterwards and changes with the rules. `spent` and `avg_per_day` are over all seven days: don't set
+`spent` against `budget`, and only speak of the whole week when `days_compared`
+is 7.
 
 **`incomes`**: every salary and allowance. `kind` is `salary` or `allowance`;
 `name` is the detected allowance's key (`zorgtoeslag`, `huurtoeslag`,
-`kinderopvangtoeslag`, `kindgebonden budget`, `voorlopige teruggaaf`, `toeslag`),
+`kinderopvangtoeslag`, `kindgebonden_budget`, `voorlopige_teruggaaf`, `toeslag`),
 null for salaries and configured allowances; `person` is the partner or the joint
-account's name.
+account's name. `amount` is what's expected next, by the bank's *Expected amount*
+option; it differs from `last_amount` with the median, or after a back payment.
 
 ```json
 [
@@ -533,7 +541,8 @@ aside"; don't add up `fixed_costs`.
 | Attribute | |
 | --- | --- |
 | `goal`, `goal_date`, `progress_pct` | the goal; null without one |
-| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays until the goal date must add |
+| `needed_this_period` | still to save before the next payday; the day budget keeps it aside (`period_flow.to_savings`) |
+| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date (`next_period.to_savings`) |
 | `projected_at_goal_date`, `shortfall` | where the average of the last six months ends on the goal date, and how far that is from the goal |
 | `avg_per_payday` | net (in − out) of the last six complete months / 6 |
 | `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
@@ -542,18 +551,18 @@ aside"; don't add up `fixed_costs`.
 | `first_deposit_date`, `last_withdrawal` | or null |
 | `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
 
-These hold to the cent:
+These hold, up to a cent per payday:
 
 ```text
 projected_at_goal_date = state + paydays_left × avg_per_payday
 shortfall              = max(0, goal − projected_at_goal_date)
-needed_per_payday      = max(0, goal − state) / paydays_left
+max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payday
 ```
 
 ```json
 {
   "goal": 25000, "goal_date": "2027-05-25", "progress_pct": 49.6,
-  "needed_per_payday": 2520.0, "paydays_left": 5,
+  "needed_this_period": 100.0, "needed_per_payday": 2500.0, "paydays_left": 5,
   "projected_at_goal_date": 18983.35, "shortfall": 6016.65, "avg_per_payday": 1316.67,
   "paydays_remaining": [{"date": "2027-01-25", "person": "Person A"}, {"date": "2027-02-25", "person": "Person A"}],
   "total_in": 14650.0, "total_out": 2250.0, "withdrawn_this_month": 150.0,
@@ -569,7 +578,7 @@ its language.
 
 **`explanation_key`** (day budget). The first that applies wins. Every key but
 `no_income_known` has the base params `per_day` (today's budget), `days` (days
-the money has to last, today included), `date` (the next income, else the
+at that budget, today included), `date` (the income that raises it, else the
 period's last day) and, with an income, `person`.
 
 | Key | When | Extra params |
@@ -579,8 +588,8 @@ period's last day) and, with an income, `person`.
 | `carried_over` | yesterday's leftover (+) or overspend (−) moves the budget per day by at least a tenth | `amount`, `per_day_change` |
 | `holiday` | today is a public holiday | `name` |
 | `tight` | today's budget is below *Tight below* | `threshold` |
-| `until_income` | the money lasts until the next income | none |
-| `until_period_end` | no income before the period ends | none |
+| `until_income` | the money now has to last until an income | none |
+| `until_period_end` | the same budget until the period ends, whatever comes in | none |
 
 ```json
 {"explanation_key": "over_budget",
@@ -605,26 +614,29 @@ the country has it, else in the country's own.
 
 | Key | Params | Level |
 | --- | --- | --- |
-| `last_week_under` | `amount` | ok |
-| `last_week_over` | `amount`, `days` | warn; bad over by more than a quarter of the budget |
+| `last_week_under` | `amount`, `days_compared` | ok |
+| `last_week_over` | `amount`, `days`, `days_compared` | warn; bad over by more than a quarter of the budget |
 | `today_over` | `amount` | warn |
 | `savings_on_track` | none | ok |
 | `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
-| `fixed_costs_covered` | `amount` (`to_keep`) | ok |
-| `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad |
+| `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
+| `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
-The week signal compares `last_week.spent_budgeted` with `last_week.budget`;
-there is none when no day had a budget.
+The week signal, and the advice that follows from it, only look at days whose budget
+was kept: `days_compared` is `last_week.days_kept`, `amount` the difference over
+those days and `days` how many of them went over. Without such days there's no
+signal. It differs from `last_week.left` while that week has reconstructed days.
 
 **Advice** (money health `advice`, two or three `{key, params}`, the largest
 amount at stake first):
 
 | Key | Params |
 | --- | --- |
-| `cover_fixed_costs` | `amount` (what the current accounts are short), `to_keep` |
+| `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
 | `max_per_day` | `amount`, `date` |
-| `save_on_payday` | `amount`, `date` |
+| `save_this_period` | `amount` (`needed_this_period`), `date` (when the first income of this period is in, or today when none is coming) |
+| `save_on_payday` | `amount` (`needed_per_payday`), `date` |
 | `stop_savings_withdrawals` | `amount` |
 
 **Labels.** Category keys and allowance names are translated by the cards from
@@ -723,6 +735,7 @@ each account's reads today, by account name; it resets at midnight.
 
 → `{ transactions: [item, …], has_more }`, newest first, items as
 [above](#transaction-item). Page back by passing the last row's `id` as `before`.
+Each transaction comes back once, also on a joint account that two banks link.
 
 ```js
 const first = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100 });
@@ -846,6 +859,8 @@ user.
   ],
   "total": {"values": [10.0, 40.0, 5.0], "flags": ["below", "above", null],
             "total": 50.0, "total_with_partial": 55.0, "average": 25.0},
+  "income": {"values": [3000.0, 3150.0, 0.0], "flags": ["normal", "normal", null],
+             "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
   "threshold": {"pct": 25.0, "min": 10.0}
@@ -858,9 +873,12 @@ user.
   reimbursements and own or savings transfers are left out.
 - `total` and `average` cover the complete columns; `total_with_partial` includes
   the running one.
-- A cell is `above` or `below` when it's further from the row's average than both
-  `threshold.pct` percent of the average and `threshold.min`, else `normal`. The
-  partial column is always `null`. The thresholds are household options.
+- A cell is `above` or `below` when it's further from its usual, the average of
+  the row's other complete columns, than both `threshold.pct` percent of that
+  usual and `threshold.min`, else `normal`; one heavy month doesn't raise its own
+  usual. The partial column is always `null`. The thresholds are household
+  options.
+- The income row is salary and extra income per column.
 - The savings row is net into savings (positive is saved), with `in` and `out`.
 
 #### `bank_periods`
@@ -942,7 +960,7 @@ spending in the three days after the withdrawal, or null; a guess, only here.
   "period": {"start": "2026-12-18", "next_payday": "2027-01-25", "days": 38, "day": 3,
              "days_left": 36, "late": false, "override": false, "from_salary": true},
   "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
-           "needed_per_payday": 500.0, "paydays_left": 6, "projected_at_goal_date": 5900.0,
+           "needed_this_period": 342.86, "needed_per_payday": 442.86, "paydays_left": 6, "projected_at_goal_date": 5900.0,
            "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 32400.0},
   "what_if": [{"per_day": 30.0, "projected": 26790.0, "difference": 18790.0}]
 }

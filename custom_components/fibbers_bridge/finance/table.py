@@ -2,9 +2,10 @@
 
 Every category has a value in every column (zero when nothing was spent), a total
 and an average over the complete columns, and per cell a flag against that
-average. The running month or period is `partial`: shown, never flagged and not
-in the total or the average. A total row and a savings row (into savings
-positive) close the table.
+usual: the average of the other complete columns, so one heavy month doesn't
+raise its own usual. The running month or period is `partial`: shown, never
+flagged and not in the total or the average. A total row, an income row and a
+savings row (into savings positive) close the table.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -17,7 +18,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified
-from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
+from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
 from .payday import clamped
 from .rules import FALLBACK_CATEGORY
 
@@ -64,19 +65,28 @@ def _flag(value: float, average: float, pct: float, minimum: float) -> str:
     return "normal"
 
 
+def _usual(complete: Sequence[float], value: float) -> float | None:
+    """What a complete column is compared with: the average of the other complete
+    columns, or None when there is none."""
+    others = list(complete)
+    others.remove(value)
+    return sum(others) / len(others) if others else None
+
+
 def _row(values: list[float], columns: Sequence[Column], pct: float, minimum: float) -> dict[str, Any]:
     complete = [v for v, c in zip(values, columns) if not c.partial]
     total = money(sum(complete))
     average = money(total / len(complete)) if complete else None
+    flags: list[str | None] = []
+    for v, c in zip(values, columns):
+        usual = None if c.partial else _usual(complete, v)
+        flags.append(None if usual is None else _flag(v, usual, pct, minimum))
     return {
         "values": [money(v) for v in values],
         "total": total,
         "total_with_partial": money(sum(values)),
         "average": average,
-        "flags": [
-            None if c.partial or average is None else _flag(v, average, pct, minimum)
-            for v, c in zip(values, columns)
-        ],
+        "flags": flags,
     }
 
 
@@ -93,6 +103,7 @@ def spending_table(
 ) -> dict[str, Any]:
     """The table over `columns`. With `due_months` (month columns only), a fixed
     cost's payment counts in the month it was for."""
+    pairs = list(pairs)
     due_months = due_months or {}
     index = {c.key: i for i, c in enumerate(columns)}
 
@@ -115,6 +126,12 @@ def spending_table(
         category = item.category or FALLBACK_CATEGORY
         cells.setdefault(category, [0.0] * len(columns))[i] -= item.tx["a"]
 
+    income = [0.0] * len(columns)
+    for _, item in pairs:
+        if item.kind in INCOME_KINDS and lo <= (day := date.fromisoformat(item.tx["d"])) <= hi:
+            if (i := column_of(day, "")) is not None:
+                income[i] += item.tx["a"]
+
     into = [0.0] * len(columns)
     out_of = [0.0] * len(columns)
     for day, amount in flows:
@@ -132,6 +149,7 @@ def spending_table(
         "columns": [c.as_dict() for c in columns],
         "rows": [{"category": c, **_row(v, columns, pct, minimum)} for c, v in cells.items()],
         "total": _row(totals, columns, pct, minimum),
+        "income": _row(income, columns, pct, minimum),
         "savings": savings,
         "threshold": {"pct": pct, "min": minimum},
     }

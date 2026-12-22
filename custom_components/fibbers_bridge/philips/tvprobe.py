@@ -1,27 +1,15 @@
 """Capability probe for a paired Philips TV.
 
-Philips advertises what its JointSpace API offers in `system.featuring.jsonfeatures`,
-and `ha-philipsjs` gates most calls on that advertisement. Titan OS sets (os_type
-`Linux`, 2023+) publish a far thinner list than the Android ones — typically with
-no `menuitems` (the feature carrying the settings tree: picture style, brightness,
-contrast) and no `ambilight`.
+`ha-philipsjs` gates most calls on `system.featuring.jsonfeatures`, but Titan OS
+sets serve endpoints they don't list there. This asks each endpoint directly and
+keeps the HTTP status, which the library's `getReq` turns into None:
 
-Philips has previous form for serving endpoints it never advertises, so a missing
-feature flag is evidence rather than proof. This module ignores the advertisement
-and asks the TV directly, recording the HTTP status of each endpoint so the three
-outcomes stay distinguishable:
+* 200: there, advertised or not.
+* 404: not implemented on this firmware.
+* 401: a pairing problem. 403 is how Titan OS answers a path it doesn't implement
+  (docs/TITANOS.md), so it rarely means "re-pair".
 
-* **200** — present but unadvertised; the library's `force=True` path can use it.
-* **404** — genuinely not implemented on this firmware. Nothing to build on.
-* **401** — refused: a pairing problem. **403** is how Titan OS answers a path it
-  doesn't implement (docs/TITANOS.md), so it rarely means "re-pair".
-
-`getReq` collapses all three to `None` (and caches the path as dead), which is
-correct for normal operation and useless for a diagnostic — so we issue the
-requests through the client's already-authenticated session ourselves and read
-the status code before anything can swallow it.
-
-Nothing here mutates the TV. Every probe is a read.
+Read-only.
 """
 
 from __future__ import annotations
@@ -40,15 +28,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 _LOGGER = logging.getLogger(__name__)
 
-# Two different limits, for two different jobs.
-#
-# We parse any JSON small enough to be sane (a settings tree runs to several KB;
-# anything past a megabyte is not a menu). We *inline* far less than that, because
-# a service response is read by a human — so a large body is parsed, mined for
-# node ids, and then dropped from the result unless `include_raw` asks for it.
-# Non-JSON bodies (a screenshot is a JPEG) are never parsed at all.
-_MAX_JSON_BYTES = 1_048_576
-_MAX_PREVIEW_BYTES = 4096
+_MAX_JSON_BYTES = 1_048_576  # parsed; anything larger isn't a menu
+_MAX_PREVIEW_BYTES = 4096  # kept in the result; a person reads it
 
 
 @dataclass(frozen=True)
@@ -82,7 +63,6 @@ PROBE_ENDPOINTS: tuple[Endpoint, ...] = (
     Endpoint("applications", "GET", "Installed app list"),
 )
 
-# The endpoint whose presence answers the question this probe exists to settle.
 SETTINGS_PATH = PROBE_ENDPOINTS[0].path
 
 
@@ -128,11 +108,7 @@ def feature_advertised(system: Mapping[str, Any] | None, feature: str) -> bool:
 def trim_previews(
     results: dict[str, dict[str, Any]], limit: int = _MAX_PREVIEW_BYTES
 ) -> dict[str, dict[str, Any]]:
-    """Drop parsed bodies too large to read, flagging that we did.
-
-    Called after the nodes have been mined out, so a big settings tree still
-    counts towards the verdict without landing in the response.
-    """
+    """Drop parsed bodies too large to read, and say so."""
     for result in results.values():
         if "json" in result and result.get("bytes", 0) > limit:
             del result["json"]
@@ -141,13 +117,8 @@ def trim_previews(
 
 
 def collect_nodes(structure: Any, _depth: int = 0) -> list[dict[str, Any]]:
-    """Flatten a `menuitems/settings/structure` tree into its addressable nodes.
-
-    The tree nests differently across firmwares, so rather than assume a shape we
-    walk every mapping and list and keep anything carrying a node id. Each node is
-    what `menuitems/settings/current` reads and `.../update` writes, so this list
-    is the actual menu of what could be controlled.
-    """
+    """Every node with an id in a `menuitems/settings/structure` tree, however the
+    firmware nests it: what `current` reads and `update` writes."""
     # Deep enough for any real menu; a guard against a self-referential payload.
     if _depth > 12:
         return []
@@ -240,10 +211,7 @@ async def _probe_one(source: AmbilightSource, endpoint: Endpoint) -> dict[str, A
     result["content_type"] = response.headers.get("content-type")
     result["bytes"] = len(body)
 
-    # Parse by content type, not by size: an 8 KB settings tree is exactly the
-    # payload this probe exists to find, and capping it here is how a real hit
-    # gets mistaken for a stub. Oversized bodies are trimmed later, once their
-    # node ids have been read out.
+    # Large bodies are trimmed after their node ids are read, not here.
     content_type = result["content_type"] or ""
     if (
         response.status_code == 200
@@ -260,12 +228,8 @@ async def _probe_one(source: AmbilightSource, endpoint: Endpoint) -> dict[str, A
 async def probe_capabilities(
     source: AmbilightSource, *, include_raw: bool = False
 ) -> dict[str, Any]:
-    """Ask a paired TV what it actually serves, regardless of what it advertises.
-
-    Returns a plain dict suitable for a service response: what the TV advertises,
-    what each probed endpoint really answered, the addressable settings nodes if
-    any, and a one-line verdict.
-    """
+    """What the TV advertises, what each endpoint answered, the settings nodes and a
+    one-line verdict."""
     report: dict[str, Any] = {
         "host": source.host,
         "name": source.name,
@@ -288,11 +252,10 @@ async def probe_capabilities(
     results = {e.path: answer for e, answer in zip(PROBE_ENDPOINTS, answers)}
     structure = results.get(SETTINGS_PATH, {}).get("json")
     nodes = collect_nodes(structure)
-    # Mine first, then trim — otherwise a large tree reads as an empty one.
+    # After collect_nodes: trimming drops a large tree.
     report["endpoints"] = trim_previews(results)
     report["settings_nodes"] = len(nodes)
-    # A full menu runs to hundreds of nodes; a sample is enough to act on and
-    # keeps the service response readable. `include_raw` gets the lot.
+    # A full menu has hundreds of nodes; `include_raw` gives them all.
     report["settings_nodes_sample"] = nodes[:25]
     if include_raw:
         report["raw"] = structure

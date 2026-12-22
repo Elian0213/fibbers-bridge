@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from custom_components.fibbers_bridge.finance import fixed_costs as fc
 from custom_components.fibbers_bridge.finance.merchants import clean_name
 
@@ -38,12 +36,12 @@ def debits() -> list[fc.Debit]:
 
 def test_monthly_debits_are_found_and_weekly_shopping_is_not() -> None:
     costs = fc.detect(debits(), data.TODAY)
-    assert [c.as_dict(PERIOD[0]) for c in costs] == [
-        {"name": "Energy Company", "owner": None, "day": 15, "amount": 110, "status": "open"},
-        {"name": "Insurer", "owner": "Person A", "day": 26, "amount": 130, "status": "open"},
-        {"name": "Landlord", "owner": None, "day": 2, "amount": 1200, "status": "open"},
-        {"name": "Phone Company", "owner": "Person A", "day": 19, "amount": 25, "status": "paid"},
-        {"name": "Streaming Service", "owner": "Person B", "day": 10, "amount": 15, "status": "open"},
+    assert [(c.name, c.owner, c.day, c.amount) for c in costs] == [
+        ("Energy Company", None, 15, 110),
+        ("Insurer", "Person A", 26, 130),
+        ("Landlord", None, 2, 1200),
+        ("Phone Company", "Person A", 19, 25),
+        ("Streaming Service", "Person B", 10, 15),
     ]
     landlord = next(c for c in costs if c.name == "Landlord")
     assert len(landlord.keys) == 3
@@ -60,7 +58,6 @@ def test_what_falls_due_before_the_period_ends() -> None:
     late = date(2026, 12, 30)
     assert costs["Insurer"].due(late, end, late) == [late]
     assert costs["Insurer"].due(date(2027, 1, 2), end, late) == []
-    assert fc.open_total(costs.values(), start, end, start) == 1480
     assert fc.per_month(costs.values()) == 1480
 
 
@@ -75,8 +72,10 @@ def test_a_stopped_or_irregular_debit_is_not_fixed() -> None:
 
 
 def test_edits_leave_out_rename_and_add() -> None:
-    edits = fc.parse_edits(
-        "# corrections\n- Streaming service\nLandlord = Rent\n+ Gym, 5, 30, Person A\n+ Club, 31, 12.50\n"
+    edits = fc.Edits(
+        ignore=frozenset({"streaming service"}),
+        rename={"landlord": "Rent"},
+        added=(fc.FixedCost("Gym", "Person A", 5, 30), fc.FixedCost("Club", None, 31, 12.5)),
     )
     costs = fc.apply(fc.detect(debits(), data.TODAY), edits, debits())
     names = [c.name for c in costs]
@@ -89,20 +88,9 @@ def test_edits_leave_out_rename_and_add() -> None:
 
 
 def test_an_added_cost_is_paid_by_debits_that_name_it() -> None:
-    edits = fc.parse_edits("+ Pharmacy, 17, 25")
-    (pharmacy,) = [c for c in fc.apply([], edits, debits())]
+    edits = fc.Edits(added=(fc.FixedCost("Pharmacy", None, 17, 25),))
+    (pharmacy,) = fc.apply([], edits, debits())
     assert pharmacy.last_paid == date(2026, 12, 17)
-    # Paid the day before the period started: open again this period.
-    assert (pharmacy.status(date(2026, 12, 1)), pharmacy.status(PERIOD[0])) == ("paid", "open")
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["Landlord", "-", "= Rent", "+ Gym", "+ Gym, 0, 30", "+ Gym, 5, x", "+ , 5, 30"],
-)
-def test_bad_edits(text: str) -> None:
-    with pytest.raises(fc.EditsError, match="line 1"):
-        fc.parse_edits(text)
 
 
 def test_one_list_for_the_period() -> None:

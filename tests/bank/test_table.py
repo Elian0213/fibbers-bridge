@@ -37,7 +37,7 @@ def test_months_are_zero_filled_and_the_running_one_is_partial() -> None:
     assert groceries["values"] == [100, 100, 160, 400]
     assert groceries["total"] == 360 and groceries["average"] == 120  # complete months only
     assert groceries["total_with_partial"] == 760
-    # 160 is 40 over an average of 120: more than 25% and more than 10.
+    # 160 is 60 over the other months' 100: more than 25% and more than 10.
     assert groceries["flags"] == ["normal", "normal", "above", None]
     assert rows["hobby"]["values"] == [0, -4 + 10, 0, 0]
     assert rows["overig"]["values"] == [0, 0, 0, 0]
@@ -59,7 +59,7 @@ def test_a_small_difference_is_normal_and_due_months_move_a_bill() -> None:
     due = t.spending_table(pairs, columns, ["wonen", "hobby"], [], due_months={"rent-oct": "2026-10"})
     rows = {r["category"]: r for r in due["rows"]}
     assert rows["wonen"]["values"] == [10, 10, 0]
-    # 3 against an average of 1.5 is double, but less than 10 away: normal.
+    # 3 against the other month's 0 is more, but less than 10 away: normal.
     assert rows["hobby"]["flags"] == ["normal", "normal", None]
 
 
@@ -70,3 +70,30 @@ def test_period_columns() -> None:
     pairs = [spend("a", "2026-11-26", 10, "hobby"), spend("b", "2026-12-19", 5, "hobby")]
     result = t.spending_table(pairs, columns, ["hobby"], [], by_month=False)
     assert result["rows"][0]["values"] == [10, 5]
+
+
+def test_a_heavy_month_is_compared_with_the_others() -> None:
+    columns = t.month_columns(date(2026, 12, 20), 4)
+    pairs = [
+        spend("a", "2026-09-05", 100, "hobby"),
+        spend("b", "2026-10-05", 100, "hobby"),
+        spend("c", "2026-11-05", 140, "hobby"),
+    ]
+    row = t.spending_table(pairs, columns, ["hobby"], [])["rows"][0]
+    # Against an average with itself in it (113) 140 would be about usual; against
+    # the other months' 100 it is 40 over, more than 25%.
+    assert row["average"] == 113.33
+    assert row["flags"] == ["normal", "normal", "above", None]
+
+
+def test_income_per_month() -> None:
+    columns = t.month_columns(date(2026, 12, 20), 3)
+    pairs = [
+        ("acc", Classified("s1", {"d": "2026-10-24", "a": 2000, "shop": "Employer"}, "salary", None)),
+        ("acc", Classified("s2", {"d": "2026-11-24", "a": 2000, "shop": "Employer"}, "salary", None)),
+        ("acc", Classified("x1", {"d": "2026-11-10", "a": 150, "shop": "Someone"}, "extra_income", None)),
+        ("acc", Classified("own", {"d": "2026-11-12", "a": 500, "shop": "Own"}, "own", None)),
+    ]
+    income = t.spending_table(pairs, columns, ["hobby"], [])["income"]
+    assert income["values"] == [2000, 2150, 0]
+    assert income["flags"][-1] is None  # the running month

@@ -48,10 +48,9 @@ from ..const import (
     SUB_CATEGORY,
     SUB_STORE,
 )
-from ..finance import merchants
+from ..finance import merchants, table
 from ..finance.household import account_key, account_label, default_savings_account
 from ..finance.rules import DEFAULT_CATEGORIES, DEFAULT_ICON, DEFAULT_ICONS
-from .config import DEFAULT_TABLE_MIN, DEFAULT_TABLE_PCT
 from .data import bank_entries, finance
 
 MONEY = NumberSelectorConfig(min=0, max=100_000_000, step=0.01, mode=NumberSelectorMode.BOX)
@@ -157,10 +156,10 @@ class HouseholdOptionsFlow(OptionsFlow):
                 vol.Required(OPT_JOINT_NAME, default=DEFAULT_JOINT_NAME): TextSelector(),
                 vol.Required(OPT_SAVINGS_NAME, default=DEFAULT_SAVINGS_NAME): TextSelector(),
                 vol.Required(OPT_SAVINGS_PATTERN, default=merchants.DEFAULT_SAVINGS_PATTERN): TextSelector(),
-                vol.Required(OPT_TABLE_PCT, default=DEFAULT_TABLE_PCT): NumberSelector(
+                vol.Required(OPT_TABLE_PCT, default=table.DEFAULT_PCT): NumberSelector(
                     NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
                 ),
-                vol.Required(OPT_TABLE_MIN, default=DEFAULT_TABLE_MIN): NumberSelector(MONEY),
+                vol.Required(OPT_TABLE_MIN, default=table.DEFAULT_MIN): NumberSelector(MONEY),
             }
         )
         return self.async_show_form(
@@ -194,6 +193,6 @@ def _cleaned(values: dict[str, Any]) -> dict[str, Any]:
         OPT_JOINT_NAME: str(values.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME).strip(),
         OPT_SAVINGS_NAME: str(values.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME).strip(),
         OPT_SAVINGS_PATTERN: pattern,
-        OPT_TABLE_PCT: float(values.get(OPT_TABLE_PCT, DEFAULT_TABLE_PCT)),
-        OPT_TABLE_MIN: float(values.get(OPT_TABLE_MIN, DEFAULT_TABLE_MIN)),
+        OPT_TABLE_PCT: float(values.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
+        OPT_TABLE_MIN: float(values.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
     }

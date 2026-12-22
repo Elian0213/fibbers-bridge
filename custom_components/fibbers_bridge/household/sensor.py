@@ -89,7 +89,7 @@ class SavingsSensor(_MoneySensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {k: v for k, v in self._data.savings.items() if k not in ("balance", "needed_this_period")}
+        return {k: v for k, v in self._data.savings.items() if k != "balance"}
 
 
 class DayBudgetSensor(_MoneySensor):
@@ -106,6 +106,8 @@ class DayBudgetSensor(_MoneySensor):
             "period",
             "next_income",
             "explanation_params",
+            "period_flow",
+            "next_period",
             "incomes",
             "fixed_costs",
             "fixed_costs_due",

@@ -6,7 +6,9 @@ savings accounts that are only known from those transfers. The balance is the
 linked savings accounts' when there are any, else an anchor (the balance on a
 day) plus the flows after it.
 
-The pace compares the goal with where the average month of the last six ends
+The plan to the goal: what this period still has to save (its even share, less what
+it saved already) and what each payday after it adds. Together they are what's
+missing. The pace compares the goal with where the average month of the last six ends
 on the goal date: `avg_per_payday` is the net saved in the last six complete
 calendar months divided by six (months before the first deposit count as zero,
 this month doesn't count), added once per payday left. A withdrawal is "probably for" the largest spending in the
@@ -116,9 +118,9 @@ def pace(
     period_start: date,
     today: date,
 ) -> dict[str, Any]:
-    """Where the goal stands: progress, what each payday until the goal date must
-    add, and where the average month ends. `paydays` are the household's from the
-    next one up to and including the goal date."""
+    """Where the goal stands: progress, what this period and each payday until the
+    goal date must add, and where the average month ends. `paydays` are the
+    household's from the next one up to and including the goal date."""
     empty = dict.fromkeys(
         (
             "goal",
@@ -140,15 +142,16 @@ def pace(
     saved = net_between(flows, period_start, today)
     # This period's payday counts too: what's left at its start, over it and the ones to come.
     at_start = max(0.0, goal.amount - (balance_now - saved))
+    this_period = max(0.0, at_start / (len(paydays) + 1) - saved)
     return {
         "goal": money(goal.amount),
         "goal_date": goal.day.isoformat(),
         "progress_pct": round(100 * balance_now / goal.amount, 1) if goal.amount else None,
-        "needed_per_payday": money(left / max(1, len(paydays))),
+        "needed_per_payday": money(max(0.0, left - this_period) / max(1, len(paydays))),
         "paydays_left": len(paydays),
         "projected_at_goal_date": projected,
         "shortfall": money(max(0.0, goal.amount - projected)),
-        "needed_this_period": money(max(0.0, at_start / (len(paydays) + 1) - saved)),
+        "needed_this_period": money(this_period),
         "avg_per_payday": avg,
     }
 

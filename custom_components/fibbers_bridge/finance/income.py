@@ -9,7 +9,11 @@ median of the last six. An allowance is a rule of its own, by default on the
 
 Allowances nobody configured are found by themselves: recurring monthly
 payments from the Belastingdienst (zorgtoeslag, huurtoeslag, …), one per account
-owner and kind, expected on the median day they came on.
+owner and kind, expected on the median day they came on. A back payment (by its
+description) never sets the amount to expect of an allowance.
+
+An account two banks link brings its payments to both: `assign` gives each payment
+to one rule, so it's one income.
 
 The household's pay period runs from the main earner's salary.
 
@@ -18,7 +22,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from statistics import median
@@ -37,7 +41,7 @@ from .payday import (
     predicted_payday,
     salary_starts,
 )
-from .rules import matches_any
+from .rules import longest_match, matches_any
 
 KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
@@ -56,6 +60,7 @@ ALLOWANCE_NAMES = (
     "kindgebonden budget",
     "voorlopige teruggaaf",
 )
+BACK_PAYMENT_WORDS = ("nabetaling*", "definitieve", "herberekening*", "correctie*")
 MONTHLY_GAP = (20, 45)  # days between the last two payments
 STOPPED_AFTER = 62  # days since the last payment
 
@@ -102,16 +107,58 @@ class Income:
         }
 
 
-def payments(rule: IncomeRule, transactions: Iterable[Mapping[str, Any]]) -> list[tuple[date, float]]:
-    """(day, amount) of the incoming payments the rule matches, oldest first;
-    payments on one day are summed."""
-    keywords = list(rule.keywords)
+def _per_day(transactions: Iterable[Mapping[str, Any]]) -> dict[date, float]:
     by_day: dict[date, float] = {}
     for tx in transactions:
-        if tx["a"] > 0 and matches_any(tx, keywords):
-            day = date.fromisoformat(tx["d"])
-            by_day[day] = by_day.get(day, 0.0) + tx["a"]
-    return sorted(by_day.items())
+        day = date.fromisoformat(tx["d"])
+        by_day[day] = by_day.get(day, 0.0) + tx["a"]
+    return by_day
+
+
+def _allowance_payments(
+    transactions: Iterable[Mapping[str, Any]], min_gap: int
+) -> tuple[dict[date, float], set[date]]:
+    """(amount per day, the days with a regular payment). A back payment within
+    `min_gap` days of a regular one is left out; any other is that month's payment,
+    for an amount that isn't the monthly one."""
+    regular_txs: list[Mapping[str, Any]] = []
+    back_txs: list[Mapping[str, Any]] = []
+    for tx in transactions:
+        (back_txs if matches_any(tx, BACK_PAYMENT_WORDS) else regular_txs).append(tx)
+    regular = _per_day(regular_txs)
+    alone = {
+        day: amount
+        for day, amount in _per_day(back_txs).items()
+        if all(abs((day - other).days) >= min_gap for other in regular)
+    }
+    return {**regular, **alone}, set(regular)
+
+
+def _next_amount(amounts: list[float], how: str) -> float | None:
+    """The last amount, or the median of the last six."""
+    if not amounts:
+        return None
+    return money(median(amounts[-MEDIAN_OF:]) if how == "median" else amounts[-1])
+
+
+def assign(
+    received: Sequence[tuple[IncomeRule, Mapping[str, Mapping[str, Any]]]],
+) -> list[list[Mapping[str, Any]]]:
+    """The payments each rule gets, from what its bank received by transaction key.
+
+    One that several rules match goes to the longest keyword, then to a rule that
+    has none to itself, then to the first."""
+    matches: dict[str, dict[int, int]] = {}  # transaction key → {rule: match length}
+    for index, (rule, payments) in enumerate(received):
+        for key, tx in payments.items():
+            if tx["a"] > 0 and (length := longest_match(tx, rule.keywords)):
+                matches.setdefault(key, {})[index] = length
+    has_own = {index for found in matches.values() if len(found) == 1 for index in found}
+    out: list[list[Mapping[str, Any]]] = [[] for _ in received]
+    for key, found in matches.items():
+        winner = min(found, key=lambda index: (-found[index], index in has_own, index))
+        out[winner].append(received[winner][1][key])
+    return out
 
 
 def expected(
@@ -123,13 +170,14 @@ def expected(
     """The income a rule finds; None for a rule without keywords."""
     if not rule.keywords:
         return None
-    paid = payments(rule, transactions)
-    amounts = dict(paid)
+    matching = [tx for tx in transactions if tx["a"] > 0 and matches_any(tx, rule.keywords)]
     if rule.kind == "salary":
-        starts = tuple(regular_starts(paid, max(rule.min_gap_days, SALARY_GAP_DAYS)))
+        paid = _per_day(matching)
+        regular = set(paid)
+        starts = regular_starts(sorted(paid.items()), max(rule.min_gap_days, SALARY_GAP_DAYS))
     else:
-        starts = tuple(salary_starts((d for d, _ in paid), rule.min_gap_days))
-    main = [money(amounts[d]) for d in starts]
+        paid, regular = _allowance_payments(matching, rule.min_gap_days)
+        starts = salary_starts(paid, rule.min_gap_days)
     if starts:
         next_date = next_payday_after(starts[-1], rule.payday, is_holiday, rule.min_gap_days)
     else:
@@ -139,20 +187,14 @@ def expected(
             if (day := predicted_payday(today.year, today.month + offset, rule.payday, is_holiday))
             >= today
         )
-    if not main:
-        amount = None
-    elif rule.amount == "median":
-        amount = money(median(main[-MEDIAN_OF:]))
-    else:
-        amount = main[-1]
     return Income(
         person=rule.person,
         kind=rule.kind,
         payday=rule.payday,
-        starts=starts,
-        last_amount=main[-1] if main else None,
+        starts=tuple(starts),
+        last_amount=money(paid[starts[-1]]) if starts else None,
         next_date=next_date,
-        amount=amount,
+        amount=_next_amount([paid[d] for d in starts if d in regular], rule.amount),
         late=next_date < today,
     )
 
@@ -218,24 +260,24 @@ def detect_allowances(
     received: Iterable[tuple[str, Mapping[str, Any]]],
     today: date,
     is_holiday: HolidayCheck = no_holidays,
+    amounts: Mapping[str, str] | None = None,
 ) -> list[Income]:
     """Recurring Belastingdienst payments in `(owner, transaction)`: at least two,
-    about a month apart, the last within two months."""
-    groups: dict[tuple[str, str], dict[date, float]] = {}
+    about a month apart, the last within two months. `amounts` is per owner which
+    amount to expect, `last` (the default) or `median`."""
+    groups: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for owner, tx in received:
         if (name := allowance_name(tx)) is not None:
-            day = date.fromisoformat(tx["d"])
-            paid = groups.setdefault((owner, name), {})
-            paid[day] = paid.get(day, 0.0) + tx["a"]
+            groups.setdefault((owner, name), []).append(tx)
     out = []
-    for (owner, name), paid in sorted(groups.items()):
+    for (owner, name), transactions in sorted(groups.items(), key=lambda group: group[0]):
+        paid, regular = _allowance_payments(transactions, MONTHLY_GAP[0])
         days = sorted(paid)
-        if len(days) < 2 or (today - days[-1]).days > STOPPED_AFTER:
+        if not regular or len(days) < 2 or (today - days[-1]).days > STOPPED_AFTER:
             continue
         if not MONTHLY_GAP[0] <= (days[-1] - days[-2]).days <= MONTHLY_GAP[1]:
             continue
         rule = PaydayRule(day=int(median(d.day for d in days[-MEDIAN_OF:])))
-        amounts = [money(paid[d]) for d in days]
         next_date = next_payday_after(days[-1], rule, is_holiday, MONTHLY_GAP[0])
         out.append(
             Income(
@@ -243,9 +285,9 @@ def detect_allowances(
                 kind="allowance",
                 payday=rule,
                 starts=tuple(days),
-                last_amount=amounts[-1],
+                last_amount=money(paid[days[-1]]),
                 next_date=next_date,
-                amount=money(median(amounts[-MEDIAN_OF:])),
+                amount=_next_amount([paid[d] for d in days if d in regular], (amounts or {}).get(owner, "last")),
                 late=next_date < today,
                 name=name,
             )

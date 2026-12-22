@@ -3,6 +3,74 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] — 2026-12-22
+
+The day budget, money health and the savings plan checked against a real month:
+the budget no longer drops when income arrives, bills are judged by date, and the
+plan adds up to the goal. Fibbers 2.5.0 needs this version.
+
+No migration is needed from 0.10.0. This isn't the withdrawn 0.11 pre-release: from
+a 0.11, 0.12 or 0.13 pre-release, pick 0.11.0 under *Redownload* in HACS.
+
+### Added
+
+- **Day budget** — `period_flow` (the bills, savings and free money until the
+  period ends) and `next_period` (a normal pay period, line by line), for the
+  money-flow and period-math cards.
+- **`spending_table`** — an `income` row: salary and extra income per column.
+- **Last week** — `last_week.left` and `last_week.days_compared` on the day budget,
+  and `days_compared` in the `last_week_under` / `last_week_over` params. Only the
+  days that had a budget are compared, so a text can say when that isn't the whole
+  week. `spent` stays the whole week's spending. `last_week.days_kept` says how many
+  of the compared days had a budget that was shown on the day.
+
+- **Savings plan** — `needed_this_period` on the savings sensor and in `bank_budget`,
+  and the advice `save_this_period` (`amount`, `date`): the money the day budget
+  already keeps aside.
+
+### Changed
+
+- **`spending_table`** — a cell is flagged against the average of the row's
+  other complete columns, so one heavy month no longer raises its own usual and
+  hides itself. `average` is unchanged.
+
+### Fixed
+
+- **Savings plan** — `needed_per_payday` left out that this period saves too, so the
+  plan asked for more than was missing. `needed_this_period` plus `paydays_left`
+  times `needed_per_payday` is now what's missing; the next period's budget
+  follows.
+- **Day budget** — an income no longer lowers the budget of the days after it.
+  Every stretch between two incomes had its own budget, so a small allowance late
+  in the period left the days after it with less than the days before. The
+  period's money is now spread evenly, without spending an income before it's in
+  or money a later bill needs. `explanation_params.date` is the income that raises
+  the budget, else the period's end.
+- **Money health** — last week's signal and advice only compare days whose budget was
+  shown at the time. A budget rebuilt afterwards changes with the rules, so a week
+  could turn from under to over without a payment.
+- **Money health** — `fixed_costs_open` and `cover_fixed_costs` count the income
+  that comes in before a bill is due. They only show when the current accounts
+  would drop below zero on a due date, and the advice's `amount` is that shortfall.
+- **Allowances** found by themselves are expected for the bank's *Expected amount*
+  option, by default the last payment, instead of always the median of the last
+  six: a new monthly amount counts from its first payment. A back payment, by its
+  description, doesn't become the amount to expect.
+- **`bank_transactions`** — without `entry_id`, a joint account linked through two
+  banks returned each payment twice. Every `id` now comes back once, and `limit`,
+  `before` and `has_more` count it once.
+- **A joint account linked through two banks** no longer makes one salary two expected
+  incomes when both people's keywords match it: it goes to the longest keyword,
+  then to the person without a salary on their own account, then to the first bank.
+- **Extra income** on such an account counts at one bank, the one added first. What
+  was counted twice before stays in the totals; only new payments change.
+- **Actions** — `bank_budget`, `bank_set_savings_account` and `bank_add_rule` offered
+  a *Bank* field in Developer Tools that they refuse. It's gone.
+- **Day budget** — the days after today no longer also get what today leaves
+  unspent. Today's `left` plus the budgets until the period ends now add up to
+  `period_flow.free`; spending beyond today's budget still comes off the days after,
+  and what today leaves reaches them in tomorrow's plan.
+
 ## [0.10.0] — 2026-12-21
 
 The finance household: pay periods from the salary, a Household entry with lists

@@ -1,17 +1,17 @@
 """The day budget: what the household can spend today, tomorrow and this week.
 
-The money for now is what the person and joint current accounts held at the
-start of today, minus the fixed costs that fall due before the next income; it's
-spread evenly over the days until that income. From each income in the period
-on, that income minus the fixed costs due before the next one (and, the first
-time, what savings still needs this period) is spread over the days until the
-next. Once the household's period ends, the next one's expected income minus a
-month of fixed costs and a payday's savings is spread over its days.
+The money until the household's period ends is what the person and joint current
+accounts held at the start of today plus the incomes expected in it, minus the
+fixed costs due and what savings still needs (from the first income on, when one
+is coming). It's spread as evenly as it can be without spending an income before
+it's in or money a later bill needs, so an income never lowers the budget of the
+days after it. Once the period ends, the next one's expected income minus a month
+of fixed costs and a payday's savings is spread over its days.
 
-What today leaves moves forward: from tomorrow, the rest of today's money is
-spread over the days left, so an overspend comes off the following days. Days
-before today use the budget as it was then: kept, or rebuilt from the
-transactions for days before anything was kept.
+What today leaves moves forward: from tomorrow, the rest of the money is spread
+over the days left, so an overspend comes off the following days. Days before
+today use the budget as it was then: kept, or rebuilt from the transactions for
+days before anything was kept.
 
 Each day gets a note: `income_expected` when an income is due, `tight` below the
 household's threshold, `holiday` on a public holiday, else `normal`.
@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from .fixed_costs import Due, FixedCost, open_total, unpaid_total
+from .fixed_costs import Due, unpaid_total
 from .kinds import money
 
 WEEK = 7
@@ -53,11 +53,18 @@ class NextPeriod:
 
     start: date
     end: date
-    money: float  # its income, minus a month of fixed costs and a payday's savings
+    income: float
+    bills: float = 0.0  # a month of fixed costs
+    to_savings: float = 0.0  # a payday's savings
 
     @property
     def days(self) -> int:
         return (self.end - self.start).days + 1
+
+    @property
+    def money(self) -> float:
+        """What is left to spend in it."""
+        return self.income - self.bills - self.to_savings
 
 
 @dataclass(slots=True, frozen=True)
@@ -68,13 +75,27 @@ class Inputs:
     period_start: date
     period_end: date  # the day before the main earner's next salary
     incomes: tuple[Expected, ...]  # expected after today, soonest first
-    fixed_costs: tuple[FixedCost, ...] = ()
-    dues: tuple[Due, ...] | None = None  # this period's fixed-cost list; wins over fixed_costs
+    dues: tuple[Due, ...] = ()  # this period's fixed-cost list
     savings_needed: float = 0.0  # still to save this period
     next_period: NextPeriod | None = None
     tight_below: float = 0.0
     holiday: HolidayName = _no_holiday
     income_known: bool = True
+
+    @property
+    def last_day(self) -> date:
+        """The period's last day; today when that has passed."""
+        return max(self.period_end, self.today)
+
+    @property
+    def paydays(self) -> list[date]:
+        """The days an income still comes in this period."""
+        return sorted({i.day for i in self.incomes if self.today < i.day <= self.last_day})
+
+    @property
+    def savings_day(self) -> date:
+        """When `savings_needed` can go to savings: the first income's day, else today."""
+        return next(iter(self.paydays), self.today)
 
 
 @dataclass(slots=True, frozen=True)
@@ -94,7 +115,7 @@ class Segment:
 class Plan:
     inputs: Inputs
     segments: tuple[Segment, ...]
-    until: date  # the last day today's money has to last
+    until: date  # the last day at today's budget
     history: Mapping[date, float] = field(default_factory=dict)  # budgets that applied
     rebuilt: frozenset[date] = frozenset()  # history days worked out afterwards, not kept
 
@@ -123,45 +144,55 @@ def plan(
 ) -> Plan:
     """The budget per day from today through the next period; `rebuilt` fills
     the days `history` doesn't have."""
-    today, end = inputs.today, inputs.period_end
-    arrivals: dict[date, float] = {}  # incomes in this period, by day
-    for i in inputs.incomes:
-        if today < i.day <= end:
-            arrivals[i.day] = arrivals.get(i.day, 0.0) + i.amount
-    starts = [today, *sorted(arrivals)]
-    ends = [*(d - timedelta(days=1) for d in starts[1:]), max(end, today)]
-
-    segments: list[Segment] = []
-    carry = 0.0  # what today leaves when an income comes tomorrow
-    for index, (start, stop) in enumerate(zip(starts, ends)):
-        cash = (inputs.available if index == 0 else arrivals[start] + carry) - (
-            unpaid_total(inputs.dues, start, stop, today)
-            if inputs.dues is not None
-            else open_total(inputs.fixed_costs, start, stop, today)
-        )
-        if index == (1 if arrivals else 0):
-            cash -= inputs.savings_needed
-        days = (stop - start).days + 1
-        if index > 0:
-            segments.append(Segment(start, stop, _share(cash, days)))
-            carry = 0.0
-            continue
-        # Today gets its share; from tomorrow on, what today leaves.
-        segments.append(Segment(today, today, _share(cash, days)))
-        rest = cash - inputs.spent_today
-        if days > 1:
-            segments.append(Segment(today + timedelta(days=1), stop, _share(rest, days - 1)))
-        else:
-            carry = rest
+    today = inputs.today
+    limits = _cash(inputs, inputs.savings_needed)
+    first = _spread(limits, today)[0]
+    # What today spends beyond its share comes off the days after; what it leaves
+    # unspent stays today's until tomorrow's plan finds it, or it would count twice.
+    used = max(first.per_day, inputs.spent_today)
+    rest = [(day, cash - used) for day, cash in limits]
+    segments = [Segment(today, today, first.per_day), *_spread(rest, today + timedelta(days=1))]
+    carry = rest[-1][1] if today == inputs.last_day else 0.0
     if (after := inputs.next_period) is not None:
-        segments.append(Segment(after.start, after.end, _share(after.money + carry, after.days)))
+        segments.append(Segment(after.start, after.end, money(max(0.0, after.money + carry) / after.days)))
     kept = dict(history or {})
     extra = {day: b for day, b in (rebuilt or {}).items() if day not in kept}
-    return Plan(inputs, tuple(segments), ends[0], {**extra, **kept}, frozenset(extra))
+    return Plan(inputs, tuple(segments), first.end, {**extra, **kept}, frozenset(extra))
 
 
-def _share(cash: float, days: int) -> float:
-    return money(max(0.0, cash) / days) if days > 0 else 0.0
+def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
+    """(day, today's money plus the incomes minus the bills through it) for the last
+    day before each income in the period and the period's last: its low points, as
+    only bills change it in between. `savings` come off from the first income on."""
+    today, end = inputs.today, inputs.last_day
+    cash = []
+    for stop in [*(day - timedelta(days=1) for day in inputs.paydays), end]:
+        received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
+        saved = savings if stop >= inputs.savings_day else 0.0
+        cash.append((stop, inputs.available + received - unpaid_total(inputs.dues, today, stop, today) - saved))
+    return cash
+
+
+def shortfall(inputs: Inputs) -> float:
+    """How far the bills take the current accounts below zero before the income that
+    pays them is in, with nothing more spent; 0 when they're covered."""
+    lowest = min(cash for _, cash in _cash(inputs))
+    return money(max(0.0, inputs.spent_today - lowest))
+
+
+def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:
+    """The most even budgets from `start` on within `limits`. The tightest limit
+    sets the budget up to its day; the days after it get more, never less."""
+    segments: list[Segment] = []
+    spent = 0.0
+    while limits := [limit for limit in limits if limit[0] >= start]:
+        shares = [(cash - spent) / ((stop - start).days + 1) for stop, cash in limits]
+        share = min(shares)
+        stop = max(limit[0] for limit, s in zip(limits, shares) if s == share)
+        segments.append(Segment(start, stop, money(max(0.0, share))))
+        spent += max(0.0, share) * segments[-1].days
+        start = stop + timedelta(days=1)
+    return segments
 
 
 # --- the attributes -----------------------------------------------------------------
@@ -222,26 +253,69 @@ def explanation(
     return ("until_income" if income is not None else "until_period_end"), base
 
 
-def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
-    """Monday to Sunday of the week before `day`'s, against the budgets then."""
+def has_budget(budget: float | None) -> bool:
+    """A day the period had money for. A budget of 0 means nothing was left: that
+    day has no budget to be over."""
+    return budget is not None and budget > 0
+
+
+@dataclass(slots=True, frozen=True)
+class Compared:
+    """Spending against the budget, on the days that had one."""
+
+    days: int
+    days_over: int
+    budget: float
+    spent: float
+
+    @property
+    def left(self) -> float | None:
+        """What those days kept of their budget (negative: over); None without any."""
+        return money(self.budget - self.spent) if self.days else None
+
+
+def _compare(plan: Plan, days: list[date], spent: Mapping[date, float]) -> Compared:
+    pairs = [(money(spent.get(d, 0.0)), b) for d in days if (b := plan.history.get(d) or 0.0) > 0]
+    return Compared(
+        days=len(pairs),
+        days_over=sum(1 for a, b in pairs if a > b),
+        budget=money(sum(b for _, b in pairs)),
+        spent=money(sum(a for a, _ in pairs)),
+    )
+
+
+def _week_before(day: date) -> list[date]:
     monday = day - timedelta(days=day.weekday() + WEEK)
-    days = [monday + timedelta(days=n) for n in range(WEEK)]
+    return [monday + timedelta(days=n) for n in range(WEEK)]
+
+
+def kept_last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> Compared:
+    """The week before `day`'s, on the days whose budget was shown at the time: a
+    rebuilt one is worked out with today's rules, so nobody could keep to it."""
+    return _compare(plan, [d for d in _week_before(day) if plan.source(d) == "kept"], spent)
+
+
+def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
+    """Monday to Sunday of the week before `day`'s. Only the days that had a budget,
+    kept or rebuilt, are compared with it."""
+    days = _week_before(day)
     amounts = [money(spent.get(d, 0.0)) for d in days]
     budgets = [plan.history.get(d) for d in days]
-    known = [b for b in budgets if b is not None]
-    budgeted = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
+    compared = _compare(plan, days, spent)
     total = money(sum(amounts))
-    with_budget = money(sum(a for a, _ in budgeted))
     return {
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "spent": total,
-        "budget": money(sum(b for _, b in budgeted)) if known else None,
+        "budget": None if all(b is None for b in budgets) else compared.budget,
+        "left": compared.left,
         "avg_per_day": money(total / WEEK),
-        "days_over": sum(1 for a, b in budgeted if a > b),
-        "spent_budgeted": with_budget,
-        "days_without_budget": WEEK - len(budgeted),
-        "spent_without_budget": money(total - with_budget),
+        "days_over": compared.days_over,
+        "days_compared": compared.days,
+        "days_kept": kept_last_week(plan, day, spent).days,
+        "spent_budgeted": compared.spent,
+        "days_without_budget": WEEK - compared.days,
+        "spent_without_budget": money(total - compared.spent),
         "days": [
             {
                 "date": d.isoformat(),
@@ -253,12 +327,6 @@ def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
             for d, a, b in zip(days, amounts, budgets)
         ],
     }
-
-
-def has_budget(budget: float | None) -> bool:
-    """A day the period had money for. A budget of 0 means nothing was left: that
-    day has no budget to be over."""
-    return budget is not None and budget > 0
 
 
 def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
@@ -283,6 +351,41 @@ def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
         "left": money(total - used),
         "days_over": sum(1 for d in over if d["spent"] > d["budget"]),
         "days": days,
+    }
+
+
+def flow(plan: Plan) -> dict[str, Any]:
+    """Where the money goes until the period ends: the bills still to pay, what
+    the goal still asks to save, and what is free to spend: what today has left
+    and the budgets of the days after it."""
+    inputs = plan.inputs
+    today, end = inputs.today, inputs.last_day
+    days = (end - today).days + 1
+    left = max(0.0, (plan.budget(today) or 0.0) - inputs.spent_today)
+    after = sum(plan.budget(today + timedelta(days=n)) or 0.0 for n in range(1, days))
+    return {
+        "until": end.isoformat(),
+        "days": days,
+        "bills": unpaid_total(inputs.dues, today, end, today),
+        "to_savings": money(inputs.savings_needed),
+        "free": money(left + after),
+    }
+
+
+def next_period(plan: Plan) -> dict[str, Any] | None:
+    """A normal pay period: the next one, line by line."""
+    after = plan.inputs.next_period
+    if after is None:
+        return None
+    return {
+        "start": after.start.isoformat(),
+        "end": after.end.isoformat(),
+        "days": after.days,
+        "income": money(after.income),
+        "bills": money(after.bills),
+        "to_savings": money(after.to_savings),
+        "free": money(after.money),
+        "per_day": plan.budget(after.start),
     }
 
 
@@ -323,4 +426,6 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
         else {"date": soonest.day.isoformat(), "person": soonest.person, "amount": soonest.amount},
         "explanation_key": key,
         "explanation_params": params,
+        "period_flow": flow(plan) if inputs.income_known else None,
+        "next_period": next_period(plan),
     }

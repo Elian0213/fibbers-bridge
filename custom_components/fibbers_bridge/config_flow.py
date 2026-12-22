@@ -1,20 +1,8 @@
-"""Config flow for Fibbers Bridge.
+"""Config flow for Fibbers Bridge: the menu, the Philips TV and the plain services entry.
 
-Four kinds of entry share this flow:
-
-* the **household** — what the bank entries share: settings, the household's
-  sensors. Added by the first bank entry, or from the menu.
-* the **base bridge** (no data) — registers the reusable services/websocket
-  commands. Adding it is a one-click confirm, as before.
-* a **Philips Ambilight TV source** (carries host + paired credentials) — reads
-  the colours the TV derives from whatever is on screen and lets a light mirror
-  them. Pairing is a PIN handshake modelled on core's `philips_js` config flow
-  (which is where this JointSpace pairing dance was first written): connect →
-  the TV shows a PIN → type it back → store the granted username/password.
-* a **bank** read through Enable Banking (carries the application id, its private
-  key and the bank session) — feeds the Fibbers finance cards. Upload the key the
-  Enable Banking Control Panel gave you → pick country and bank → approve at the
-  bank → back in Home Assistant. See docs/BANKING.md and `bank/config_flow.py`.
+A Philips TV pairs like core's `philips_js`: connect, the TV shows a PIN, type it
+back, keep the username and password it grants. The bank's steps are in
+bank/config_flow.py, the household's in household/config_flow.py.
 """
 
 from __future__ import annotations
@@ -79,7 +67,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Let the user add the base bridge or a Philips Ambilight TV."""
+        """The menu of entry kinds."""
         return self.async_show_menu(
             step_id="user",
             menu_options=["bank", "household", "philips", "bridge"],
@@ -103,7 +91,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
     async def async_step_bridge(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create the single base bridge entry (services + websocket commands)."""
+        """The plain services entry, once."""
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title="Fibbers Bridge", data={})
