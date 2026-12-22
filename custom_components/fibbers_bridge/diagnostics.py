@@ -140,6 +140,7 @@ def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> d
             "valid_until": data.valid_until.isoformat() if data.valid_until else None,
             "period": [data.period_start.isoformat(), data.period_end.isoformat()],
             "balances": len(data.balances),
+            "pending": entry.runtime_data.pending(),
             "pay_period": _period_flags(data),
         },
     }

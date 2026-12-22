@@ -703,7 +703,7 @@ async def test_belastingdienst_allowances_are_found(
             "last_amount": 123,
             "next_date": "2027-01-19",
             "amount": 123,
-            "late": False,
+            "expected": True, "late": False,
             "name": "zorgtoeslag",
         }
     ]

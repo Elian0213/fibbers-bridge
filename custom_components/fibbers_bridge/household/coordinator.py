@@ -218,6 +218,19 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         read = [dt_util.as_local(at).date() for member in self._members() if (at := member.data.last_sync)]
         return min(read, default=today) - timedelta(days=1)
 
+    def _reported_until(self, today: date) -> date | None:
+        """`_reported`, or None while a bank isn't in or was never read."""
+        known = self._all_banks() and all(member.data.last_sync for member in self._members())
+        return self._reported(today) if known else None
+
+    @staticmethod
+    def _yesterday(data: HouseholdData, reported: date | None) -> dict[str, Any] | None:
+        """What yesterday spent, next to its budget; None until every bank reported it."""
+        day = data.today - timedelta(days=1)
+        if reported is None or reported < day or data.since is None or data.since > day:
+            return None
+        return {"date": day.isoformat(), "spent": money(data.spent.get(day, 0.0)), "budget": data.plan.budget(day)}
+
     def _members(self) -> list[BankCoordinator]:
         """Bank entries with data, oldest first."""
         return sorted(
@@ -251,6 +264,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             ({"question": asked.id, "person": asked.person} for asked in data.questions if asked.kind == "salary"), None
         )
         data.day_budget["insights"] = self._insights(data)
+        reported = self._reported_until(today)
+        data.day_budget["reported_until"] = reported.isoformat() if reported else None
+        data.day_budget["yesterday"] = self._yesterday(data, reported)
         return data
 
     def _share_period(self, period: Period) -> None:
@@ -609,6 +625,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         person = main.person if main else None
         view = {
             "balance": now,
+            "balance_source": "bank" if linked else "transfers",
             **savings.pace(goal, now, flows, paydays, period.start, today, choice),
             "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
             "months": savings.months(flows, now or 0.0, today),

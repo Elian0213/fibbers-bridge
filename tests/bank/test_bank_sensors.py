@@ -30,6 +30,7 @@ from .conftest import (
     household_mock,
     set_household,
     setup,
+    tx,
     value,
     without_salary,
 )
@@ -241,6 +242,33 @@ async def test_diagnostics_hold_no_secrets(hass: HomeAssistant, entry: MockConfi
     for secret in ("PRIVATE KEY", "sess-1", APP_ID, "NL00TEST0001234567", "uid-checking", "hash-checking",
                    "Albert Heijn", "Betaalrekening", "J. Doe"):
         assert secret not in text
+
+
+async def test_diagnostics_count_the_pending_payments(
+    hass: HomeAssistant, entry: MockConfigEntry, fake_client, caplog
+) -> None:
+    """How many there are and which fields they have, never what is in them."""
+    pending = {**tx(31.4, "2026-12-19", name="Example Bakery", text="Example text"), "status": "PDNG", "value_date": None}
+    fake_client.transactions["uid-checking"] += [pending, {**pending, "transaction_date": "2026-12-18"}]
+    await setup(hass, entry)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["sync"]["pending"] == {
+        "count": 2,
+        "fields": [
+            "booking_date", "credit_debit_indicator", "creditor", "creditor.name", "entry_reference",
+            "remittance_information", "status", "transaction_amount", "transaction_amount.amount",
+            "transaction_amount.currency", "transaction_date", "transaction_id",
+        ],
+    }  # fmt: skip
+    shown = [str(state.as_dict()) for state in hass.states.async_all()]
+    for text in (*shown, repr(diag), caplog.text):
+        assert "31.4" not in text and "Example Bakery" not in text and "Example text" not in text
+    # The next read replaces it.
+    fake_client.transactions["uid-checking"] = fake_client.transactions["uid-checking"][:-2]
+    entry.runtime_data._force_next = True
+    await entry.runtime_data.async_refresh()
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["sync"]["pending"] == {"count": 0, "fields": []}
 
 
 async def test_diagnostics_flags_and_goal_redaction(

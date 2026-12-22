@@ -98,6 +98,11 @@ class Income:
     def last_date(self) -> date | None:
         return self.starts[-1] if self.starts else None
 
+    @property
+    def expected(self) -> bool:
+        """It still has to come in for `next_date`."""
+        return self.last_date is None or self.last_date < self.next_date
+
     def as_dict(self) -> dict[str, Any]:
         last = self.last_date
         return {
@@ -107,6 +112,7 @@ class Income:
             "last_amount": self.last_amount,
             "next_date": self.next_date.isoformat(),
             "amount": self.amount,
+            "expected": self.expected,
             "late": self.late,
             "name": self.name,
         }

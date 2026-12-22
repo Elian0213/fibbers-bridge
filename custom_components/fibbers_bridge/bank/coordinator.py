@@ -476,6 +476,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         if (picked := classify.pick_balance(balances)) is not None:
             entry["balance"], entry["currency"] = picked
+        entry["pending"] = classify.pending(raws)
         rows, cancelled = classify.read_batch(raws)
         gone = await self._db.async_apply(key, rows, cancelled)
         stored = self._transactions.setdefault(key, {})
@@ -741,6 +742,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             periods_seen=len(payday.salary_starts(salary_days)) if period.from_salary else 0,
             recent={key: txview.recent(rows) for key, rows in self._account_rows.items()},
         )
+
+    def pending(self) -> dict[str, Any]:
+        """The payments the last read had that weren't booked, over every account."""
+        accounts = self._cache.get("accounts", {})
+        found = [known for key in self._account_keys if (known := accounts.get(key, {}).get("pending"))]
+        return {
+            "count": sum(one["count"] for one in found),
+            "fields": sorted({name for one in found for name in one["fields"]}),
+        }
 
     # --- for the services and websocket commands ---------------------------------------
 

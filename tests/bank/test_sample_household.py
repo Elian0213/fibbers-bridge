@@ -8,7 +8,9 @@ from typing import Any
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 
+from custom_components.fibbers_bridge.bank.api import EnableBankingError
 from custom_components.fibbers_bridge.const import DOMAIN
+from custom_components.fibbers_bridge.finance.merchants import savings_key
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -79,6 +81,55 @@ async def test_how_it_is_going(hass: HomeAssistant, household) -> None:
     (asked,) = [line for line in found["watch"] if line["kind"] == "questions"]
     open_ones = await hass.services.async_call(DOMAIN, "bank_questions", {}, blocking=True, return_response=True)
     assert asked["params"]["count"] == len(open_ones["questions"]) > 0
+
+
+async def test_what_the_banks_have_reported(
+    hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
+    now = budget(hass)
+    assert now["reported_until"] == "2031-03-02"
+    # Rebuilt: 756.90 and yesterday's 83.30 over the 19 days there were left.
+    assert now["yesterday"] == {"date": "2031-03-02", "spent": 83.3, "budget": 44.22}
+    # A day nobody was read: what is known stops where it did.
+    fake_client.fail = EnableBankingError("down")
+    await later(hass, freezer, 24)
+    now = budget(hass)
+    assert (now["today"]["date"], now["reported_until"], now["yesterday"]) == ("2031-03-04", "2031-03-02", None)
+    fake_client.fail = None
+    await later(hass, freezer, 9)
+    now = budget(hass)
+    assert (now["reported_until"], now["yesterday"]) == ("2031-03-03", {"date": "2031-03-03", "spent": 0, "budget": 42.05})
+    # With one of the banks off, nobody knows.
+    await hass.config_entries.async_unload("entry-robin")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (budget(hass)["reported_until"], budget(hass)["yesterday"]) == (None, None)
+
+
+async def test_an_income_is_expected_until_it_is_in(hass: HomeAssistant, household) -> None:
+    assert {(i["person"], i["kind"], i["next_date"]): i["expected"] for i in budget(hass)["incomes"]} == {
+        ("Sam", "salary", "2031-03-21"): True,
+        ("Sam", "allowance", "2031-03-21"): True,
+        ("Robin", "salary", "2031-03-28"): True,
+        ("Robin", "allowance", "2031-03-07"): True,
+    }
+
+
+async def test_where_the_savings_balance_comes_from(
+    hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
+    assert savings(hass)["balance_source"] == "bank"
+    bank = hass.config_entries.async_get_entry("entry-sam")
+    linked = [account for account in bank.data["accounts"] if account["uid"] != "uid-savings"]
+    hass.config_entries.async_update_entry(bank, data={**bank.data, "accounts": linked})
+    await hass.config_entries.async_reload(bank.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await set_household(
+        hass, savings_account=savings_key("X11112222"), savings_anchor_amount=500, savings_anchor_date="2031-03-01"
+    )
+    fake_client.transactions["uid-joint"].append(raw(-40, "2031-03-03", "Sam", text="To savings account X11112222"))
+    await later(hass, freezer, 9)
+    assert hass.states.get("sensor.household_savings").state == "540.0"
+    assert savings(hass)["balance_source"] == "transfers"
 
 
 async def test_a_month_is_spent_saved_or_left(hass: HomeAssistant, household, hass_ws_client) -> None:

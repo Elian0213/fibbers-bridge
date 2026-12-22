@@ -148,6 +148,20 @@ def read_batch(raws: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], s
     return rows, cancelled
 
 
+def pending(raws: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many payments the bank hasn't booked yet, and which fields they have: names
+    only, to see what banks send. Nothing else is done with them."""
+    found = [raw for raw in raws if raw.get("status") == "PDNG"]
+    fields: set[str] = set()
+    for raw in found:
+        for name, value in raw.items():
+            if value is not None:
+                fields.add(name)
+            if isinstance(value, dict):
+                fields.update(f"{name}.{part}" for part in value if value[part] is not None)
+    return {"count": len(found), "fields": sorted(fields)}
+
+
 # --- views for the sensors -----------------------------------------------------------
 
 

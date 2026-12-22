@@ -159,7 +159,7 @@ def test_monthly_belastingdienst_payments_are_allowances() -> None:
         "last_amount": 123.0,
         "next_date": "2027-01-18",
         "amount": 123.0,
-        "late": False,
+        "expected": True, "late": False,
         "name": "zorgtoeslag",
     }
     late = inc.detect_allowances([("Joint", tx) for tx in ZORG], date(2027, 1, 22), holiday)

@@ -196,7 +196,7 @@ def test_nothing_less_than_usual_and_nothing_saved() -> None:
 # --- to watch ------------------------------------------------------------------------
 
 
-def test_what_to_watch_has_an_order_and_two_places() -> None:
+def test_what_to_watch_has_an_order_and_two_places_besides_the_questions() -> None:
     rent = fc.FixedCost("Landlord Co", None, 7, 422.5)
     halves = [fc.Due(rent, date(2031, 2, 7), "late", days_late=24)] * 2
     everything = replace(
@@ -206,15 +206,16 @@ def test_what_to_watch_has_an_order_and_two_places() -> None:
         flows=((PAYDAY - timedelta(days=1), -500.0), (PAYDAY, -120.0), (YESTERDAY, 300.0), (TODAY, -80.0)),
         so_far={"hobbies": (100, 20)},
     )
-    late, phone = insights.watch(everything)
+    late, phone, asked = insights.watch(everything)
     assert late == {"kind": "late", "params": {"name": "Landlord Co", "days": 24, "amount": 845}, "opens": "bills"}
     assert phone["params"]["name"] == "Blinkfone"
     everything = replace(everything, dues=())
-    short, taken = insights.watch(everything)
+    short, taken, asked = insights.watch(everything)
     assert short == {"kind": "bills_short", "params": {"amount": 93.1, "date": "2031-03-21"}, "opens": "bills"}
     # From payday on, also when more went back in.
     assert taken == {"kind": "taken", "params": {"amount": 200, "count": 2}, "opens": "savings"}
-    assert kinds(insights.watch(replace(everything, short=0))) == ["taken", "month_more"]
+    assert kinds(insights.watch(replace(everything, short=0))) == ["taken", "month_more", "questions"]
+    assert kinds(insights.watch(replace(everything, questions=0))) == ["bills_short", "taken"]
     more, asked = insights.watch(replace(everything, short=0, flows=()))
     assert more == {
         "kind": "month_more",

@@ -89,6 +89,7 @@ class DayBudgetSensor(_MoneySensor):
     _unrecorded_attributes = frozenset(
         {
             "today",
+            "yesterday",
             "tomorrow",
             "week_from_tomorrow",
             "this_week",

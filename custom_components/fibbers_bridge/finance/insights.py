@@ -7,8 +7,8 @@ counts what the day budget counts, so no bills, transfers or savings. The bank
 reports a day only once it's over and read again; until then the day isn't known and
 neither counts nor ends the streak. Today never does.
 
-`good` and `watch` have two lines at most, in a fixed order: `{kind, params, opens}`
-with what the line opens. Keys and numbers, never sentences: the cards say them.
+`good` and `watch` have two lines at most, in a fixed order, and `watch` the open
+questions below them: `{kind, params, opens}` with what the line opens. Keys and numbers, never sentences: the cards say them.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -203,7 +203,7 @@ def watch(i: Inputs) -> list[Line]:
     payday = i.last_day + timedelta(days=1)
     short = [_line("bills_short", "bills", amount=i.short, date=payday.isoformat())] if i.short else []
     asked = [_line("questions", "accounts", count=i.questions)] if i.questions else []
-    return [*_late(i.dues), *short, *_taken(i), *_month_more(i), *asked][:MAX_LINES]
+    return [*_late(i.dues), *short, *_taken(i), *_month_more(i)][:MAX_LINES] + asked
 
 
 def evaluate(i: Inputs) -> dict[str, Any] | None:
