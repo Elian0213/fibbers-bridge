@@ -571,7 +571,7 @@ its language.
 
 **`explanation_key`** (day budget). The first that applies wins. Every key but
 `no_income_known` has the base params `per_day` (today's budget), `days` (days
-the money has to last, today included), `date` (the next income, else the
+at that budget, today included), `date` (the income that raises it, else the
 period's last day) and, with an income, `person`.
 
 | Key | When | Extra params |
@@ -581,8 +581,8 @@ period's last day) and, with an income, `person`.
 | `carried_over` | yesterday's leftover (+) or overspend (−) moves the budget per day by at least a tenth | `amount`, `per_day_change` |
 | `holiday` | today is a public holiday | `name` |
 | `tight` | today's budget is below *Tight below* | `threshold` |
-| `until_income` | the money lasts until the next income | none |
-| `until_period_end` | no income before the period ends | none |
+| `until_income` | the money now has to last until an income | none |
+| `until_period_end` | the same budget until the period ends, whatever comes in | none |
 
 ```json
 {"explanation_key": "over_budget",

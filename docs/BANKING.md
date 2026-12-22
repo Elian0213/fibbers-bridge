@@ -333,16 +333,18 @@ attributes all read that list. Spending on a fixed cost is `fixed` in
 the balances of the personal and joint current accounts, never the savings:
 
 ```text
-money now     = current accounts + variable spending today
-until income  = (money now − fixed costs due before the next income) / days until it
-after income  = (income − fixed costs due before the following one
-                 − savings still needed this period) / days until the following one
-next period   = (expected income − a month of fixed costs − savings per payday) / its days
+money now    = current accounts + variable spending today
+this period  = (money now + income still to come − fixed costs still due
+                − savings still needed) / days left
+next period  = (expected income − a month of fixed costs − savings per payday) / its days
 ```
 
-The next income is whichever comes first: either partner's salary or an
-allowance. Savings still needed this period come off the first income in the
-period (or the money now, when no other income comes before the period ends).
+Income still to come is either partner's salary or an allowance. It isn't spent
+before it's in: when the money now, less the fixed costs due before an income,
+is too little for the even amount, the days until that income share what there
+is and the days after it get more. So an income never lowers the budget, and
+money a later bill needs stays aside. Savings still needed this period come off
+the first income in the period, or the money now when none is coming.
 From tomorrow on, today's leftover is spread over the days left, so money not
 spent today moves forward and an overspend comes off the following days.
 

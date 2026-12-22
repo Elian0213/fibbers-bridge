@@ -432,17 +432,20 @@ async def test_day_budget_sensor_service_and_history(
 ) -> None:
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
-    today = round(4350 / 11, 2)  # 4,480 at the start of today − the insurance, over 11 days
+    # 4,480 at the start of today + 2,300 coming in − 1,480 fixed costs − the savings
+    # still needed, over the 36 days to the period's end.
+    free = 4480 + 2300 - 1480 - 342.86
+    today = round(free / 36, 2)
     state = hass.states.get("sensor.household_day_budget")
     assert float(state.state) == round(today - 180, 2)
     attributes = state.attributes
     assert attributes["today"] == {"date": "2026-12-20", "budget": today, "spent": 180, "left": round(today - 180, 2)}
-    assert attributes["tomorrow"]["budget"] == round((4350 - today) / 10, 2)  # the rest after today
+    assert attributes["tomorrow"]["budget"] == round((free - 180) / 35, 2)  # today spent beyond its budget
     christmas = attributes["week_from_tomorrow"]["days"][4]
     assert christmas["date"] == "2026-12-25" and christmas["note_key"] == "holiday"
     assert christmas["note_params"]["name"]
     assert attributes["next_income"] == {"date": "2026-12-31", "person": "Person B", "amount": 2000}
-    assert attributes["explanation_key"] == "until_income"
+    assert attributes["explanation_key"] == "over_budget"
     assert attributes["period"]["days_total"] == 38
     assert attributes["currency"] == "EUR"
     # Paid on the 19th; January's falls in this 38-day period too, so it's open again.
@@ -460,7 +463,7 @@ async def test_day_budget_sensor_service_and_history(
     ahead = await hass.services.async_call(
         DOMAIN, "bank_day_budget", {"date": "2026-12-31"}, blocking=True, return_response=True
     )
-    assert ahead["today"]["budget"] == round((2000 - 1215 - 342.86) / 15, 2)
+    assert ahead["today"]["budget"] == attributes["tomorrow"]["budget"]
     with pytest.raises(ServiceValidationError, match="62"):
         await hass.services.async_call(
             DOMAIN, "bank_day_budget", {"date": "2027-06-01"}, blocking=True, return_response=True
@@ -560,7 +563,7 @@ async def test_belastingdienst_allowances_are_found(
         }
     ]
     assert [i["name"] for i in attributes["incomes"]].count(None) == 3  # two salaries and the allowance rule
-    # It's money to count on: the day it comes starts a new stretch of the budget.
+    # It's money to count on, the day it comes.
     ahead = await hass.services.async_call(
         DOMAIN, "bank_day_budget", {"date": "2027-01-18"}, blocking=True, return_response=True
     )
@@ -593,13 +596,15 @@ async def test_money_health_sensor(
     assert state.attributes["options"] == ["good", "almost", "attention"]
     # Last week's budgets are rebuilt from the transactions: nothing was kept yet.
     assert state.attributes["signals"] == [
-        {"level": "ok", "key": "last_week_under", "params": {"amount": 2713.64}},
+        {"level": "ok", "key": "last_week_under", "params": {"amount": 1587.61}},
+        {"level": "warn", "key": "today_over", "params": {"amount": 42.3}},
         {"level": "bad", "key": "savings_behind", "params": {"shortfall": 2100}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
     ]
     assert state.attributes["advice"] == [
         {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}},
         {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
+        {"key": "max_per_day", "params": {"amount": 136.49, "date": "2027-01-24"}},
     ]
 
 
@@ -618,7 +623,7 @@ async def test_diagnostics_keep_the_household_out(
     household = shared["household"]
     assert household["persons"] == 2
     assert household["accounts_by_role"] == {"person": 2, "joint": 1, "savings": 1}
-    assert household["fixed_costs"] == 6 and household["explanation"] == "until_income"
+    assert household["fixed_costs"] == 6 and household["explanation"] == "over_budget"
     for key in ("person_name", "income_match", "allowance_match", "fixed_costs", "main_earner",
                 "account_roles", "extra_own_ibans", "goal_amount", "savings_anchor_amount"):
         assert diag["options"].get(key, "**REDACTED**") == "**REDACTED**", key

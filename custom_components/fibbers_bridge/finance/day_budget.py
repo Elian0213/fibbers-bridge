@@ -1,17 +1,17 @@
 """The day budget: what the household can spend today, tomorrow and this week.
 
-The money for now is what the person and joint current accounts held at the
-start of today, minus the fixed costs that fall due before the next income; it's
-spread evenly over the days until that income. From each income in the period
-on, that income minus the fixed costs due before the next one (and, the first
-time, what savings still needs this period) is spread over the days until the
-next. Once the household's period ends, the next one's expected income minus a
-month of fixed costs and a payday's savings is spread over its days.
+The money until the household's period ends is what the person and joint current
+accounts held at the start of today plus the incomes expected in it, minus the
+fixed costs due and what savings still needs (from the first income on, when one
+is coming). It's spread as evenly as it can be without spending an income before
+it's in or money a later bill needs, so an income never lowers the budget of the
+days after it. Once the period ends, the next one's expected income minus a month
+of fixed costs and a payday's savings is spread over its days.
 
-What today leaves moves forward: from tomorrow, the rest of today's money is
-spread over the days left, so an overspend comes off the following days. Days
-before today use the budget as it was then: kept, or rebuilt from the
-transactions for days before anything was kept.
+What today leaves moves forward: from tomorrow, the rest of the money is spread
+over the days left, so an overspend comes off the following days. Days before
+today use the budget as it was then: kept, or rebuilt from the transactions for
+days before anything was kept.
 
 Each day gets a note: `income_expected` when an income is due, `tight` below the
 household's threshold, `holiday` on a public holiday, else `normal`.
@@ -83,6 +83,11 @@ class Inputs:
     holiday: HolidayName = _no_holiday
     income_known: bool = True
 
+    @property
+    def last_day(self) -> date:
+        """The period's last day; today when that has passed."""
+        return max(self.period_end, self.today)
+
 
 @dataclass(slots=True, frozen=True)
 class Segment:
@@ -101,7 +106,7 @@ class Segment:
 class Plan:
     inputs: Inputs
     segments: tuple[Segment, ...]
-    until: date  # the last day today's money has to last
+    until: date  # the last day at today's budget
     history: Mapping[date, float] = field(default_factory=dict)  # budgets that applied
     rebuilt: frozenset[date] = frozenset()  # history days worked out afterwards, not kept
 
@@ -130,43 +135,49 @@ def plan(
 ) -> Plan:
     """The budget per day from today through the next period; `rebuilt` fills
     the days `history` doesn't have."""
-    today, end = inputs.today, inputs.period_end
-    arrivals: dict[date, float] = {}  # incomes in this period, by day
-    for i in inputs.incomes:
-        if today < i.day <= end:
-            arrivals[i.day] = arrivals.get(i.day, 0.0) + i.amount
-    starts = [today, *sorted(arrivals)]
-    ends = [*(d - timedelta(days=1) for d in starts[1:]), max(end, today)]
-
-    segments: list[Segment] = []
-    carry = 0.0  # what today leaves when an income comes tomorrow
-    for index, (start, stop) in enumerate(zip(starts, ends)):
-        cash = (inputs.available if index == 0 else arrivals[start] + carry) - _due(
-            inputs, start, stop
-        )
-        if index == (1 if arrivals else 0):
-            cash -= inputs.savings_needed
-        days = (stop - start).days + 1
-        if index > 0:
-            segments.append(Segment(start, stop, _share(cash, days)))
-            carry = 0.0
-            continue
-        # Today gets its share; the days after share the rest. What today
-        # spends beyond its share comes off them; what it leaves unspent stays
-        # today's, and reaches them only when tomorrow's plan finds it unspent.
-        # Counting it in both would promise the same money twice.
-        share = _share(cash, days)
-        segments.append(Segment(today, today, share))
-        rest = cash - max(share, inputs.spent_today)
-        if days > 1:
-            segments.append(Segment(today + timedelta(days=1), stop, _share(rest, days - 1)))
-        else:
-            carry = rest
+    today = inputs.today
+    limits = _limits(inputs)
+    first = _spread(limits, today)[0]
+    # What today spends beyond its share comes off the days after; what it leaves
+    # unspent stays today's until tomorrow's plan finds it, or it would count twice.
+    used = max(first.per_day, inputs.spent_today)
+    rest = [(day, cash - used) for day, cash in limits]
+    segments = [Segment(today, today, first.per_day), *_spread(rest, today + timedelta(days=1))]
+    carry = rest[-1][1] if today == inputs.last_day else 0.0
     if (after := inputs.next_period) is not None:
-        segments.append(Segment(after.start, after.end, _share(after.money + carry, after.days)))
+        segments.append(Segment(after.start, after.end, money(max(0.0, after.money + carry) / after.days)))
     kept = dict(history or {})
     extra = {day: b for day, b in (rebuilt or {}).items() if day not in kept}
-    return Plan(inputs, tuple(segments), ends[0], {**extra, **kept}, frozenset(extra))
+    return Plan(inputs, tuple(segments), first.end, {**extra, **kept}, frozenset(extra))
+
+
+def _limits(inputs: Inputs) -> list[tuple[date, float]]:
+    """(day, what may be spent from today through it) for the last day before each
+    income in the period and the period's last: until more comes in, only bills
+    change what there is."""
+    today, end = inputs.today, inputs.last_day
+    paydays = sorted({i.day for i in inputs.incomes if today < i.day <= end})
+    limits = []
+    for stop in [*(day - timedelta(days=1) for day in paydays), end]:
+        received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
+        saved = inputs.savings_needed if not paydays or stop >= paydays[0] else 0.0
+        limits.append((stop, inputs.available + received - _due(inputs, today, stop) - saved))
+    return limits
+
+
+def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:
+    """The most even budgets from `start` on within `limits`. The tightest limit
+    sets the budget up to its day; the days after it get more, never less."""
+    segments: list[Segment] = []
+    spent = 0.0
+    while limits := [limit for limit in limits if limit[0] >= start]:
+        shares = [(cash - spent) / ((stop - start).days + 1) for stop, cash in limits]
+        share = min(shares)
+        stop = max(limit[0] for limit, s in zip(limits, shares) if s == share)
+        segments.append(Segment(start, stop, money(max(0.0, share))))
+        spent += max(0.0, share) * segments[-1].days
+        start = stop + timedelta(days=1)
+    return segments
 
 
 def _due(inputs: Inputs, start: date, stop: date) -> float:
@@ -174,10 +185,6 @@ def _due(inputs: Inputs, start: date, stop: date) -> float:
     if inputs.dues is not None:
         return unpaid_total(inputs.dues, start, stop, inputs.today)
     return open_total(inputs.fixed_costs, start, stop, inputs.today)
-
-
-def _share(cash: float, days: int) -> float:
-    return money(max(0.0, cash) / days) if days > 0 else 0.0
 
 
 # --- the attributes -----------------------------------------------------------------
@@ -307,7 +314,7 @@ def flow(plan: Plan) -> dict[str, Any]:
     the goal still asks to save, and what is free to spend: what today has left
     and the budgets of the days after it."""
     inputs = plan.inputs
-    today, end = inputs.today, max(inputs.period_end, inputs.today)
+    today, end = inputs.today, inputs.last_day
     days = (end - today).days + 1
     left = max(0.0, (plan.budget(today) or 0.0) - inputs.spent_today)
     after = sum(plan.budget(today + timedelta(days=n)) or 0.0 for n in range(1, days))
