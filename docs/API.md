@@ -939,7 +939,7 @@ each account's reads today, by account name; it resets at midnight.
 Each transaction comes back once, also on a joint account that two banks link.
 
 Every filter counts, together with the others. A `search` for `11` finds amounts of
-11 and some cents, `11.36` or `11,36` that amount, whatever the sign.
+12 and some cents, `12.34` or `12,34` that amount, whatever the sign.
 
 The amounts of the rows of a `line` add up to its `done`: `spent` without paid bills
 and without today, `fixed_costs` with a bill at a changed amount. `opening` has no

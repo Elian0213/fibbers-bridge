@@ -175,7 +175,7 @@ _AMOUNT_RE = re.compile(r"^[-−+€\s]*(\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,](\d{0,
 
 
 def _is_amount(text: str, amount: float) -> bool:
-    """`11` is any amount of 11 and some cents, `11.36` and `11,36` that amount."""
+    """`12` is any amount of 12 and some cents, `12.34` and `12,34` that amount."""
     if (match := _AMOUNT_RE.match(text)) is None:
         return False
     whole, cents = f"{abs(amount):.2f}".split(".")

@@ -535,7 +535,7 @@
         },
         "search": {
           "name": "Search",
-          "description": "In the shop, the category or as an amount (11, 11.36 or 11,36)."
+          "description": "In the shop, the category or as an amount (12, 12.34 or 12,34)."
         },
         "category": {
           "name": "Category",

@@ -277,10 +277,10 @@ def test_paging_by_date_id_and_kind() -> None:
     [
         ("corner", ["Fresh Corner"]),
         ("GROC", ["Fresh Corner", "Daily Basket"]),
-        ("11.36", ["Daily Basket"]),
-        ("-€11,36", ["Daily Basket"]),
-        ("11.3", ["Daily Basket"]),
-        ("11", ["Daily Basket", "Noodle Bar"]),
+        ("12.34", ["Daily Basket"]),
+        ("-€12,34", ["Daily Basket"]),
+        ("12.3", ["Daily Basket"]),
+        ("12", ["Daily Basket", "Noodle Bar"]),
         ("24", ["Webshop 24"]),
         ("1,960", ["Northwind"]),
         ("1960.00", ["Northwind"]),
@@ -293,9 +293,9 @@ def test_search_looks_at_shop_category_and_amount(search: str, found: list[str])
         {"id": shop, "kind": "expense", "counterparty": shop, "category": category, "category_label": label, "amount": amount}
         for shop, category, label, amount in (
             ("Fresh Corner", "food", "Groceries", -46.18),
-            ("Daily Basket", "food", "Groceries", -11.36),
-            ("Noodle Bar", "out", "Eating out", -11.0),
-            ("Webshop 24", "other", "Other", -111.36),
+            ("Daily Basket", "food", "Groceries", -12.34),
+            ("Noodle Bar", "out", "Eating out", -12.0),
+            ("Webshop 24", "other", "Other", -112.34),
             ("Northwind", None, None, 1960.0),
         )
     ]
