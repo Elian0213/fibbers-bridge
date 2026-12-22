@@ -40,6 +40,7 @@ from ..finance import (
     table,
 )
 from ..finance.classify import Classified
+from ..finance.dates import made_day, made_on
 from ..finance.fixed_costs import Due, FixedCost
 from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
@@ -269,7 +270,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             len(now.pairs),
             len(now.flows),
             money(sum(now.balances.values())),
-            money(sum(now.spent.values())),
+            tuple(sorted(now.spent.items())),  # a read can also move a payment to another day
         )
         if key != self._rebuilt_for:
             self._rebuilt, self._rebuilt_for = {}, key
@@ -292,8 +293,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
         """What the household's numbers come from; with `as_of`, as it stood at the
-        end of `today` (a past day): later transactions left out and the
-        balances rolled back to then."""
+        end of `today` (a past day): the payments made after it left out, and taken
+        out of the balances."""
         config = self.config
         members = self._members()
         last = today.isoformat() if as_of else "9999"
@@ -307,10 +308,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if view is None:
                 continue
             for account, item in view.pairs:
-                if item.tx["d"] <= last:
+                if made_on(item.tx) <= last:
                     pairs.setdefault(item.key, (account, item))
+            counted = {item.key: item.tx for _, item in view.pairs}
             for account, (amount, unit) in member.data.balances.items():
-                later = sum(tx["a"] for tx in member.stored(account).values() if tx["d"] > last)
+                stored = ((f"{account}:{key}", tx) for key, tx in member.stored(account).items())
+                later = sum(tx["a"] for key, tx in stored if made_on(counted.get(key, tx)) > last)
                 balances.setdefault(account, money(amount - later))
                 currency = unit
             came_in = {i.key: i.tx for _, i in view.pairs if i.kind in INCOME_KINDS and i.tx["d"] <= last}
@@ -351,7 +354,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         debits = self._debits(pairs.values())
         costs = fixed_costs.apply(fixed_costs.detect(debits, today), config.fixed_edits, debits)
         dues = fixed_costs.schedule(costs, debits, period.start, period.last_day(today), today)
-        flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
+        flows = [f for f in self._flows(members, pairs.values()) if f[0] <= today or not as_of]
         pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
         # What a past day would have saved was worked out before anything was chosen.
         choice = self._choice if self._choice and self._choice.period_start == period.start and not as_of else None
@@ -361,10 +364,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         ordinary: list[tuple[date, float]] = []  # what `usual` looks at
         for _, item in pairs.values():
             if item.kind in SPEND_KINDS and item.key not in fixed_paid:
-                day = date.fromisoformat(item.tx["d"])
+                day = made_day(item.tx)
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
                 if item.category != ONE_OFF_CATEGORY:
                     ordinary.append((day, -item.tx["a"]))
+        # By booking: that is how far back the bank goes, the days before it are incomplete.
         since = min((date.fromisoformat(item.tx["d"]) for _, item in pairs.values()), default=None)
         usual = periods.usual_per_day(ordinary, bounds[:-1], since or today)
         plan = self._plan(today, period, pay_rule, incomes, costs, dues, balances, saved, spent, usual)
@@ -476,10 +480,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         home = self._finance.home
         current = {key for key in home.keys("person", "joint") if key in data.balances}
         ibans = {a.iban for a in home.accounts if a.key in current and a.iban}
+        # A bill is paid when the bank books it, as in the list of the period's bills.
         booked = [
             calculation.Booked(
                 key=item.key,
-                day=date.fromisoformat(item.tx["d"]),
+                day=date.fromisoformat(item.tx["d"]) if item.key in data.fixed_paid else made_day(item.tx),
                 amount=item.tx["a"],
                 kind=item.kind,
                 internal=item.kind == "own" and item.tx.get("iban") in ibans,
@@ -578,9 +583,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             for member in members
             for key, tx in member.stored(account).items()
         }
-        flows = [(date.fromisoformat(tx["d"]), tx["a"]) for tx in linked.values()]
+        flows = [(made_day(tx), tx["a"]) for tx in linked.values()]
         flows += [
-            (date.fromisoformat(item.tx["d"]), -item.tx["a"])
+            (made_day(item.tx), -item.tx["a"])
             for _, item in pairs
             if item.kind == "savings" and item.tx.get("iban") not in home.savings_ibans
         ]
@@ -716,7 +721,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     def spending(self) -> list[tuple[date, float, str]]:
         """(day, amount, name) of every spending transaction, for `bank_savings`."""
         return [
-            (date.fromisoformat(item.tx["d"]), -item.tx["a"], merchants.clean_name(item.tx["shop"]))
+            (made_day(item.tx), -item.tx["a"], merchants.clean_name(item.tx["shop"]))
             for _, item in (self.data.pairs if self.data else [])
             if item.kind == "spend"
         ]
@@ -747,7 +752,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             out.append(
                 fixed_costs.Debit(
                     key=item.key,
-                    day=date.fromisoformat(item.tx["d"]),
+                    day=date.fromisoformat(item.tx["d"]),  # booked
                     amount=-item.tx["a"],
                     name=name,
                     group=item.tx.get("iban") or name.lower(),

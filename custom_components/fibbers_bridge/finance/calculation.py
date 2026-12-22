@@ -9,7 +9,8 @@ of it after today is `period_flow.free`.
 What the accounts held at the start is not stored anywhere: it's what the balance
 leaves once the other lines are taken off. A payment the bank took from the balance
 but doesn't list yet, or one side of a transfer between two current accounts, ends
-up in that line until it shows.
+up in that line until it shows. One made before the period and booked in it stays
+there: that money was spent when the period started.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -32,7 +33,7 @@ class Booked:
     """A payment on a current account this period."""
 
     key: str
-    day: date
+    day: date  # it was made; a bill's or an income's booking
     amount: float  # signed: negative is money out
     kind: str
     internal: bool = False  # to or from another current account in the balance

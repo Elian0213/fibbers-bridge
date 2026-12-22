@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified, iban
+from .dates import made_day, made_on
 from .kinds import SPEND_KINDS, money
 from .merchants import STORE_BRANDS, Brands, clean_name, store_brand
 
@@ -69,7 +70,7 @@ class QueryRules:
     brands: Brands = STORE_BRANDS
     accounts: Mapping[str, Account] = field(default_factory=dict)
     due_months: Mapping[str, str] = field(default_factory=dict)  # fixed-cost payment key → month it was for
-    month_basis: str = "paid"  # month by booking date, or `due`: a fixed cost's by the month it was for
+    month_basis: str = "paid"  # month it was paid in, or `due`: a fixed cost's by the month it was for
 
 
 def resolve_range(spec: Mapping[str, Any] | None, periods: Bounds, today: date) -> tuple[date, date]:
@@ -113,7 +114,7 @@ def _period_of(day: date, periods: Bounds, starts: list[date]) -> str | None:
 def _dimension(
     name: str, account: str, item: Classified, periods: Bounds, starts: list[date], rules: QueryRules
 ) -> Any:
-    day = date.fromisoformat(item.tx["d"])
+    day = made_day(item.tx)
     if name == "day":
         return day.isoformat()
     if name == "week":
@@ -148,7 +149,7 @@ def _matcher(spec: Mapping[str, Any], rules: QueryRules, lo: str, hi: str):
         return any(account.matches(w) for w in wanted)
 
     def keep(account: str, item: Classified) -> bool:
-        if item.kind not in kinds or not lo <= item.tx["d"] <= hi:
+        if item.kind not in kinds or not lo <= made_on(item.tx) <= hi:
             return False
         if categories and item.category not in categories:
             return False

@@ -13,7 +13,7 @@ import hashlib
 import re
 from typing import Any
 
-from .dates import find_made
+from .dates import find_made, made_day, made_on
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
 from .merchants import SAVINGS_RE, clean_name, savings_key, savings_number
 from .redact import redact
@@ -175,7 +175,7 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
     amounts: dict[float, list[date]] = {}
     for item in items:
         if item.kind == "spend":
-            day = date.fromisoformat(item.tx["d"])
+            day = made_day(item.tx)
             paid.setdefault(counterparty(item.tx), []).append(day)
             amounts.setdefault(money(-item.tx["a"]), []).append(day)
     out = []
@@ -183,9 +183,10 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
         if item.kind != "refund":
             out.append(item)
             continue
-        day = date.fromisoformat(item.tx["d"])
-        same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(counterparty(item.tx), ()))
-        reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
+        day, booked = made_day(item.tx), date.fromisoformat(item.tx["d"])
+        # Up to its booking: a payment only known by its booking can be from before it.
+        same_party = any(d <= booked and (day - d).days <= REFUND_DAYS for d in paid.get(counterparty(item.tx), ()))
+        reversal = any(d <= booked and (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
         out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
     return out
 
@@ -259,15 +260,15 @@ def category_totals(
     `accounts` names the account of each transaction key."""
     lo, hi = start.isoformat(), end.isoformat()
     result: dict[str, dict[str, Any]] = {c: {"total": 0.0, "transactions": []} for c in categories}
-    for item in sorted(classified, key=lambda c: (c.tx["d"], c.key)):
-        if item.kind not in SPEND_KINDS or not lo <= item.tx["d"] < hi:
+    for item in sorted(classified, key=lambda c: (made_on(c.tx), c.key)):
+        if item.kind not in SPEND_KINDS or not lo <= made_on(item.tx) < hi:
             continue
         bucket = result.setdefault(item.category or FALLBACK_CATEGORY, {"total": 0.0, "transactions": []})
         amount = -item.tx["a"]  # spending positive, refunds negative
         bucket["total"] += amount
         bucket["transactions"].append(
             {
-                "date": item.tx["d"],
+                "date": made_on(item.tx),
                 "amount": money(amount),
                 "shop": redact(item.tx["shop"]),
                 "kind": "expense",

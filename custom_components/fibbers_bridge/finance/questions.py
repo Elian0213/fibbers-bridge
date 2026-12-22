@@ -25,6 +25,7 @@ from statistics import median
 from typing import Any
 
 from .classify import Classified, counterparty
+from .dates import made_day, made_on
 from .income import REGULAR_SHARE, Income, allowance_name
 from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
 from .merchants import clean_name, merchant
@@ -75,10 +76,6 @@ def _name(item: Classified) -> str:
     return merchant(without_numbers(item.tx["shop"])) or "?"
 
 
-def _day(item: Classified) -> date:
-    return date.fromisoformat(item.tx["d"])
-
-
 # --- salary --------------------------------------------------------------------------
 
 
@@ -114,7 +111,7 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
         for item in one.received:
             if item.kind != "extra_income" or allowance_name(item.tx) is not None:
                 continue
-            day, received = _day(item), item.tx["a"]
+            day, received = date.fromisoformat(item.tx["d"]), item.tx["a"]
             off = abs((day - income.next_date).days)
             if off > SALARY_DAYS or (income.last_date and day <= income.last_date):
                 continue
@@ -135,7 +132,7 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
                 name=_name(item),
                 total=item.tx["a"],
                 keys=frozenset((item.key,)),
-                day=_day(item),
+                day=date.fromisoformat(item.tx["d"]),
                 person=person,
                 entry_id=one.entry_id,
                 keyword=keyword,
@@ -149,7 +146,7 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
 
 def _looks_like_savings(items: list[Classified]) -> bool:
     paid = [item for item in items if item.kind == "spend"]
-    if len({item.tx["d"][:7] for item in paid}) < MONTHS or any(item.kind == "salary" for item in items):
+    if len({made_on(item.tx)[:7] for item in paid}) < MONTHS or any(item.kind == "salary" for item in items):
         return False
     if any(item.source == "override" or item.category not in (FALLBACK_CATEGORY, SAVINGS_CATEGORY) for item in paid):
         return False
@@ -168,7 +165,7 @@ def own_accounts(items: Iterable[Classified], declined: Container[str]) -> list[
         Question(
             id=_id("own", iban),
             kind="own_account",
-            name=_name(max(paid, key=lambda i: i.tx["d"])),
+            name=_name(max(paid, key=lambda i: made_on(i.tx))),
             iban=iban,
             total=money(-sum(item.tx["a"] for item in paid)),
             keys=frozenset(item.key for item in paid),
@@ -188,22 +185,22 @@ def one_offs(
     """The payments from `since` on that are far above the shop's earlier ones. A `fixed`
     cost is none, nor is one with a category set by hand."""
     by_shop: dict[str, list[Classified]] = defaultdict(list)
-    for item in sorted(items, key=lambda i: i.tx["d"]):
+    for item in sorted(items, key=lambda i: made_on(i.tx)):
         if item.kind == "spend" and item.category not in (ONE_OFF_CATEGORY, SAVINGS_CATEGORY):
             by_shop[counterparty(item.tx)].append(item)
     found = []
     for paid in by_shop.values():
         for item in paid:
             amount, asked = -item.tx["a"], _id("one_off", item.key)
-            if amount < ONE_OFF_FROM or _day(item) < since or item.key in fixed or item.source == "override":
+            if amount < ONE_OFF_FROM or made_day(item.tx) < since or item.key in fixed or item.source == "override":
                 continue
-            earlier = [-other.tx["a"] for other in paid if other.tx["d"] < item.tx["d"]]
+            earlier = [-other.tx["a"] for other in paid if made_on(other.tx) < made_on(item.tx)]
             if len(earlier) < EARLIER_PAYMENTS or asked in declined:
                 continue
             usual = money(median(earlier))
             if amount >= ONE_OFF_TIMES * usual:
                 found.append(
-                    Question(asked, "one_off", _name(item), amount, frozenset((item.key,)), day=_day(item), usual=usual)
+                    Question(asked, "one_off", _name(item), amount, frozenset((item.key,)), day=made_day(item.tx), usual=usual)
                 )
     return _largest_first(found)
 
@@ -212,7 +209,7 @@ def shops(items: Iterable[Classified], since: date) -> list[Question]:
     """The shops without a category that got enough since `since` to matter."""
     by_shop: dict[str, list[Classified]] = defaultdict(list)
     for item in items:
-        if item.kind in SPEND_KINDS and item.category == FALLBACK_CATEGORY and _day(item) >= since:
+        if item.kind in SPEND_KINDS and item.category == FALLBACK_CATEGORY and made_day(item.tx) >= since:
             by_shop[clean_name(without_numbers(item.tx["shop"]))].append(item)
     found = [
         Question(_id("category", name), "category", name, total, frozenset(item.key for item in paid))

@@ -30,6 +30,7 @@ ITEM_FIELDS = {
     "id",
     "date",
     "time",
+    "booked",
     "amount",
     "currency",
     "description",

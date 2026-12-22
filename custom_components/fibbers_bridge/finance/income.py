@@ -12,6 +12,9 @@ payments from the Belastingdienst (zorgtoeslag, huurtoeslag, …), one per accou
 owner and kind, expected on the median day they came on. A back payment (by its
 description) never sets the amount to expect of an allowance.
 
+An income counts on the day it was booked: that starts a period, whatever date its
+description has.
+
 An account two banks link brings its payments to both: `assign` gives each payment
 to one rule, so it's one income.
 
@@ -23,11 +26,12 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
+from .classify import Classified
 from .kinds import money
 from .payday import (
     DEFAULT_RULE,
@@ -255,6 +259,14 @@ def allowance_name(tx: Mapping[str, Any]) -> str | None:
     if tx["a"] <= 0 or not matches_any(tx, list(ALLOWANCE_SOURCES)):
         return None
     return next((n.replace(" ", "_") for n in ALLOWANCE_NAMES if matches_any(tx, [n])), "toeslag")
+
+
+def when_booked(item: Classified) -> Classified:
+    """A salary or an allowance without the day it was made, so everything goes by its
+    booking date; any other payment as it is."""
+    if "made" not in item.tx or not (item.kind == "salary" or allowance_name(item.tx)):
+        return item
+    return replace(item, tx={key: value for key, value in item.tx.items() if key not in ("made", "t")})
 
 
 def detect_allowances(

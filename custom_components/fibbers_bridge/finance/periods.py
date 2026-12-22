@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified
+from .dates import made_day
 from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
 
 USUAL_PERIODS = 4  # the full periods "usual" looks at
@@ -79,10 +80,6 @@ def pace(
     return Pace((end - start).days + 1, spent_between(spent, start, end), "last_period")
 
 
-def _day(item: Classified) -> date:
-    return date.fromisoformat(item.tx["d"])
-
-
 def _spent(item: Classified) -> float:
     """Spending positive, refunds negative."""
     return -item.tx["a"]
@@ -109,7 +106,7 @@ def _sums(
 ) -> _Sums:
     out = _Sums()
     for item in classified:
-        if not start <= _day(item) <= end:
+        if not start <= made_day(item.tx) <= end:
             continue
         if item.kind in INCOME_KINDS:
             out.income += item.tx["a"]

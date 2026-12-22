@@ -8,7 +8,8 @@ month it was for. Each cell has a flag against it. The running month or period i
 income row and a savings row (into savings positive) close the table.
 
 `left` is what a column did to the current accounts, so its columns add up to the
-change in their total.
+change in their total: what was there with every payment made by then taken off,
+also one the bank booked later.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -22,6 +23,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .classify import Classified
+from .dates import made_on
 from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
 from .payday import clamped
 from .rules import FALLBACK_CATEGORY
@@ -124,7 +126,7 @@ def _amounts(
     out = _Amounts({category: zeros() for category in categories}, zeros(), zeros(), zeros())
     for _, item in pairs:
         month = due_months.get(item.key)
-        i = column_of(item.tx["d"]) if month is None else index.get(month)
+        i = column_of(made_on(item.tx)) if month is None else index.get(month)
         if i is None:
             continue
         if item.kind in INCOME_KINDS:
@@ -212,7 +214,7 @@ def _left(pairs: Iterable[tuple[str, Classified]], columns: Sequence[Column]) ->
     column_of = _finder(columns)
     lines = {line: [0.0] * len(columns) for line in dict.fromkeys(LEFT_LINES.values())}
     for _, item in pairs:
-        if (i := column_of(item.tx["d"])) is not None:
+        if (i := column_of(made_on(item.tx))) is not None:
             line = "other_pots" if item.category == SAVINGS_CATEGORY else LEFT_LINES[item.kind]
             lines[line][i] += item.tx["a"]
     rounded = {line: [money(v) for v in values] for line, values in lines.items()}

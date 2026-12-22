@@ -681,7 +681,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 classify.override(item, overrides[item.key]) if item.key in overrides else item
                 for item in classified
             ]
-        return [(account_of[item.key], item) for item in classified]
+        return [(account_of[item.key], income.when_booked(item)) for item in classified]
 
     def _derive(self) -> BankData:
         today = dt_util.now().date()

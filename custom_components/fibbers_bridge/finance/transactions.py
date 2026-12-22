@@ -14,6 +14,7 @@ from typing import Any
 
 from ..const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
+from .dates import made_on
 from .household import Household
 from .merchants import SAVINGS_RE, merchant, payment_request, savings_key, savings_number, title
 from .redact import mask as mask, mask_iban as mask_iban, redact
@@ -111,8 +112,9 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
     counterparty, note = parties(tx, names)
     return {
         "id": item_id(item.key),
-        "date": tx["d"],
+        "date": made_on(tx),
         "time": tx.get("t"),
+        "booked": tx["d"],
         "amount": tx["a"],
         "currency": currency,
         "description": redact(tx.get("text"), names.pattern),

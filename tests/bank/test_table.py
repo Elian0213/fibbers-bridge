@@ -185,12 +185,15 @@ PAYMENTS = (
 
 def _some_payments(seed: int) -> dict[str, list[dict]]:
     """Half a year on three current accounts and a savings account, every kind of
-    payment there is. A transfer can arrive a day after it left."""
+    payment there is. A transfer can arrive a day after it left, and most payments are
+    booked up to three days after they were made."""
     rnd = random.Random(seed)
     booked: dict[str, list[dict]] = defaultdict(list)
 
     def book(account: str, day: date, amount: float, shop: str, iban: str | None = None) -> None:
-        booked[account].append({"d": day.isoformat(), "a": round(amount, 2), "shop": shop, "text": "", "iban": iban})
+        later = min(day + timedelta(days=rnd.randrange(4)), TODAY)
+        payment = {"d": later.isoformat(), "made": day.isoformat(), "a": round(amount, 2), "shop": shop, "text": "", "iban": iban}
+        booked[account].append(payment)
 
     def move(source: str, target: str, day: date, amount: float) -> None:
         book(source, day, -amount, "Household", target)
@@ -210,6 +213,8 @@ def _some_payments(seed: int) -> dict[str, list[dict]]:
 
 @pytest.mark.parametrize("seed", range(20))
 def test_left_is_the_change_of_the_current_accounts(seed: int) -> None:
+    """The total at an edge is what was there with every payment made by then taken off,
+    booked or not: the booked balance less what the bank still had to book."""
     booked = _some_payments(seed)
     pairs = [
         (account, item)
@@ -229,7 +234,11 @@ def test_left_is_the_change_of_the_current_accounts(seed: int) -> None:
         columns = t.month_columns(TODAY, count)
         result = t.spending_table(pairs, columns, [], [], due_months={pairs[0][1].key: columns[0].key})
         left = result["left"]
-        change = sum(tx["a"] for a in CURRENT for tx in booked[a] if tx["d"] >= columns[0].start.isoformat())
+        first = columns[0].start.isoformat()
+        payments = [tx for account in CURRENT for tx in booked[account]]
+        balance = sum(tx["a"] for tx in payments if tx["d"] < first)
+        still_to_book = sum(tx["a"] for tx in payments if tx["made"] < first <= tx["d"])
+        change = sum(tx["a"] for tx in payments) - (balance + still_to_book)
         assert round(sum(left["values"]), 2) == round(change, 2)
         assert [round(sum(parts), 2) for parts in zip(*left["lines"].values())] == left["values"]
         assert result["other_pots"]["values"] == [-v for v in left["lines"]["other_pots"]]
