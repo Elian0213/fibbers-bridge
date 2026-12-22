@@ -136,7 +136,7 @@ def plan(
     """The budget per day from today through the next period; `rebuilt` fills
     the days `history` doesn't have."""
     today = inputs.today
-    limits = _limits(inputs)
+    limits = _cash(inputs, inputs.savings_needed)
     first = _spread(limits, today)[0]
     # What today spends beyond its share comes off the days after; what it leaves
     # unspent stays today's until tomorrow's plan finds it, or it would count twice.
@@ -151,18 +151,25 @@ def plan(
     return Plan(inputs, tuple(segments), first.end, {**extra, **kept}, frozenset(extra))
 
 
-def _limits(inputs: Inputs) -> list[tuple[date, float]]:
-    """(day, what may be spent from today through it) for the last day before each
-    income in the period and the period's last: until more comes in, only bills
-    change what there is."""
+def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
+    """(day, today's money plus the incomes minus the bills through it) for the last
+    day before each income in the period and the period's last: its low points, as
+    only bills change it in between. `savings` come off from the first income on."""
     today, end = inputs.today, inputs.last_day
     paydays = sorted({i.day for i in inputs.incomes if today < i.day <= end})
-    limits = []
+    cash = []
     for stop in [*(day - timedelta(days=1) for day in paydays), end]:
         received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
-        saved = inputs.savings_needed if not paydays or stop >= paydays[0] else 0.0
-        limits.append((stop, inputs.available + received - _due(inputs, today, stop) - saved))
-    return limits
+        saved = savings if not paydays or stop >= paydays[0] else 0.0
+        cash.append((stop, inputs.available + received - _due(inputs, today, stop) - saved))
+    return cash
+
+
+def shortfall(inputs: Inputs) -> float:
+    """How far the bills take the current accounts below zero before the income that
+    pays them is in, with nothing more spent; 0 when they're covered."""
+    lowest = min(cash for _, cash in _cash(inputs))
+    return money(max(0.0, inputs.spent_today - lowest))
 
 
 def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:

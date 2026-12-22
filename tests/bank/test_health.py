@@ -20,7 +20,7 @@ FINE = h.Inputs(
     next_payday=date(2027, 1, 25),
     fixed_open=1480,
     fixed_open_count=5,
-    current=4300,
+    fixed_short=0,
     withdrawn=0,
 )
 
@@ -76,7 +76,7 @@ def test_savings_behind() -> None:
 
 def test_fixed_costs_not_covered_come_first() -> None:
     result = h.evaluate(
-        replace(FINE, current=1000, shortfall=300, withdrawn=200, last_week_spent=180)
+        replace(FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week_spent=180)
     )
     assert result["verdict"] == "attention"
     assert {"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1480, "count": 5}} in result["signals"]

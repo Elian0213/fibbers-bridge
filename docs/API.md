@@ -612,8 +612,8 @@ the country has it, else in the country's own.
 | `today_over` | `amount` | warn |
 | `savings_on_track` | none | ok |
 | `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
-| `fixed_costs_covered` | `amount` (`to_keep`) | ok |
-| `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad |
+| `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
+| `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
 The week signal compares `last_week.spent_budgeted` with `last_week.budget`;
@@ -624,7 +624,7 @@ amount at stake first):
 
 | Key | Params |
 | --- | --- |
-| `cover_fixed_costs` | `amount` (what the current accounts are short), `to_keep` |
+| `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
 | `max_per_day` | `amount`, `date` |
 | `save_on_payday` | `amount`, `date` |
 | `stop_savings_withdrawals` | `amount` |

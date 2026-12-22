@@ -608,6 +608,32 @@ async def test_money_health_sensor(
     ]
 
 
+async def test_bills_a_salary_pays_in_time_need_no_advice(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    """300 on the accounts and 1,480 of bills: 130 on the 26th, the rest after
+    Person B's salary on the 31st."""
+    for uid in ("uid-a", "uid-joint", "uid-b"):
+        fake_bank.balances[uid][0]["balance_amount"]["amount"] = "100.00"
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+
+    def fixed_costs() -> tuple[list[dict], list[dict]]:
+        attributes = hass.states.get("sensor.household_money_health").attributes
+        return (
+            [s for s in attributes["signals"] if s["key"].startswith("fixed_costs")],
+            [a for a in attributes["advice"] if a["key"] == "cover_fixed_costs"],
+        )
+
+    assert fixed_costs() == ([{"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}}], [])
+    # A bill of 400 on the 28th, before the salary: 300 − 130 − 400.
+    await add_subentry(hass, "fixed_cost", "Course", match="Course", day=28, amount=400.0)
+    assert fixed_costs() == (
+        [{"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1880, "count": 6}}],
+        [{"key": "cover_fixed_costs", "params": {"amount": 230, "to_keep": 1880}}],
+    )
+
+
 async def test_diagnostics_keep_the_household_out(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:

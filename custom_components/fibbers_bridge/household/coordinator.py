@@ -285,7 +285,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 next_payday=max(d.period.next_payday, tomorrow),
                 fixed_open=fixed_costs.summary(d.dues)["to_keep"],
                 fixed_open_count=sum(1 for due in d.dues if due.unpaid),
-                current=plan.inputs.available - plan.inputs.spent_today,
+                fixed_short=day_budget.shortfall(plan.inputs),
                 withdrawn=-sum(a for day, a in d.flows if a < 0 and day >= d.period.start),
                 late=[health.Late(i.person, (today - i.next_date).days) for i in d.incomes if i.late],
             )

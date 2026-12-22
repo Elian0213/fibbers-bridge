@@ -49,7 +49,7 @@ class Inputs:
     next_payday: date
     fixed_open: float  # fixed costs still due this period
     fixed_open_count: int
-    current: float  # what the current accounts hold
+    fixed_short: float  # what the current accounts miss for them, with the income due in time
     withdrawn: float  # taken out of savings this period
     late: Sequence[Late] = ()
     last_week_spent_budgeted: float | None = None  # on days that had a budget; None: all spending
@@ -100,7 +100,7 @@ def savings(i: Inputs) -> Signal | None:
 
 
 def fixed_costs(i: Inputs) -> Signal:
-    if i.fixed_open <= i.current:
+    if i.fixed_short <= 0:
         return _signal("ok", "fixed_costs_covered", amount=money(i.fixed_open))
     return _signal("bad", "fixed_costs_open", amount=money(i.fixed_open), count=i.fixed_open_count)
 
@@ -138,11 +138,9 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     over_today = -i.today_left if i.today_left is not None else 0.0
     overspent = max(over_week, over_today)
     candidates: list[Advice] = []
-    if i.fixed_open > i.current:
-        missing = i.fixed_open - i.current
-        candidates.append(
-            (missing, "cover_fixed_costs", {"amount": money(missing), "to_keep": money(i.fixed_open)})
-        )
+    if i.fixed_short > 0:
+        cover = {"amount": money(i.fixed_short), "to_keep": money(i.fixed_open)}
+        candidates.append((i.fixed_short, "cover_fixed_costs", cover))
     if overspent > 0:
         candidates.append((overspent, "max_per_day", keep_to))
     if i.goal is not None and i.shortfall:

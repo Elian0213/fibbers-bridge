@@ -347,3 +347,13 @@ def test_the_daily_budgets_add_up_to_what_is_free(
     in_hand = available - spent + sum(i.amount for i in incomes) - 60 - 40
     assert free == pytest.approx(max(0, in_hand), abs=0.15)
     assert after == sorted(after)
+
+
+def test_bills_are_short_only_when_the_money_comes_too_late() -> None:
+    bills = (_bill("2026-12-18", 10, "late"), _bill("2027-01-10", 700))
+    assert db.shortfall(_until_18_jan(200, (SALARY,), dues=bills)) == 0
+    # The same bill the day before the salary, with 50 of the 200 spent today.
+    early = (_bill("2026-12-18", 10, "late"), _bill("2027-01-08", 700))
+    assert db.shortfall(_until_18_jan(200, (SALARY,), dues=early, spent_today=50)) == 560
+    # On payday itself the salary pays it.
+    assert db.shortfall(_until_18_jan(200, (SALARY,), dues=(_bill("2027-01-09", 700),))) == 0

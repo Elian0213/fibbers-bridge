@@ -26,6 +26,9 @@ All notable changes to this project are documented here. This project adheres to
   period's money is now spread evenly, without spending an income before it's in
   or money a later bill needs. `explanation_params.date` is the income that raises
   the budget, else the period's end.
+- **Money health** — `fixed_costs_open` and `cover_fixed_costs` count the income
+  that comes in before a bill is due. They only show when the current accounts
+  would drop below zero on a due date, and the advice's `amount` is that shortfall.
 - **Day budget** — the days after today no longer also get what today leaves
   unspent. Today's `left` plus the budgets until the next income now add up to
   what is left; spending beyond today's budget still comes off the days after,

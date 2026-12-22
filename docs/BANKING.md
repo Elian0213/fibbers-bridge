@@ -372,8 +372,12 @@ any warning, else `good`.
 | Last week under / over its budget | ok / warn, bad when over by more than a quarter |
 | Today over | warn |
 | Savings on track / behind the goal | ok / warn, bad when short by more than a quarter of the goal |
-| Fixed costs covered / open | ok / bad when the current accounts can't pay the fixed costs still due |
+| Fixed costs covered / open | ok / bad when a fixed cost comes before the money for it |
 | An income late | warn, bad after a week |
+
+Whether the fixed costs are covered goes by date: what the current accounts hold,
+each income on its day and each fixed cost on its due date (a late one today). Only
+when that drops below zero is there a shortfall, and it's the amount to cover.
 
 Advice is two or three items, the largest amount at stake first: cover the fixed
 costs, keep to a daily amount until a date, save on payday, stop taking money
