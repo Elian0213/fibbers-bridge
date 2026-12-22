@@ -3,7 +3,10 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.13.0] — 2026-12-22
+
+The day budget explains itself: one sum from what comes in to the amount per day.
+Fibbers 2.7.0 shows it under "Why this amount?". No action is needed from 0.12.0.
 
 ### Added
 
