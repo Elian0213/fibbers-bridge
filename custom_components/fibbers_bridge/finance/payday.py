@@ -23,7 +23,7 @@ from typing import Any
 # doesn't start a new period.
 MIN_PERIOD_DAYS = 12
 
-SHIFTS = ("previous", "next", "none")
+SHIFTS = ("auto", "previous", "next", "none")
 DECEMBER_WEEKDAYS = ("none", "friday")
 
 HolidayCheck = Callable[[date], bool]
@@ -39,7 +39,8 @@ class PaydayRule:
 
     `day` of the month (clamped to the month's length). A weekend day or holiday
     moves it to the working day before (`previous`) or after (`next`), or not at
-    all (`none`). December can use another day (`december_day`, 0 = `day`) and
+    all (`none`); `auto` leaves that to the salaries that came (`income.learned`) and
+    is `previous` until they say something. December can use another day (`december_day`, 0 = `day`) and
     `december_weekday="friday"`: the last Friday on or before that day.
     """
 

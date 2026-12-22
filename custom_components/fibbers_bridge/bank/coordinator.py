@@ -698,12 +698,13 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             key=lambda i: i.tx["d"],
         )
         salary_days = [date.fromisoformat(i.tx["d"]) for i in salaries]
+        own = income.expected(self.income_rules[0], (i.tx for i in salaries), today, self.is_holiday)
         period = payday.current_period(
             today,
             salary_days,
             override=self._override(),
             fallback_day=self.payday_day(),
-            rule=self.payday_rule,
+            rule=own.payday if own else self.payday_rule,
             is_holiday=self.is_holiday,
         )
         self._view = _View(today=today, pairs=pairs, period=period)

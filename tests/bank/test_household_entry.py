@@ -328,7 +328,7 @@ async def test_an_existing_household_gets_the_corrected_keywords(hass: HomeAssis
         ],
     )
     await setup(hass, entry)
-    assert old.minor_version == 3
+    assert old.minor_version == 4
     keywords = {s.data["key"]: s.data["keywords"] for s in subentries(hass, "category")}
     assert keywords["vaste_lasten"] == ["ziggo*", "essent", "my bill"]
     assert keywords["uitjes"] == ["cinema", "ziggo dome*", "ziggodome*", "disneyland*", "disney on ice", "gemeentemuseum*"]

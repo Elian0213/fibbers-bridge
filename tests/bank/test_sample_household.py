@@ -105,6 +105,22 @@ async def test_what_the_banks_have_reported(
     assert (budget(hass)["reported_until"], budget(hass)["yesterday"]) == (None, None)
 
 
+@pytest.mark.parametrize(("december", "june"), [("2030-12-20", "2031-06-20"), ("2030-12-21", "2031-06-21")])
+async def test_a_payday_in_the_weekend_stays_there_when_one_came_in_a_weekend(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory, december: str, june: str
+) -> None:
+    """Both the 21st of December and the 21st of June are a Saturday."""
+    freezer.move_to(sample.NOW)
+    fake_client.transactions = sample.payments()
+    fake_client.transactions["uid-sam"][0] = raw(1710, december, "Harbor Cafe", text="Wages")
+    fake_client.balances = sample.balances()
+    await setup(hass, sample.add_entries(hass, pem))
+    paydays = [row["date"] for row in savings(hass)["paydays_remaining"]]
+    assert [day for day in paydays if day.startswith("2031-06")] == [june]
+    # What is saved on payday moves with it.
+    assert [move["date"] for move in savings(hass)["plan"] if move["date"].startswith("2031-06")] == [june]
+
+
 async def test_an_income_is_expected_until_it_is_in(hass: HomeAssistant, household) -> None:
     assert {(i["person"], i["kind"], i["next_date"]): i["expected"] for i in budget(hass)["incomes"]} == {
         ("Sam", "salary", "2031-03-21"): True,

@@ -832,7 +832,7 @@
           "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name.",
           "income_match": "Incoming payments whose counterparty or description contains one of these are this person's salary. Use the employer's name when salary arrives in the joint account.",
           "payday_day": "Day of the month the salary is due. Predicts the next one.",
-          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
+          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself. What the last salaries did: the day itself once one came on such a day, else the working day before.",
           "december_day": "Another day for December, for example 19; 0 uses the payday above.",
           "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
           "income_min_gap_days": "A payment this soon after the salary (holiday pay, a correction) belongs to it, and the next salary is expected at least this many days later.",
@@ -896,6 +896,7 @@
     },
     "payday_shift": {
       "options": {
+        "auto": "What the last salaries did",
         "previous": "The working day before",
         "next": "The working day after",
         "none": "Keep the day"

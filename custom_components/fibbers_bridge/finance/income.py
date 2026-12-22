@@ -31,7 +31,7 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from .classify import Classified
+from .classify import Classified, counterparty
 from .kinds import money
 from .payday import (
     DEFAULT_RULE,
@@ -39,6 +39,7 @@ from .payday import (
     HolidayCheck,
     PaydayRule,
     Period,
+    is_working_day,
     next_payday_after,
     no_holidays,
     pay_period,
@@ -50,6 +51,7 @@ from .rules import longest_match, matches_any
 KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
 MEDIAN_OF = 6
+LEARN_FROM = 6  # the last salaries of an employer
 # A salary payment opens a household period only when it's at least this share of
 # the typical salary and this many days after the last one: a bonus, holiday pay
 # or an advance stays income inside the period.
@@ -172,6 +174,19 @@ def assign(
     return out
 
 
+def learned(rule: PaydayRule, salaries: Iterable[Mapping[str, Any]], is_holiday: HolidayCheck) -> PaydayRule:
+    """What to do with a payday on a weekend day or holiday when nobody chose: leave it
+    there once one of the employer's last six salaries came on such a day, else move it
+    to the working day before."""
+    paid = sorted(salaries, key=lambda tx: tx["d"])
+    if rule.shift != "auto" or not paid:
+        return rule
+    employer = counterparty(paid[-1])
+    days = [date.fromisoformat(tx["d"]) for tx in paid if counterparty(tx) == employer][-LEARN_FROM:]
+    moved = all(is_working_day(day, is_holiday) for day in days)
+    return replace(rule, shift="previous" if moved else "none")
+
+
 def expected(
     rule: IncomeRule,
     transactions: Iterable[Mapping[str, Any]],
@@ -186,6 +201,8 @@ def expected(
         paid = _per_day(matching)
         regular = set(paid)
         starts = regular_starts(sorted(paid.items()), max(rule.min_gap_days, SALARY_GAP_DAYS))
+        opening = {day.isoformat() for day in starts}
+        rule = replace(rule, payday=learned(rule.payday, (tx for tx in matching if tx["d"] in opening), is_holiday))
     else:
         paid, regular = _allowance_payments(matching, rule.min_gap_days)
         starts = salary_starts(paid, rule.min_gap_days)

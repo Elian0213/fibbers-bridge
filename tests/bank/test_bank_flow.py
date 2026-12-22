@@ -444,7 +444,7 @@ async def test_person_options_default_and_set_the_payday_rule(
     await setup(hass, entry)
     result = await _options_page(hass, entry, "person")
     defaults = {str(key): key.default() for key in result["data_schema"].schema if callable(key.default)}
-    assert defaults["payday_shift"] == "previous"
+    assert defaults["payday_shift"] == "auto"
     assert defaults["december_day"] == 0 and defaults["december_weekday"] == "none"
     assert defaults["allowance_day"] == 20 and defaults["income_amount"] == "last"
     result = await hass.config_entries.options.async_configure(
@@ -456,3 +456,25 @@ async def test_person_options_default_and_set_the_payday_rule(
     assert (entry.options["payday_day"], entry.options["december_day"]) == (23, 19)
     assert entry.options["allowance_match"] == "benefit"
     assert [r.kind for r in entry.runtime_data.income_rules] == ["salary", "allowance"]
+    # Chosen by hand, and back to what the salaries say.
+    assert entry.options["payday_shift"] == entry.runtime_data.payday_rule.shift == "previous"
+    result = await _options_page(hass, entry, "person")
+    defaults = {str(key): key.default() for key in result["data_schema"].schema if callable(key.default)}
+    assert defaults["payday_shift"] == "previous"
+    await hass.config_entries.options.async_configure(result["flow_id"], {**PERSON, "payday_shift": "auto"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.payday_rule.shift == "auto"
+
+
+@pytest.mark.parametrize(("stored", "kept"), [("previous", None), ("next", "next"), ("none", "none")])
+async def test_the_default_payday_shift_was_stored_as_if_chosen(
+    hass: HomeAssistant, entry: MockConfigEntry, stored: str, kept: str | None
+) -> None:
+    """The form of before saved every field, so *previous* doesn't say who picked it."""
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_shift": stored, "payday_day": 23})
+    await setup(hass, entry)
+    assert (entry.options.get("payday_shift"), entry.options["payday_day"], entry.minor_version) == (kept, 23, 4)
+    # From now on it does.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_shift": "previous"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.options["payday_shift"] == "previous"

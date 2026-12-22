@@ -48,7 +48,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
     """Handle a config flow for Fibbers Bridge."""
 
     VERSION = 1
-    MINOR_VERSION = 3
+    MINOR_VERSION = 4
 
     def __init__(self) -> None:
         super().__init__()

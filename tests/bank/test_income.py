@@ -257,3 +257,47 @@ def test_a_back_payment_on_a_configured_allowance() -> None:
     found = inc.expected(ALLOWANCE, paid, data.TODAY)
     assert (found.last_date, found.last_amount, found.amount) == (date(2026, 12, 15), 900, 300)
     assert found.next_date == date(2027, 1, 15)
+
+
+# --- a payday nobody moves ------------------------------------------------------------
+
+AUTO = PaydayRule(day=21, shift="auto")
+
+
+def _paid_on(*days: str, shop: str = "Employer A") -> list[dict]:
+    return [_salary(day, shop) for day in days]
+
+
+def _next(rule: PaydayRule, paid: list[dict], today: date = date(2027, 1, 25)) -> date:
+    """21 February 2027 is a Sunday."""
+    found = inc.expected(inc.IncomeRule("Person A", ("salary",), rule), paid, today, holiday)
+    assert found is not None
+    return found.next_date
+
+
+def test_a_salary_that_came_in_a_weekend_isnt_moved() -> None:
+    assert _next(AUTO, _paid_on("2026-11-20", "2026-12-21", "2027-01-21")) == date(2027, 2, 19)
+    assert _next(AUTO, _paid_on("2026-11-21", "2026-12-21", "2027-01-21")) == date(2027, 2, 21)
+
+
+def test_nor_one_that_came_on_a_holiday() -> None:
+    paid = _paid_on("2026-11-25", "2026-12-25", "2027-01-25")
+    assert _next(PaydayRule(day=28, shift="auto"), paid) == date(2027, 2, 28)
+    assert inc.expected(inc.IncomeRule("Person A", ("salary",), AUTO), paid, date(2027, 1, 26)).payday.shift == "previous"
+
+
+def test_only_the_last_six_of_the_same_employer_say_so() -> None:
+    months = ("2026-08-21", "2026-09-21", "2026-10-21", "2026-11-20", "2026-12-21", "2027-01-21")
+    assert _next(AUTO, _paid_on("2026-06-21", *months)) == date(2027, 2, 19)
+    assert _next(AUTO, [*_paid_on("2026-11-21", shop="Employer B"), *_paid_on("2026-12-21", "2027-01-21")]) == date(2027, 2, 19)
+
+
+def test_a_payday_chosen_by_hand_wins() -> None:
+    paid = _paid_on("2026-11-21", "2026-12-21", "2027-01-21")
+    assert _next(PaydayRule(day=21, shift="previous"), paid) == date(2027, 2, 19)
+    assert _next(PaydayRule(day=21, shift="next"), paid) == date(2027, 2, 22)
+
+
+def test_a_bonus_in_a_weekend_says_nothing_about_payday() -> None:
+    bonus = {**_salary("2027-01-23", "Employer A"), "a": 300.0}
+    assert _next(AUTO, [*_paid_on("2026-11-20", "2026-12-21", "2027-01-21"), bonus]) == date(2027, 2, 19)

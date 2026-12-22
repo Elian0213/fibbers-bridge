@@ -140,7 +140,7 @@
           "person_name": "Hoe deze partner wordt getoond, bijvoorbeeld bij de eigen betaalrekeningen. Leeg: de naam van de bank.",
           "income_match": "Inkomende betalingen waarvan de tegenpartij of omschrijving een van deze woorden bevat, zijn het salaris van deze persoon. Gebruik de naam van de werkgever als het salaris op de gezamenlijke rekening binnenkomt.",
           "payday_day": "Dag van de maand waarop het salaris komt. Voorspelt het volgende.",
-          "payday_shift": "Als die dag in het weekend of op een feestdag valt: de werkdag ervoor, de werkdag erna, of de dag zelf.",
+          "payday_shift": "Als die dag in het weekend of op een feestdag valt: de werkdag ervoor, de werkdag erna, of de dag zelf. Zoals de laatste salarissen: de dag zelf zodra er een op zo'n dag kwam, anders de werkdag ervoor.",
           "december_day": "Een andere dag voor december, bijvoorbeeld 19; 0 gebruikt de salarisdag hierboven.",
           "december_weekday": "Vrijdag: de laatste vrijdag op of voor de decemberdag (of de salarisdag).",
           "income_min_gap_days": "Een betaling zo kort na het salaris (vakantiegeld, een correctie) hoort erbij, en het volgende salaris wordt minstens zoveel dagen later verwacht.",
@@ -204,6 +204,7 @@
     },
     "payday_shift": {
       "options": {
+        "auto": "Zoals de laatste salarissen",
         "previous": "De werkdag ervoor",
         "next": "De werkdag erna",
         "none": "De dag zelf"

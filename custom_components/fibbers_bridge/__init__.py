@@ -17,7 +17,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
+from .const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD, OPT_PAYDAY_SHIFT
 from .runtime import bridge_data
 from .services import async_setup_services
 
@@ -70,7 +70,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             from .household.entry import async_correct_keywords  # noqa: PLC0415
 
             async_correct_keywords(hass, entry)
-        hass.config_entries.async_update_entry(entry, minor_version=3)
+    if entry.minor_version < 4:
+        options = dict(entry.options)
+        # The form stored its default with every other field; from here on it's a choice.
+        if options.get(OPT_PAYDAY_SHIFT) == "previous":
+            del options[OPT_PAYDAY_SHIFT]
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=4)
     return True
 
 
