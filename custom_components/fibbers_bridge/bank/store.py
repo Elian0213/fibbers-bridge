@@ -7,7 +7,7 @@ file, and the history, week and month views are queries on it, never bank reads.
 
 Everything runs on one dedicated thread with one connection, so no two calls
 touch it at once. The schema version is `PRAGMA user_version`; each entry of
-`MIGRATIONS` brings it one version further.
+`MIGRATIONS` brings it one version further, in one transaction.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -20,9 +20,26 @@ from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 from typing import Any, TypeVar
 
+from ..finance.dates import find_made
+
 FILENAME = "fibbers_bridge.db"
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (
+
+def _read_dates_again(conn: sqlite3.Connection) -> None:
+    """Give the payments stored with only their booking date the day they were made. The
+    time was kept without its date, so it goes when that date isn't the payment's."""
+    if "made" not in {column[1] for column in conn.execute("PRAGMA table_info(transactions)")}:
+        conn.execute("ALTER TABLE transactions ADD COLUMN made TEXT")
+    found = []
+    for row_id, booked, text in conn.execute("SELECT rowid, date, text FROM transactions").fetchall():
+        day, time = find_made(text, booked) or (None, None)
+        found.append((day and day.isoformat(), time, row_id))
+    conn.executemany("UPDATE transactions SET made = ?, time = ? WHERE rowid = ?", found)
+
+
+Step = str | Callable[[sqlite3.Connection], None]
+
+MIGRATIONS: tuple[tuple[Step, ...], ...] = (
     (
         """CREATE TABLE transactions (
             account TEXT NOT NULL,
@@ -44,6 +61,8 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     ("CREATE TABLE savings_choice (period_start TEXT PRIMARY KEY, target REAL NOT NULL)",),
     ("CREATE TABLE not_own (id TEXT PRIMARY KEY)",),
     ("CREATE TABLE budget_basis (basis TEXT PRIMARY KEY)",),
+    # Without a basis the budgets of this period are worked out again.
+    (_read_dates_again, "DELETE FROM budget_basis"),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -51,7 +70,7 @@ Rows = dict[str, dict[str, Any]]
 
 _T = TypeVar("_T")
 
-_COLUMNS = "key, date, amount, shop, text, iban, mcc, time"
+_COLUMNS = "key, date, amount, shop, text, iban, mcc, time, made"
 
 
 def _row(account: str, key: str, tx: dict[str, Any]) -> tuple[Any, ...]:
@@ -66,6 +85,7 @@ def _row(account: str, key: str, tx: dict[str, Any]) -> tuple[Any, ...]:
         tx.get("iban"),
         None if mcc is None else str(mcc),
         tx.get("t"),
+        tx.get("made"),
     )
 
 
@@ -80,6 +100,8 @@ def _tx(row: sqlite3.Row) -> dict[str, Any]:
     }
     if row["time"]:
         tx["t"] = row["time"]
+    if row["made"]:
+        tx["made"] = row["made"]
     return tx
 
 
@@ -88,8 +110,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     for number, steps in enumerate(MIGRATIONS[version:], start=version + 1):
         with conn:
-            for sql in steps:
-                conn.execute(sql)
+            conn.execute("BEGIN IMMEDIATE")  # sqlite3 doesn't start one for a change of the tables
+            for step in steps:
+                if isinstance(step, str):
+                    conn.execute(step)
+                else:
+                    step(conn)
             conn.execute(f"PRAGMA user_version = {number}")
 
 
@@ -155,7 +181,7 @@ class TransactionStore:
         with db:
             db.executemany(
                 f"INSERT OR REPLACE INTO transactions (account, {_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [_row(account, key, tx) for key, tx in rows.items()],
             )
             gone = {

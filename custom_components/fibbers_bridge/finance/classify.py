@@ -13,8 +13,9 @@ import hashlib
 import re
 from typing import Any
 
+from .dates import find_made
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
-from .merchants import SAVINGS_RE, clean_name, parse_time, savings_key, savings_number
+from .merchants import SAVINGS_RE, clean_name, savings_key, savings_number
 from .redact import redact
 from .rules import FALLBACK_CATEGORY, Rules, matches_any
 
@@ -62,9 +63,9 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
 
     Keys: `d` booking date (ISO), `a` signed amount (negative = money out),
     `shop` counterparty name, `text` description, `iban` counterparty IBAN,
-    `mcc` merchant category code, and `t` the time (`HH:MM`) when the bank gives
-    one. Only booked transactions are kept: pending ones
-    reappear later as booked with another id and would be counted twice.
+    `mcc` merchant category code, and when it is known `made`, the day it was made,
+    with `t`, the time (`HH:MM`) on that day. Only booked transactions are kept:
+    pending ones reappear later as booked with another id and would be counted twice.
     """
     status = raw.get("status")
     if status not in (None, "BOOK"):
@@ -92,8 +93,10 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any] | None:
         "iban": counter_iban,
         "mcc": raw.get("merchant_category_code"),
     }
-    if time := parse_time(text, raw):
-        tx["t"] = time
+    if (made := find_made(text, day[:10], raw)) is not None:
+        tx["made"] = made[0].isoformat()
+        if made[1]:
+            tx["t"] = made[1]
     return tx
 
 
@@ -105,7 +108,8 @@ def _entry_reference(raw: dict[str, Any]) -> str | None:
 def transaction_key(raw: dict[str, Any], tx: dict[str, Any]) -> str:
     """`entry_reference` (stable per account), else a content hash.
 
-    Not `transaction_id`: Enable Banking says it may change between reads.
+    Not `transaction_id`: Enable Banking says it may change between reads. The hash has
+    the booking date and not `made`, or a payment that gets one later would be a new one.
     """
     if ref := _entry_reference(raw):
         return f"id:{ref}"

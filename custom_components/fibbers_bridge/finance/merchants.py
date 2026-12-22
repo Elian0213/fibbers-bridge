@@ -1,4 +1,4 @@
-"""Counterparty names: clean them, group supermarkets, find times and savings accounts.
+"""Counterparty names: clean them, group supermarkets, find savings accounts.
 
 Store brands and the savings-account pattern are options; the defaults here are
 Dutch. No Home Assistant imports; unit-tested directly.
@@ -167,32 +167,6 @@ def store_brand(name: str | None, brands: Brands = STORE_BRANDS) -> str:
         if pattern.search(low):
             return brand
     return clean_name(name)
-
-
-# --- time ------------------------------------------------------------------------
-
-# ING card payments: "… 20-12-2026 14:32 …" in the description.
-_TEXT_TIME_RE = re.compile(r"\b\d{2}[-/.]\d{2}[-/.]\d{4}\s+([01]\d|2[0-3])[:.]([0-5]\d)\b")
-_ISO_TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]([01]\d|2[0-3]):([0-5]\d)")
-_TIME_FIELDS = (
-    "booking_datetime",
-    "transaction_datetime",
-    "value_datetime",
-    "transaction_date",
-    "booking_date",
-    "value_date",
-)
-
-
-def parse_time(text: str | None, raw: dict[str, Any] | None = None) -> str | None:
-    """`HH:MM` of a transaction: a datetime field from the bank, else the description."""
-    for key in _TIME_FIELDS:
-        value = (raw or {}).get(key)
-        if isinstance(value, str) and (match := _ISO_TIME_RE.match(value)):
-            return f"{match[1]}:{match[2]}"
-    if text and (match := _TEXT_TIME_RE.search(text)):
-        return f"{match[1]}:{match[2]}"
-    return None
 
 
 # --- own savings accounts that aren't linked ------------------------------------

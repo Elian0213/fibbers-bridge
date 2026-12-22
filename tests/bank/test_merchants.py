@@ -1,4 +1,4 @@
-"""Counterparty names, store brands, times and unlinked savings accounts (made-up data)."""
+"""Counterparty names, store brands and unlinked savings accounts (made-up data)."""
 
 from __future__ import annotations
 
@@ -43,17 +43,6 @@ def test_clean_name(raw, clean) -> None:
 )
 def test_store_brand(raw, brand) -> None:
     assert m.store_brand(raw) == brand
-
-
-def test_parse_time() -> None:
-    text = "Pasvolgnr: 001 20-12-2026 14:32 Transactie: AB12C3 Term: XY0001"
-    assert m.parse_time(text) == "14:32"
-    assert m.parse_time("Betaald op 01/02/2027 09.05") == "09:05"
-    assert m.parse_time("Factuur 20-12-2026 periode 12") is None
-    assert m.parse_time("Kenmerk 20-12-2026 25:61") is None
-    # A datetime field from the bank wins over the description.
-    assert m.parse_time(text, {"transaction_date": "2026-12-20T08:15:00"}) == "08:15"
-    assert m.parse_time(None, {"booking_date": "2026-12-20"}) is None
 
 
 def test_savings_candidates() -> None:
