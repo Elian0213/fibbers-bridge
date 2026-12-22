@@ -40,6 +40,8 @@ type HouseholdConfigEntry = ConfigEntry[HouseholdCoordinator]
 
 @dataclass(slots=True)
 class HouseholdData:
+    """Everything the household's sensors and actions show."""
+
     today: date
     period: Period
     incomes: list[income.Income]
@@ -48,37 +50,20 @@ class HouseholdData:
     fixed_due: list[Due]  # this period's fixed-cost list
     due_months: dict[str, str]  # fixed-cost payment key → month it was for
     pairs: list[tuple[str, Classified]]  # (account key, classified), every bank, once
-    bounds: list[tuple[date, date]]  # household periods, oldest first; the last ends today
-    balances: dict[str, float]  # per account
+    bounds: list[tuple[date, date]]  # the household's periods, oldest first; the last ends today
+    balances: dict[str, float]
     currency: str
-    flows: list[savings.Flow]  # into savings (+) and out (−)
+    flows: list[savings.Flow]
     savings: dict[str, Any]
-    plan: day_budget.Plan
     spent: dict[date, float]  # variable spending per day
-    day_budget: dict[str, Any]  # day_budget.view for today
-    health: dict[str, Any]
+    plan: day_budget.Plan
+    # Worked out for today only, not for a past day:
+    day_budget: dict[str, Any] = field(default_factory=dict)  # day_budget.view
+    health: dict[str, Any] = field(default_factory=dict)
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)  # this period, per category
 
     def day_budget_on(self, day: date) -> dict[str, Any]:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
-
-
-@dataclass(slots=True)
-class _Derived:
-    period: Period
-    incomes: list[income.Income]
-    main: income.Income | None
-    costs: list[fixed_costs.FixedCost]
-    dues: list[Due]
-    due_months: dict[str, str]
-    pairs: list[tuple[str, Classified]]
-    bounds: list[tuple[date, date]]
-    balances: dict[str, float]
-    currency: str
-    flows: list[savings.Flow]
-    saved: dict[str, Any]
-    spent: dict[date, float]
-    plan: day_budget.Plan
 
 
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
@@ -138,31 +123,14 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _compute(self) -> HouseholdData:
         today = dt_util.now().date()
-        d = self._derive(today)
-        self._share_period(d.period)
-        self._remember(today, d.plan.budget(today))
-        plan = day_budget.plan(d.plan.inputs, self._history, self._rebuild(today, d))
-        today_view = day_budget.view(plan, today, d.spent)
-        return HouseholdData(
-            today=today,
-            period=d.period,
-            incomes=d.incomes,
-            main=d.main,
-            fixed_costs=d.costs,
-            fixed_due=d.dues,
-            due_months=d.due_months,
-            pairs=d.pairs,
-            bounds=d.bounds,
-            balances=d.balances,
-            currency=d.currency,
-            flows=d.flows,
-            savings=d.saved,
-            plan=plan,
-            spent=d.spent,
-            day_budget=today_view,
-            health=self._health(plan, today_view, d),
-            categories=self._categories(d, today),
-        )
+        data = self._derive(today)
+        self._share_period(data.period)
+        self._remember(today, data.plan.budget(today))
+        data.plan = day_budget.plan(data.plan.inputs, self._history, self._rebuild(today, data))
+        data.day_budget = day_budget.view(data.plan, today, data.spent)
+        data.health = self._health(data)
+        data.categories = self._categories(data)
+        return data
 
     def _share_period(self, period: Period) -> None:
         """Every bank's period-based numbers follow the household's period."""
@@ -172,7 +140,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         for bank in self._finance.banks.values():
             self.hass.loop.call_soon(bank.rederive)
 
-    def _rebuild(self, today: date, now: _Derived) -> dict[date, float]:
+    def _rebuild(self, today: date, now: HouseholdData) -> dict[date, float]:
         """This week's and last week's days without a kept budget, as they ended."""
         key = (today, len(now.pairs), len(now.flows), money(sum(now.balances.values())))
         if key != self._rebuilt_for:
@@ -187,9 +155,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 self._rebuilt[day] = budget
         return self._rebuilt
 
-    def _derive(self, today: date, *, as_of: bool = False) -> _Derived:
-        """Everything the household's sensors show; with `as_of`, as it stood at
-        the end of `today` (a past day): later transactions left out and the
+    def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
+        """What the household's numbers come from; with `as_of`, as it stood at the
+        end of `today` (a past day): later transactions left out and the
         balances rolled back to then."""
         config = self.config
         members = self._members()
@@ -245,58 +213,56 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
         plan = self._plan(today, period, pay_rule, incomes, costs, dues, balances, saved, spent)
-        return _Derived(
+        return HouseholdData(
+            today=today,
             period=period,
             incomes=incomes,
             main=main,
-            costs=costs,
-            dues=dues,
+            fixed_costs=costs,
+            fixed_due=dues,
             due_months=fixed_costs.due_months(costs, debits),
             pairs=list(pairs.values()),
             bounds=bounds,
             balances=balances,
             currency=currency,
             flows=flows,
-            saved=saved,
+            savings=saved,
             spent=spent,
             plan=plan,
         )
 
-    def _categories(self, d: _Derived, today: date) -> dict[str, dict[str, Any]]:
+    def _categories(self, data: HouseholdData) -> dict[str, dict[str, Any]]:
         names = account_names(self.hass)
         return classify.category_totals(
-            [item for _, item in d.pairs],
-            self._finance_categories(),
-            d.period.start,
-            d.period.last_day(today) + timedelta(days=1),
-            accounts={item.key: names.account(account) for account, item in d.pairs},
+            [item for _, item in data.pairs],
+            self.config.rules.keys,
+            data.period.start,
+            data.period.last_day(data.today) + timedelta(days=1),
+            accounts={item.key: names.account(account) for account, item in data.pairs},
         )
 
-    def _finance_categories(self) -> list[str]:
-        return self.config.rules.keys
-
-    def _health(self, plan: day_budget.Plan, view: dict[str, Any], d: _Derived) -> dict[str, Any]:
-        today = plan.inputs.today
+    def _health(self, data: HouseholdData) -> dict[str, Any]:
+        today, plan = data.today, data.plan
         tomorrow = today + timedelta(days=1)
-        last_week = view["last_week"]
+        last_week = data.day_budget["last_week"]
         return health.evaluate(
             health.Inputs(
                 last_week_left=last_week["left"],
                 last_week_budget=last_week["budget"],
                 last_week_days_over=last_week["days_over"],
                 last_week_days_compared=last_week["days_compared"],
-                today_left=view["today"]["left"],
+                today_left=data.day_budget["today"]["left"],
                 per_day=plan.budget(tomorrow) or 0.0,
                 until=plan.segment(tomorrow).end,
-                goal=d.saved["goal"],
-                shortfall=d.saved["shortfall"],
-                needed_per_payday=d.saved["needed_per_payday"],
-                next_payday=max(d.period.next_payday, tomorrow),
-                fixed_open=fixed_costs.summary(d.dues)["to_keep"],
-                fixed_open_count=sum(1 for due in d.dues if due.unpaid),
+                goal=data.savings["goal"],
+                shortfall=data.savings["shortfall"],
+                needed_per_payday=data.savings["needed_per_payday"],
+                next_payday=max(data.period.next_payday, tomorrow),
+                fixed_open=fixed_costs.summary(data.fixed_due)["to_keep"],
+                fixed_open_count=sum(1 for due in data.fixed_due if due.unpaid),
                 fixed_short=day_budget.shortfall(plan.inputs),
-                withdrawn=-sum(a for day, a in d.flows if a < 0 and day >= d.period.start),
-                late=[health.Late(i.person, (today - i.next_date).days) for i in d.incomes if i.late],
+                withdrawn=-sum(a for day, a in data.flows if a < 0 and day >= data.period.start),
+                late=[health.Late(i.person, (today - i.next_date).days) for i in data.incomes if i.late],
             )
         )
 
