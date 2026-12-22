@@ -1,17 +1,8 @@
 """Philips Ambilight → RGB light mirroring.
 
-The TV computes, per frame, the colour of every Ambilight LED zone from whatever
-is on screen (any HDMI source — a games console included). We read those zones
-off the local JointSpace API, average them to a single RGB, and relay that to a
-target light. Home Assistant's core `philips_js` integration won't surface these
-values, so the bridge reads them itself via ha-philipsjs.
-
-Split into three parts:
-
-* pure helpers (`average_zones`, `colour_changed`) — no I/O, unit-tested;
-* `AmbilightSource` — one paired TV, knows how to read a colour and probe;
-* `AmbilightSync` — a running loop binding a source to a target light, throttled
-  and dead-banded, broadcasting each colour to websocket subscribers.
+The TV works out the colour of every Ambilight LED from what's on screen. An
+`AmbilightSource` (one paired TV) reads those over JointSpace and averages them; an
+`AmbilightSync` relays the changes to a light and to websocket subscribers.
 """
 
 from __future__ import annotations
@@ -53,14 +44,8 @@ RGB = tuple[int, int, int]
 
 
 def average_zones(layers: Mapping[str, Any] | None) -> RGB | None:
-    """Average every Ambilight LED into one RGB.
-
-    JointSpace returns nested `{"layer1": {"left": {"0": {"r","g","b"}, ...},
-    "top": {...}, ...}, ...}`. We walk every layer → side → pixel and take the
-    mean of each channel. Returns None when there are no pixels (e.g. Ambilight
-    off, or a non-Ambilight set), so callers can distinguish "black" from "no
-    data".
-    """
+    """The mean RGB of `{"layer1": {"left": {"0": {"r", "g", "b"}}}}`; None without
+    pixels (Ambilight off), which isn't black."""
     pixels = list(_pixels(layers))
     if not pixels:
         return None
@@ -83,12 +68,7 @@ def _pixels(layers: Mapping[str, Any] | None) -> Iterable[RGB]:
 
 
 def colour_changed(old: RGB | None, new: RGB, deadband: int = DEFAULT_DEADBAND) -> bool:
-    """True if `new` differs from `old` by at least `deadband` on any channel.
-
-    This is the dead-band that stops us hammering the bulb with sub-perceptible
-    changes — the difference between a strip that tracks the screen and one that
-    drops off Wi-Fi mid-movie.
-    """
+    """True if `new` differs from `old` by at least `deadband` on any channel."""
     if old is None:
         return True
     return any(abs(a - b) >= deadband for a, b in zip(old, new))
@@ -123,11 +103,9 @@ class AmbilightSource:
         self.entry_id = entry_id
         self.host: str = data[CONF_HOST]
         system = data.get(CONF_SYSTEM) or {}
-        # Kept whole: it carries `featuring.jsonfeatures`, which says what the TV
-        # claims its API offers. The client only populates its own copy after a
-        # `getSystem()` we never make, so this is the reliable source.
+        # Whole, for `featuring.jsonfeatures`: the client only has its own copy after
+        # a getSystem() we never make.
         self.system: Mapping[str, Any] = system
-        # A friendly, stable name for logs / the source list / the sensor.
         self.name: str = system.get("name") or f"Philips TV ({self.host})"
         self.model: str | None = system.get("model")
         self._client = _build_client(data)
@@ -148,12 +126,7 @@ class AmbilightSource:
 
     @property
     def client(self) -> Any:
-        """The underlying ha-philipsjs client.
-
-        Exposed so `tvprobe` can question the TV directly about endpoints the
-        library gates behind a feature advertisement. Read-only use only — the
-        sync loop owns this client's transport state.
-        """
+        """The ha-philipsjs client; the sync loop owns its transport state."""
         return self._client
 
     async def async_close(self) -> None:
@@ -212,11 +185,7 @@ class AmbilightSource:
         return color
 
     async def probe(self, mode: str = DEFAULT_MODE) -> dict[str, Any]:
-        """One-shot diagnostic read: raw payload + computed colour + topology.
-
-        Surfaced as the `ambilight_probe` service so a user can confirm pairing
-        and see live values without wiring up a light first.
-        """
+        """One read with the raw payload, the colour and the topology."""
         result: dict[str, Any] = {"host": self.host, "name": self.name, "mode": mode}
         try:
             await self.ensure_transport()

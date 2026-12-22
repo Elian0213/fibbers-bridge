@@ -1,8 +1,7 @@
 """Send remote key sequences to the TV, server-side with exact timing.
 
-Prefers the core `philips_js` remote (`remote.send_command`) when that integration
-is set up for the same host — that's the transport proven to work today — and
-falls back to the bridge's own paired ha-philipsjs client.
+Uses core's `philips_js` remote when that integration has the same host, else the
+bridge's own ha-philipsjs client.
 """
 
 from __future__ import annotations

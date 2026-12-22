@@ -1,7 +1,6 @@
-"""Pure probe-journal helpers — markdown export and macro extraction.
+"""The probe journal as markdown, and its keys as macro steps.
 
-Kept free of Home Assistant so the rendering and promotion rules can be tested
-without a running instance.
+No Home Assistant imports; unit-tested directly.
 """
 
 from __future__ import annotations

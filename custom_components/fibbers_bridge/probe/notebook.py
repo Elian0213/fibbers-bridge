@@ -1,14 +1,10 @@
-"""The probe journal — record a stimulus and what a human saw, in one action.
-
-Firing and recording are the same call (`probe_fire`), so an observation can never
-be lost to a forgotten note. Notebooks persist via HA's Store; entries stream to
-subscribed cards.
+"""The probe journal: `fire` sends a stimulus and records it in one call, a person
+adds what they saw. Notebooks are kept in a Store and stream to subscribed cards.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from pathlib import Path
 import re
 import time
@@ -26,9 +22,6 @@ from ..philips import jointspace, remote
 from ..philips.ambilight import get_source
 from ..runtime import bridge_data
 from . import export
-
-_LOGGER = logging.getLogger(__name__)
-
 
 MACRO_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 
