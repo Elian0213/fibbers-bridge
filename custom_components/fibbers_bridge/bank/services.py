@@ -52,7 +52,7 @@ async def _transactions(hass: HomeAssistant, data: dict[str, Any], context: Cont
     """From start_date (default: the pay period's start, or all history with a
     limit) to end_date (default today), newest first; `before` pages back."""
     limit = data.get("limit")
-    rows: list[dict[str, Any]] = []
+    found: dict[str, dict[str, Any]] = {}  # by id: a joint account two banks link comes from both
     for bank in loaded_banks(hass, data.get("entry_id")):
         start = data.get("start_date")
         if start is None and not limit:
@@ -60,8 +60,9 @@ async def _transactions(hass: HomeAssistant, data: dict[str, Any], context: Cont
         end = data.get("end_date") or dt_util.now().date()
         if start is not None and end < start:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="end_before_start")
-        rows.extend(bank.transactions(start, end, account=data.get("account")))
-    rows.sort(key=txview.sort_key, reverse=True)
+        for row in bank.transactions(start, end, account=data.get("account")):
+            found.setdefault(row["id"], row)
+    rows = sorted(found.values(), key=txview.sort_key, reverse=True)
     try:
         page, more = txview.page(rows, limit or len(rows) or 1, data.get("before"))
     except KeyError as err:

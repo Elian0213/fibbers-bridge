@@ -37,6 +37,9 @@ All notable changes to this project are documented here. This project adheres to
   option, by default the last payment, instead of always the median of the last
   six: a new monthly amount counts from its first payment. A back payment, by its
   description, doesn't become the amount to expect.
+- **`bank_transactions`** — without `entry_id`, a joint account linked through two
+  banks returned each payment twice. Every `id` now comes back once, and `limit`,
+  `before` and `has_more` count it once.
 - **Day budget** — the days after today no longer also get what today leaves
   unspent. Today's `left` plus the budgets until the period ends now add up to
   `period_flow.free`; spending beyond today's budget still comes off the days after,

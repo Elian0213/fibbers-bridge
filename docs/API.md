@@ -353,7 +353,7 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 
 | Field | |
 | --- | --- |
-| `id` | stable per transaction (16 hex characters), for paging, keys and `set_category` |
+| `id` | stable and unique per transaction (16 hex characters, made from the account and the bank's reference), for paging, keys and `set_category` |
 | `date`, `time` | booking date; `time` is `HH:MM` when the bank or the description gives one, else null |
 | `amount` | signed: negative is money out |
 | `currency` | the account's |
@@ -730,6 +730,7 @@ each account's reads today, by account name; it resets at midnight.
 
 → `{ transactions: [item, …], has_more }`, newest first, items as
 [above](#transaction-item). Page back by passing the last row's `id` as `before`.
+Each transaction comes back once, also on a joint account that two banks link.
 
 ```js
 const first = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100 });

@@ -203,6 +203,40 @@ async def test_websocket_is_open_to_any_user(
     assert reply["success"] and len(reply["result"]["transactions"]) == 2
 
 
+async def test_an_account_two_banks_link_comes_back_once(hass: HomeAssistant, pem: str, fake_bank, freezer) -> None:
+    """Two equal payments on one day are two transactions; both logins see both."""
+    freezer.move_to(NOW)
+    fake_bank.transactions["uid-joint"] += [data.raw(-50, SALARY_DAY, "Landlord", ref=ref) for ref in ("r1", "r2")]
+    joint = {"account_roles": {"hash-joint": "joint"}}
+    a = bank_entry("a", "Bank A", [data.ACCOUNT_A, data.ACCOUNT_JOINT], pem, person_name="Person A", **joint)
+    b = bank_entry("b", "Bank B", [data.ACCOUNT_B, data.ACCOUNT_JOINT], pem, person_name="Person B", **joint)
+    a.add_to_hass(hass)
+    b.add_to_hass(hass)
+    await hass.config_entries.async_setup("entry-a")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    async def ask(**fields) -> dict:
+        return await hass.services.async_call(
+            "fibbers_bridge", "bank_transactions", fields, blocking=True, return_response=True
+        )
+
+    everything = await ask(limit=100)
+    ids = [t["id"] for t in everything["transactions"]]
+    assert len(ids) == len(set(ids)) == sum(len(rows) for rows in fake_bank.transactions.values())
+    assert [t["amount"] for t in everything["transactions"]].count(-50) == 2
+    # A page at a time gives the same list.
+    paged: list[str] = []
+    more = True
+    while more:
+        page = await ask(limit=3, **({"before": paged[-1]} if paged else {}))
+        paged += [t["id"] for t in page["transactions"]]
+        more = page["has_more"]
+    assert paged == ids
+    for entry in ("entry-a", "entry-b"):
+        rows = (await ask(entry_id=entry, limit=100))["transactions"]
+        assert sum(t["account"] == "Joint" for t in rows) == len(fake_bank.transactions["uid-joint"])
+
+
 # --- pure ---------------------------------------------------------------------------
 
 
