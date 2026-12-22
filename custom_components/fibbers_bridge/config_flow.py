@@ -1,14 +1,8 @@
-"""Config flow for Fibbers Bridge.
+"""Config flow for Fibbers Bridge: the menu, the Philips TV and the plain services entry.
 
-Two kinds of entry share this flow:
-
-* the **base bridge** (no data) — registers the reusable services/websocket
-  commands. Adding it is a one-click confirm, as before.
-* a **Philips Ambilight TV source** (carries host + paired credentials) — reads
-  the colours the TV derives from whatever is on screen and lets a light mirror
-  them. Pairing is a PIN handshake modelled on core's `philips_js` config flow
-  (which is where this JointSpace pairing dance was first written): connect →
-  the TV shows a PIN → type it back → store the granted username/password.
+A Philips TV pairs like core's `philips_js`: connect, the TV shows a PIN, type it
+back, keep the username and password it grants. The bank's steps are in
+bank/config_flow.py, the household's in household/config_flow.py.
 """
 
 from __future__ import annotations
@@ -19,34 +13,45 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_PIN,
-    CONF_USERNAME,
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
 )
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PIN, CONF_USERNAME
 from homeassistant.core import callback
 
+from .bank.config_flow import BankFlowMixin, BankOptionsFlow
 from .const import (
     API_VERSIONS,
     CONF_API_VERSION,
+    CONF_KIND,
     CONF_SECURED_TRANSPORT,
     CONF_SYSTEM,
     DOMAIN,
+    KIND_BANK,
+    KIND_HOUSEHOLD,
     PAIR_APP_ID,
     PAIR_APP_NAME,
 )
+from .household.config_flow import HouseholdFlowMixin, HouseholdOptionsFlow
+from .household.subentry_flow import SUBENTRY_FLOWS
 
 _LOGGER = logging.getLogger(__name__)
 
+OPTIONS_FLOWS: dict[str, type[OptionsFlow]] = {KIND_BANK: BankOptionsFlow, KIND_HOUSEHOLD: HouseholdOptionsFlow}
 
-class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
+
+class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Fibbers Bridge."""
 
     VERSION = 1
+    MINOR_VERSION = 3
 
     def __init__(self) -> None:
+        super().__init__()
         self._hub: Any = None
         self._pair_state: dict[str, Any] = {}
         self._host: str | None = None
@@ -62,16 +67,31 @@ class FibbersBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Let the user add the base bridge or a Philips Ambilight TV."""
+        """The menu of entry kinds."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=["bridge", "philips"],
+            menu_options=["bank", "household", "philips", "bridge"],
         )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return OPTIONS_FLOWS[config_entry.data[CONF_KIND]]()
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        return config_entry.data.get(CONF_KIND) in OPTIONS_FLOWS
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
+        return SUBENTRY_FLOWS if config_entry.data.get(CONF_KIND) == KIND_HOUSEHOLD else {}
 
     async def async_step_bridge(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create the single base bridge entry (services + websocket commands)."""
+        """The plain services entry, once."""
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title="Fibbers Bridge", data={})

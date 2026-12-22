@@ -6,7 +6,9 @@
         "description": "What do you want to add?",
         "menu_options": {
           "bridge": "Fibbers Bridge (reusable services)",
-          "philips": "Philips Ambilight TV (colour source)"
+          "philips": "Philips Ambilight TV (colour source)",
+          "bank": "Bank (Enable Banking, for the finance cards)",
+          "household": "Household (shared settings and sensors)"
         }
       },
       "philips": {
@@ -22,21 +24,80 @@
         "data": {
           "pin": "PIN"
         }
+      },
+      "bank": {
+        "title": "Connect a bank through Enable Banking",
+        "description": "Register a **Production** application in the Enable Banking Control Panel ({control_panel_url}), activate it by linking your own accounts, and add this exact redirect URL to its allowed redirect URLs:\n\n`{redirect_url}`\n\nThen enter the application ID and upload the private key (`.pem`) the Control Panel downloaded. The key stays in Home Assistant. Step-by-step guide: {docs_url}",
+        "data": {
+          "application_id": "Application ID",
+          "key_file": "Private key (.pem)",
+          "redirect_url": "Redirect URL"
+        },
+        "data_description": {
+          "application_id": "Shown under your application in the Control Panel (a UUID).",
+          "key_file": "The file named after the application ID, saved when you registered it.",
+          "redirect_url": "Leave as is unless you registered your own Home Assistant address ending in /auth/external/callback."
+        }
+      },
+      "bank_country": {
+        "title": "Where is your bank?",
+        "data": {
+          "country": "Country",
+          "psu_type": "Account type"
+        }
+      },
+      "bank_aspsp": {
+        "title": "Choose your bank",
+        "description": "Next you'll be sent to the bank to approve read-only access to balances and transactions. Use the same accounts you linked in the Control Panel.",
+        "data": {
+          "aspsp": "Bank"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew bank access",
+        "description": "Access to {bank} has ended or is about to (banks allow it for 90-180 days at a time). Continue to approve it at the bank again; your history and settings stay."
+      },
+      "bank_auth": {
+        "title": "Approve at your bank",
+        "description": "A new tab opens at your bank. Approve read-only access there; this dialog continues when the bank sends you back."
+      },
+      "household": {
+        "title": "Household",
+        "description": "The household: what every bank entry shares — the goal, the rules and categories, and the household's sensors. Added on its own with the first bank."
       }
     },
     "error": {
       "cannot_connect": "Couldn't reach the TV's JointSpace API. Check the IP address and that the TV is on.",
-      "invalid_pin": "That PIN didn't match what's on the TV. Try again."
+      "invalid_pin": "That PIN didn't match what's on the TV. Try again.",
+      "invalid_key": "That isn't a usable private key. Upload the unencrypted RSA .pem file the Control Panel gave you when you registered the application.",
+      "invalid_auth": "Enable Banking didn't accept this application ID with this key. Check that they belong together.",
+      "redirect_not_allowed": "This redirect URL isn't in the application's allowed redirect URLs. Add it in the Control Panel (Edit application), then try again.",
+      "app_inactive": "The application isn't active yet. In the Control Panel, use \"Activate by linking accounts\" and link your own accounts first.",
+      "no_banks": "Enable Banking offers no banks for this country and account type.",
+      "redirect_invalid": "Use the My Home Assistant redirect (the default), or your own Home Assistant's /auth/external/callback over HTTPS. The bank sends a one-time code to this address.",
+      "bank_cannot_connect": "Couldn't reach Enable Banking. Try again later."
     },
     "abort": {
       "already_configured": "Already set up.",
-      "pairing_failure": "Pairing with the TV failed. Make sure it's on and try again."
+      "pairing_failure": "Pairing with the TV failed. Make sure it's on and try again.",
+      "auth_start_failed": "The bank authorisation couldn't start: {error}",
+      "bank_rejected": "The bank didn't grant access ({error}). Start again to retry.",
+      "session_failed": "Access was approved, but the session couldn't be created: {error}",
+      "no_accounts": "The bank returned no accounts. In restricted mode only the accounts you linked in the Control Panel are available: link them there, then try again.",
+      "oauth_unsupported": "This Home Assistant version doesn't provide the OAuth callback this flow needs.",
+      "reauth_unsupported": "Only bank entries can be re-authorised.",
+      "reauth_key_invalid": "The stored application key is no longer accepted. Remove this bank and add it again with a valid key.",
+      "reauth_successful": "Bank access renewed.",
+      "reauth_wrong_accounts": "The bank returned none of this entry's accounts: that looks like a different login. Re-authorise with the login you set the bank up with, or add the other login as a new bank."
+    },
+    "progress": {
+      "bank_auth": "Approve access in the tab that just opened, at your bank. This dialog continues by itself when you're sent back to Home Assistant."
     }
   },
   "services": {
     "atv_swipe": {
       "name": "Apple TV swipe",
-      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol.",
+      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol. Start a horizontal swipe well in from the edge it moves away from (400 to 1000, not 100 to 900).",
       "fields": {
         "device_id": {
           "name": "Apple TV",
@@ -432,6 +493,843 @@
           "name": "Arguments spec",
           "description": "Optional macro argument spec."
         }
+      }
+    },
+    "bank_refresh": {
+      "name": "Bank refresh",
+      "description": "Read balances and transactions from the bank now, outside the schedule. Admin only, at most once an hour: banks may refuse more than 4 automatic reads a day per account (PSD2).",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        }
+      }
+    },
+    "bank_transactions": {
+      "name": "Bank transactions",
+      "description": "Return the stored transactions with their category and kind (spend, refund, own, savings, salary, extra_income), time and account.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        },
+        "start_date": {
+          "name": "From",
+          "description": "First day (default: the pay period's start, or all history with a limit)."
+        },
+        "end_date": {
+          "name": "To",
+          "description": "Last day (default: today)."
+        },
+        "account": {
+          "name": "Account",
+          "description": "Only this account: the last digits of its IBAN, or its uid."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "At most this many, newest first."
+        },
+        "before": {
+          "name": "Before",
+          "description": "Only transactions older than this date, or after the transaction with this id (paging)."
+        },
+        "search": {
+          "name": "Search",
+          "description": "In the shop, the category or as an amount (11, 11.36 or 11,36)."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Only this category, by its key."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "Only expenses, income, transfers or reimbursements."
+        },
+        "line": {
+          "name": "Line",
+          "description": "Only the payments behind this line of the day budget's calculation."
+        },
+        "person": {
+          "name": "Person",
+          "description": "With a line: whose."
+        },
+        "name": {
+          "name": "Allowance",
+          "description": "With a line: which allowance, by its key."
+        },
+        "question": {
+          "name": "Question",
+          "description": "Only the payments behind this question, by its id from bank_account_questions."
+        }
+      }
+    },
+    "bank_query": {
+      "name": "Bank query",
+      "description": "Sum transactions over a range, filtered and grouped by up to two dimensions. Spending counts positive, refunds negative.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry's accounts (default: all)."
+        },
+        "range": {
+          "name": "Range",
+          "description": "A pay period (period: 0 is this one, -1 the one before), the last N days or months, or a start and end date. Default: this pay period."
+        },
+        "kinds": {
+          "name": "Kinds",
+          "description": "Any of spend, refund, own, savings, salary, extra_income (default: spend and refund)."
+        },
+        "categories": {
+          "name": "Categories",
+          "description": "Only these categories."
+        },
+        "exclude_categories": {
+          "name": "Leave out categories",
+          "description": "Not these categories."
+        },
+        "accounts": {
+          "name": "Accounts",
+          "description": "Only these accounts: key, uid or the last digits of the IBAN."
+        },
+        "search": {
+          "name": "Search",
+          "description": "Text in the counterparty or description, any case."
+        },
+        "group_by": {
+          "name": "Group by",
+          "description": "Up to two of day, week, month, period, category, shop, store, account, kind."
+        },
+        "order": {
+          "name": "Order",
+          "description": "total (largest first) or key."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "At most this many rows."
+        },
+        "month_basis": {
+          "name": "Month basis",
+          "description": "paid (default): group month by booking date. due: a fixed cost's payment by the month it was for."
+        },
+        "sign": {
+          "name": "Sign",
+          "description": "flow (default): as booked. saved: transfers into savings count positive."
+        },
+        "fill": {
+          "name": "Fill",
+          "description": "Add a zero row for every day, week, month or period in the range without transactions."
+        }
+      }
+    },
+    "bank_budget": {
+      "name": "Bank budget",
+      "description": "The household's pay period and savings goal, optionally for another goal amount or date, with what-if projections per daily amount.",
+      "fields": {
+        "goal_amount": {
+          "name": "Goal",
+          "description": "Instead of the configured goal; 0 for none."
+        },
+        "goal_date": {
+          "name": "Goal date",
+          "description": "Instead of the configured goal date; after today."
+        },
+        "per_day": {
+          "name": "What-if per day",
+          "description": "Daily spending amounts to project to the goal date (up to 10)."
+        }
+      }
+    },
+    "bank_preview": {
+      "name": "Preview an amount",
+      "description": "What spending an amount today, or still saving one this pay period, does to the day budget. Nothing changes. Give one of the two.",
+      "fields": {
+        "spend": {
+          "name": "Spend",
+          "description": "What something costs."
+        },
+        "save": {
+          "name": "Save",
+          "description": "Still to move to savings before the next payday."
+        }
+      }
+    },
+    "bank_periods": {
+      "name": "Bank periods",
+      "description": "Income, fixed costs, variable spending, savings and categories per household pay period, oldest first.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry's accounts (default: all)."
+        },
+        "count": {
+          "name": "Periods",
+          "description": "How many, up to 13 (default 6)."
+        }
+      }
+    },
+    "bank_accounts": {
+      "name": "Bank accounts",
+      "description": "Return the accounts with their balances, including own savings accounts that transfers name but that aren't linked, and which one holds the savings goal.",
+      "fields": {
+        "entry_id": {
+          "name": "Bank",
+          "description": "Only this bank entry (default: all)."
+        }
+      }
+    },
+    "bank_day_budget": {
+      "name": "Bank day budget",
+      "description": "The household's day budget as a date sees it: that day, the next, the week after it and the week before, with how it's worked out.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "Default today. Earlier days show the budget as it was then."
+        }
+      }
+    },
+    "bank_savings": {
+      "name": "Bank savings",
+      "description": "The household's savings: the balance, in and out per month, and each withdrawal with what it was probably for (the largest spending in the three days after it).",
+      "fields": {
+        "months": {
+          "name": "Months",
+          "description": "How many, up to 13 (default 12)."
+        }
+      }
+    },
+    "bank_set_savings_account": {
+      "name": "Set savings account",
+      "description": "Choose the savings account of the goal: a linked account or one from bank_accounts. Transfers to and from it count as saving.",
+      "fields": {
+        "account": {
+          "name": "Account",
+          "description": "The `key` from bank_accounts."
+        }
+      }
+    },
+    "bank_add_rule": {
+      "name": "Add category rule",
+      "description": "Add a keyword to a category's line in the rules.",
+      "fields": {
+        "category": {
+          "name": "Category",
+          "description": "For example boodschappen."
+        },
+        "keyword": {
+          "name": "Keyword",
+          "description": "Matches the counterparty or the description, whole words."
+        }
+      }
+    },
+    "bank_set_category": {
+      "name": "Set a transaction's category",
+      "description": "Sets the category of one transaction by its id (from fibbers_bridge/transactions or recent_transactions). It wins over the rules and survives a re-sync. Leave category empty to clear it.",
+      "fields": {
+        "transaction_id": {
+          "name": "Transaction",
+          "description": "The transaction's id."
+        },
+        "category": {
+          "name": "Category",
+          "description": "A category key from the rules; empty clears the override."
+        }
+      }
+    },
+    "bank_rename_savings_account": {
+      "name": "Rename a savings account",
+      "description": "Names an own savings account (an id from fibbers_bridge/savings_accounts) as transactions and cards show it. An empty name goes back to the default.",
+      "fields": {
+        "account": {
+          "name": "Savings account",
+          "description": "Its id from fibbers_bridge/savings_accounts."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The new name; empty for the default."
+        }
+      }
+    },
+    "bank_account_questions": {
+      "name": "Account questions",
+      "description": "Accounts that regularly get money and look like savings, but aren't marked as your own."
+    },
+    "bank_answer_account_question": {
+      "name": "Answer an account question",
+      "description": "Yes adds the account to your own accounts, no is remembered.",
+      "fields": {
+        "question": {
+          "name": "Question",
+          "description": "Its id from bank_account_questions."
+        },
+        "own": {
+          "name": "Your own",
+          "description": "On: it's your own account. Off: it isn't."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bank settings",
+        "description": "Changes apply right away, without a new bank read.",
+        "menu_options": {
+          "general": "Bank and sync",
+          "person": "Person, accounts and income"
+        }
+      },
+      "general": {
+        "title": "Bank",
+        "description": "How transactions become the Fibbers finance sensors. Changes apply right away, without a new bank read.",
+        "data": {
+          "savings_account": "Savings account",
+          "payday_entity": "Payday helper",
+          "holiday_country": "Public holidays of",
+          "update_hours": "Read the bank every"
+        },
+        "data_description": {
+          "savings_account": "An own savings account that isn't linked, found in transfers (or a linked one). Transfers to and from it count as saving, never as spending or income. Linked savings accounts are set on the Person page.",
+          "payday_entity": "A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday of this entry. Before any salary is seen, its day of the month starts the period.",
+          "holiday_country": "Which public holidays move a payday.",
+          "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum."
+        }
+      },
+      "person": {
+        "title": "Person, accounts and income",
+        "description": "Whose bank login this is ({bank}), and what each of its accounts is. Transfers between any accounts of the household, at this bank or another linked one, are never spending or income.",
+        "data": {
+          "person_name": "Name",
+          "income_match": "Salary keywords",
+          "payday_day": "Payday",
+          "payday_shift": "Payday on a weekend or holiday",
+          "december_day": "Payday in December",
+          "december_weekday": "December weekday",
+          "income_min_gap_days": "Days between two salaries",
+          "income_amount": "Expected amount",
+          "allowance_match": "Allowance keywords",
+          "allowance_day": "Allowance day",
+          "allowance_person": "Allowance for"
+        },
+        "data_description": {
+          "person_name": "How this partner is shown, for example on their current accounts. Empty: the bank's name.",
+          "income_match": "Incoming payments whose counterparty or description contains one of these are this person's salary. Use the employer's name when salary arrives in the joint account.",
+          "payday_day": "Day of the month the salary is due. Predicts the next one.",
+          "payday_shift": "When that day is a weekend day or a public holiday: the working day before, the one after, or the day itself.",
+          "december_day": "Another day for December, for example 19; 0 uses the payday above.",
+          "december_weekday": "Friday: the last Friday on or before the December day (or the payday).",
+          "income_min_gap_days": "A payment this soon after the salary (holiday pay, a correction) belongs to it, and the next salary is expected at least this many days later.",
+          "income_amount": "The amount to expect next time, of this person's allowances too.",
+          "allowance_match": "Words that find a regular allowance (a benefit, a pension) among incoming payments. Empty: none.",
+          "allowance_day": "Day of the month it's due; it isn't moved off weekends.",
+          "allowance_person": "Whose it is, as shown. Empty: this person."
+        }
+      },
+      "household": {
+        "title": "Household",
+        "description": "The household's goal, names and money settings. Its lists (categories, amount rules, stores, own accounts, savings account names, fixed costs) are on the household's page.",
+        "data": {
+          "goal_amount": "Savings goal",
+          "goal_date": "Goal date",
+          "savings_account": "Savings account of the goal",
+          "main_earner": "Main earner",
+          "holiday_country": "Public holidays of",
+          "savings_anchor_amount": "Savings on a date",
+          "savings_anchor_date": "That date",
+          "tight_threshold": "Tight below",
+          "joint_account_name": "Joint account name",
+          "savings_account_name": "Savings account name",
+          "savings_pattern": "Savings account pattern",
+          "table_threshold_pct": "Spending table: flag a category from",
+          "table_threshold_total_pct": "Spending table: flag the total from",
+          "table_threshold_min": "Spending table: and at least"
+        },
+        "data_description": {
+          "goal_amount": "The savings you want on the goal date. 0 turns the goal off.",
+          "goal_date": "When you want to have it.",
+          "savings_account": "Transfers to and from it are saving, never spending or income.",
+          "main_earner": "Whose salary starts the household's pay period. Empty: the largest salary.",
+          "holiday_country": "Which holidays move a payday and show in the day budget.",
+          "savings_anchor_amount": "Only without a linked savings account: its balance on a date.",
+          "savings_anchor_date": "The date of that balance.",
+          "tight_threshold": "A day budget under this is marked tight.",
+          "joint_account_name": "What transactions and incomes call the joint account.",
+          "savings_account_name": "Put before a savings account's letter: Savings X.",
+          "savings_pattern": "Regular expression that finds own savings accounts in transfers; its capture groups are the account number.",
+          "table_threshold_pct": "A month this many percent off its category's average is flagged.",
+          "table_threshold_total_pct": "The same for a month's total. Categories even out in it, so it can be lower.",
+          "table_threshold_min": "…and at least this amount off, so small categories don't light up."
+        }
+      }
+    },
+    "error": {
+      "invalid_savings_pattern": "Not a valid regular expression, or it has no capture group for the account number.",
+      "invalid_name": "Give it a name.",
+      "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+      "invalid_keywords": "Give at least one word.",
+      "invalid_fixed_cost": "Give both a day and an amount, or neither."
+    }
+  },
+  "selector": {
+    "psu_type": {
+      "options": {
+        "personal": "Personal",
+        "business": "Business"
+      }
+    },
+    "payday_shift": {
+      "options": {
+        "previous": "The working day before",
+        "next": "The working day after",
+        "none": "Keep the day"
+      }
+    },
+    "december_weekday": {
+      "options": {
+        "none": "Any day",
+        "friday": "The Friday on or before"
+      }
+    },
+    "account_role": {
+      "options": {
+        "person": "Personal current account",
+        "joint": "Joint account",
+        "savings": "Savings account"
+      }
+    },
+    "income_amount": {
+      "options": {
+        "last": "The last one",
+        "median": "The median of the last six"
+      }
+    },
+    "category": {
+      "options": {
+        "betaalverzoek": "Payment requests",
+        "wonen": "Housing",
+        "vaste_lasten": "Bills",
+        "boodschappen": "Groceries",
+        "bezorgd": "Ordering in",
+        "eten_buiten": "Eating out",
+        "drogist_apotheek": "Pharmacy & drugstore",
+        "kleding": "Clothing",
+        "winkelen": "Shopping",
+        "uitjes": "Going out",
+        "vervoer": "Transport",
+        "bankkosten": "Bank fees & interest",
+        "eenmalig": "One-off",
+        "overig": "Other"
+      }
+    },
+    "allowance": {
+      "options": {
+        "zorgtoeslag": "Healthcare allowance",
+        "huurtoeslag": "Rent allowance",
+        "kinderopvangtoeslag": "Childcare allowance",
+        "kindgebonden_budget": "Child budget",
+        "voorlopige_teruggaaf": "Provisional tax refund",
+        "toeslag": "Allowance"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "category": {
+        "name": "{category} this period"
+      },
+      "extra_income": {
+        "name": "Extra income"
+      },
+      "balance": {
+        "name": "{account} balance"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      },
+      "valid_until": {
+        "name": "Bank access ends"
+      },
+      "next_payday": {
+        "name": "Next payday"
+      },
+      "household_savings": {
+        "name": "Savings"
+      },
+      "day_budget": {
+        "name": "Day budget"
+      },
+      "money_health": {
+        "name": "Money health",
+        "state": {
+          "good": "Good",
+          "almost": "Almost",
+          "attention": "Needs attention"
+        }
+      },
+      "reads_today": {
+        "name": "{account} reads today"
+      },
+      "ambilight_color": {
+        "name": "Ambilight colour"
+      }
+    },
+    "number": {
+      "save_this_period": {
+        "name": "Save this period"
+      }
+    },
+    "button": {
+      "use_calculated_amount": {
+        "name": "Use the calculated amount"
+      }
+    }
+  },
+  "issues": {
+    "consent_expiring": {
+      "title": "Bank access for {bank} ends on {date}",
+      "description": "The consent you gave at your bank ends on {date}. Open **Settings → Devices & services**, find the Fibbers Bridge entry that asks to re-authenticate, and approve at your bank again. History and settings are kept."
+    },
+    "key_rejected": {
+      "title": "Enable Banking refuses the key for {bank}",
+      "description": "Enable Banking no longer accepts this application or its private key, so a new bank consent can't help. Check the application in the Enable Banking Control Panel, then remove this bank and add it again with a valid key."
+    }
+  },
+  "exceptions": {
+    "no_bank": {
+      "message": "No bank is set up in Fibbers Bridge."
+    },
+    "no_household": {
+      "message": "The Fibbers Bridge household isn't set up or has nothing yet."
+    },
+    "no_account": {
+      "message": "No bank has an account {account}."
+    },
+    "key_unusable": {
+      "message": "The stored Enable Banking key is unusable ({error}); remove the bank and add it again."
+    },
+    "tv_not_set_up": {
+      "message": "That Philips Ambilight TV is not set up. Add it via Settings → Devices & Services → Add Integration → Fibbers Bridge."
+    },
+    "target_not_rgb": {
+      "message": "{target} can't accept an RGB colour — pick a light with a colour mode (rgb / rgbw / hs)."
+    },
+    "macro_arg_missing": {
+      "message": "Macro needs argument {name}."
+    },
+    "macro_arg_not_int": {
+      "message": "Argument {name} must be an integer, got {value}."
+    },
+    "macro_arg_out_of_range": {
+      "message": "Argument {name} must be {low}..{high}, got {value}."
+    },
+    "macro_not_found": {
+      "message": "No macro {name} for this TV."
+    },
+    "bad_key_step": {
+      "message": "Bad key step: {error}"
+    },
+    "unknown_device": {
+      "message": "Unknown device_id: {device_id}"
+    },
+    "atv_not_set_up": {
+      "message": "The Apple TV integration is not set up in Home Assistant."
+    },
+    "atv_not_found": {
+      "message": "No connected Apple TV for device {device_id} — is it powered on and paired via the Companion protocol (tvOS 15+)?"
+    },
+    "atv_feature_unsupported": {
+      "message": "This Apple TV does not support {feature} (needs the Companion protocol / tvOS 15+)."
+    },
+    "atv_command_failed": {
+      "message": "Apple TV {what} failed: {error}"
+    },
+    "atv_key_no_action": {
+      "message": "{key} takes no action; only {keys} do."
+    },
+    "atv_no_companion": {
+      "message": "No Companion connection to Apple TV {device_id} — is it paired via the Companion protocol (tvOS 15+)?"
+    },
+    "notebook_not_found": {
+      "message": "Unknown notebook: {notebook}"
+    },
+    "notebook_empty": {
+      "message": "This notebook has no entries to annotate."
+    },
+    "entry_not_found": {
+      "message": "Unknown entry: {entry}"
+    },
+    "macro_name_invalid": {
+      "message": "Macro name {name} must be 1-64 of a-z, 0-9, _ and -."
+    },
+    "macro_name_outside": {
+      "message": "Macro name {name} leaves the macros folder."
+    },
+    "probe_keys_missing": {
+      "message": "remote_key needs keys or a command."
+    },
+    "probe_service_invalid": {
+      "message": "{service}: {error}"
+    },
+    "probe_kind_unknown": {
+      "message": "Unknown probe kind: {kind}"
+    },
+    "field_required": {
+      "message": "{field} is required."
+    },
+    "bad_query": {
+      "message": "That query can't be answered: {error}."
+    },
+    "goal_date_past": {
+      "message": "goal_date must be after today."
+    },
+    "date_out_of_range": {
+      "message": "The date must be at most {back} days back and {ahead} ahead."
+    },
+    "no_category": {
+      "message": "There's no category {category}."
+    },
+    "no_transaction": {
+      "message": "There's no transaction {id}."
+    },
+    "end_before_start": {
+      "message": "end_date is before start_date."
+    },
+    "spend_or_save": {
+      "message": "Give an amount to spend or an amount to save, one of the two."
+    },
+    "no_goal": {
+      "message": "There is no savings goal, or no savings balance, to plan from."
+    },
+    "no_question": {
+      "message": "There is no open question {id}."
+    }
+  },
+  "config_subentries": {
+    "category": {
+      "entry_type": "Category",
+      "initiate_flow": {
+        "user": "Add category"
+      },
+      "step": {
+        "user": {
+          "title": "Add category",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "keywords": "Keywords",
+            "order": "Order"
+          },
+          "data_description": {
+            "keywords": "Words in the counterparty or description; a trailing * matches the start of a word. The longest matching keyword wins."
+          }
+        },
+        "reconfigure": {
+          "title": "Category",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "keywords": "Keywords",
+            "order": "Order"
+          },
+          "data_description": {
+            "keywords": "Words in the counterparty or description; a trailing * matches the start of a word. The longest matching keyword wins."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "amount_rule": {
+      "entry_type": "Amount rule",
+      "initiate_flow": {
+        "user": "Add amount rule"
+      },
+      "step": {
+        "user": {
+          "title": "Add amount rule",
+          "data": {
+            "category": "Category",
+            "keywords": "Keywords",
+            "amounts": "Exact amounts",
+            "min": "From",
+            "max": "To"
+          },
+          "data_description": {
+            "amounts": "Payments of exactly these amounts; or give a range with From and To. Amount rules go before keywords."
+          }
+        },
+        "reconfigure": {
+          "title": "Amount rule",
+          "data": {
+            "category": "Category",
+            "keywords": "Keywords",
+            "amounts": "Exact amounts",
+            "min": "From",
+            "max": "To"
+          },
+          "data_description": {
+            "amounts": "Payments of exactly these amounts; or give a range with From and To. Amount rules go before keywords."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "store": {
+      "entry_type": "Store brand",
+      "initiate_flow": {
+        "user": "Add store brand"
+      },
+      "step": {
+        "user": {
+          "title": "Add store brand",
+          "data": {
+            "name": "Brand",
+            "needles": "Words in the shop name"
+          }
+        },
+        "reconfigure": {
+          "title": "Store brand",
+          "data": {
+            "name": "Brand",
+            "needles": "Words in the shop name"
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "own_account": {
+      "entry_type": "Own account elsewhere",
+      "initiate_flow": {
+        "user": "Add own account"
+      },
+      "step": {
+        "user": {
+          "title": "Add own account",
+          "data": {
+            "name": "Name",
+            "match": "Names or IBANs"
+          },
+          "data_description": {
+            "match": "Money to and from these is an own transfer. Spending made from them is then invisible."
+          }
+        },
+        "reconfigure": {
+          "title": "Own account elsewhere",
+          "data": {
+            "name": "Name",
+            "match": "Names or IBANs"
+          },
+          "data_description": {
+            "match": "Money to and from these is an own transfer. Spending made from them is then invisible."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "savings_account": {
+      "entry_type": "Savings account name",
+      "initiate_flow": {
+        "user": "Name a savings account"
+      },
+      "step": {
+        "user": {
+          "title": "Name a savings account",
+          "data": {
+            "account": "Savings account",
+            "name": "Name"
+          }
+        },
+        "reconfigure": {
+          "title": "Savings account name",
+          "data": {
+            "account": "Savings account",
+            "name": "Name"
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "fixed_cost": {
+      "entry_type": "Fixed cost correction",
+      "initiate_flow": {
+        "user": "Add fixed cost correction"
+      },
+      "step": {
+        "user": {
+          "title": "Add fixed cost correction",
+          "data": {
+            "name": "Name",
+            "match": "Found as",
+            "ignore": "Leave out",
+            "day": "Day of the month",
+            "amount": "Amount",
+            "owner": "Whose"
+          },
+          "data_description": {
+            "match": "The name it was found under; empty: the same as Name. With a day and an amount it's a fixed cost of its own."
+          }
+        },
+        "reconfigure": {
+          "title": "Fixed cost correction",
+          "data": {
+            "name": "Name",
+            "match": "Found as",
+            "ignore": "Leave out",
+            "day": "Day of the month",
+            "amount": "Amount",
+            "owner": "Whose"
+          },
+          "data_description": {
+            "match": "The name it was found under; empty: the same as Name. With a day and an amount it's a fixed cost of its own."
+          }
+        }
+      },
+      "error": {
+        "invalid_name": "Give it a name.",
+        "invalid_amounts": "Give exact amounts, or a From that's not above To.",
+        "invalid_keywords": "Give at least one word.",
+        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
       }
     }
   }

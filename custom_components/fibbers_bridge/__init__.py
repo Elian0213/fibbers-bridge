@@ -1,683 +1,79 @@
-"""Fibbers Bridge — a generic backend for Home Assistant cards.
+"""Fibbers Bridge: services and websocket commands for what Home Assistant doesn't
+expose, for any card or automation (contract in docs/API.md).
 
-The bridge exposes low-level device capabilities that Home Assistant doesn't
-surface natively, as reusable **services** (for automations and card
-`tap_action: call-service`) and low-latency **websocket commands** (for custom
-cards). Any dashboard — Fibbers or third-party — can call them; the contract is
-documented in docs/API.md and kept additive so it stays stable.
-
-First capability: **Apple TV native touch** over pyatv's Companion protocol
-(`atv.touch.swipe/action/click`). This reproduces the physical Siri Remote's
-touch surface — e.g. a continuous timeline scrub in apps like Netflix that report
-no position to Home Assistant, which `media_player.media_seek` therefore cannot do.
-
-We reach the live pyatv object through the core `apple_tv` integration's config
-entry (`entry.runtime_data.atv`). That is an internal API and may shift
-between Home Assistant releases, so every access is guarded and fails with a
-clear error instead of raising.
+Four kinds of entry: a bank (bank/), the household the banks share (household/),
+a Philips TV (philips/) and the plain services entry. Apple TV (appletv/) and the
+probe journal (probe/) need no entry of their own. Every action is registered once,
+in `async_setup` (services.py).
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-import logging
-from typing import Any
+from types import ModuleType
 
-import voluptuous as vol
-
-from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import (
-    Context,
-    Event,
-    HomeAssistant,
-    ServiceCall,
-    ServiceResponse,
-    SupportsResponse,
-    callback,
-)
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv, device_registry as dr
-from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .ambilight import (
-    AmbilightSource,
-    ensure_store,
-    get_source,
-    list_sources,
-    snapshot,
-    start_sync,
-    stop_all_syncs,
-    stop_sync,
-)
-from . import macros, probe, remote, touch, tvsettings
-from .touch import lane_for
-from .tvprobe import probe_capabilities
-from .const import (
-    AMBILIGHT_MODES,
-    APPLE_TV_DOMAIN,
-    ATV_ACTION_KEYS,
-    ATV_KEYS,
-    DEFAULT_KEY_DELAY_MS,
-    DEFAULT_MODE,
-    DEFAULT_RATE_HZ,
-    DOMAIN,
-    MAX_RATE_HZ,
-    MAX_SWEEP_NODES,
-    MAX_WAIT_MS,
-    MIN_RATE_HZ,
-    PROBE_OUTCOMES,
-)
-
-_PLATFORMS = ["sensor"]
-
-_AMBILIGHT_START_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("target"): cv.entity_id,
-    vol.Optional("rate", default=DEFAULT_RATE_HZ): vol.All(
-        vol.Coerce(int), vol.Range(min=MIN_RATE_HZ, max=MAX_RATE_HZ)
-    ),
-    vol.Optional("mode", default=DEFAULT_MODE): vol.In(AMBILIGHT_MODES),
-}
-_AMBILIGHT_STOP_FIELDS = {vol.Required("target"): cv.entity_id}
-_AMBILIGHT_PROBE_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Optional("mode", default=DEFAULT_MODE): vol.In(AMBILIGHT_MODES),
-}
-_TV_PROBE_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Optional("include_raw", default=False): cv.boolean,
-}
-_TV_SETTINGS_LIST_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Optional("refresh", default=False): cv.boolean,
-}
-_TV_SETTINGS_GET_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("node_ids"): [vol.Coerce(int)],
-}
-_TV_SETTINGS_SET_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("node_id"): vol.Coerce(int),
-    vol.Optional("value"): object,  # any JSON scalar/list the node takes
-    vol.Optional("data"): dict,
-}
-_NODE_ID = vol.All(vol.Coerce(int), vol.Range(min=0, max=100000))
-_WAIT_MS = vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_WAIT_MS))
-
-
-def _sweep_span(data: dict[str, Any]) -> dict[str, Any]:
-    if data["end"] < data["start"]:
-        raise vol.Invalid("end must not be before start")
-    if (data["end"] - data["start"]) // data["step"] + 1 > MAX_SWEEP_NODES:
-        raise vol.Invalid(f"a sweep reads at most {MAX_SWEEP_NODES} node ids")
-    return data
-
-
-SWEEP_SCHEMA = vol.Schema(
-    vol.All(
-        {
-            vol.Required("entry_id"): cv.string,
-            vol.Required("start"): _NODE_ID,
-            vol.Required("end"): _NODE_ID,
-            vol.Optional("step", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        },
-        _sweep_span,
-    )
-)
-
-# --- key sequences + macros ---
-_TV_SEND_KEYS_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("keys"): list,
-    vol.Optional("delay_ms", default=DEFAULT_KEY_DELAY_MS): _WAIT_MS,
-    vol.Optional("settle_ms"): _WAIT_MS,
-    vol.Optional("anchor"): vol.In(["home"]),
-}
-_TV_MACRO_FIELDS = {
-    vol.Required("entry_id"): cv.string,
-    vol.Required("macro"): cv.string,
-    vol.Optional("args"): dict,
-}
-_TV_MACRO_LIST_FIELDS = {vol.Required("entry_id"): cv.string}
-
-# --- probe journal ---
-_PROBE_CREATE_FIELDS = {
-    vol.Required("name"): cv.string,
-    vol.Optional("target"): cv.string,
-    vol.Optional("device"): dict,
-}
-_PROBE_DELETE_FIELDS = {vol.Required("notebook"): cv.string}
-_PROBE_FIRE_FIELDS = {
-    vol.Required("notebook"): cv.string,
-    vol.Required("kind"): vol.In(["remote_key", "service", "http"]),
-    vol.Optional("entry_id"): cv.string,
-    vol.Optional("target"): cv.string,
-    vol.Optional("stimulus", default=dict): dict,
-}
-_PROBE_ANNOTATE_FIELDS = {
-    vol.Required("notebook"): cv.string,
-    vol.Optional("id"): cv.string,
-    vol.Optional("observation"): cv.string,
-    vol.Optional("outcome"): vol.In(PROBE_OUTCOMES),
-    vol.Optional("tags"): [cv.string],
-}
-_PROBE_NOTE_FIELDS = {vol.Required("notebook"): cv.string, vol.Required("text"): cv.string}
-_PROBE_EXPORT_FIELDS = {vol.Required("notebook"): cv.string}
-_PROBE_PROMOTE_FIELDS = {
-    vol.Required("notebook"): cv.string,
-    vol.Required("name"): vol.All(cv.string, vol.Match(probe.MACRO_NAME)),
-    vol.Optional("entry_ids", default=list): [cv.string],
-    vol.Optional("args"): dict,
-}
-
-_LOGGER = logging.getLogger(__name__)
-
-# Companion touch coordinates are 0–1000 on both axes (normalised, not pixels).
-_COORD = vol.All(vol.Coerce(int), vol.Range(min=0, max=1000))
-_DURATION = vol.All(vol.Coerce(int), vol.Range(min=1, max=10000))
-
-_SWIPE_FIELDS = {
-    vol.Required("device_id"): cv.string,
-    vol.Required("start_x"): _COORD,
-    vol.Required("start_y"): _COORD,
-    vol.Required("end_x"): _COORD,
-    vol.Required("end_y"): _COORD,
-    vol.Optional("duration_ms", default=500): _DURATION,
-}
-_TOUCH_FIELDS = {
-    vol.Required("device_id"): cv.string,
-    vol.Required("x"): _COORD,
-    vol.Required("y"): _COORD,
-    vol.Required("mode"): vol.In(["press", "hold", "release"]),
-}
-_CLICK_FIELDS = {
-    vol.Required("device_id"): cv.string,
-    vol.Optional("action", default="single"): vol.In(["single", "double", "hold"]),
-}
-_KEY_FIELDS = {
-    vol.Required("device_id"): cv.string,
-    vol.Required("key"): vol.In(list(ATV_KEYS)),
-    vol.Optional("action"): vol.In(["single", "double", "hold"]),
-}
-
+from .const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
+from .runtime import bridge_data
+from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the services and websocket commands, independent of any entry."""
-    store = ensure_store(hass)
-    _register_global(hass)
+    data = bridge_data(hass)
+    async_setup_services(hass)
 
     @callback
     def _cancel_lanes(_: Event) -> None:
-        for lane in store.get("touch_lanes", {}).values():
+        for lane in data.touch_lanes.values():
             lane.cancel()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _cancel_lanes)
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """A Philips entry (one with a host) becomes a colour source with a sensor."""
-    if entry.data.get(CONF_HOST):
-        store = hass.data[DOMAIN]
-        store["sources"][entry.entry_id] = AmbilightSource(
-            hass, entry.entry_id, entry.data
-        )
-        await hass.config_entries.async_forward_entry_setups(entry, _PLATFORMS)
-        _LOGGER.debug("Fibbers Bridge: Ambilight source %s ready", entry.data[CONF_HOST])
+def _area(entry: ConfigEntry) -> ModuleType | None:
+    """The module that sets up this kind of entry; imported when first needed."""
+    kind = entry.data.get(CONF_KIND)
+    if kind == KIND_BANK:
+        from .bank import entry as area  # noqa: PLC0415
+    elif kind == KIND_HOUSEHOLD:
+        from .household import entry as area  # noqa: PLC0415
+    elif CONF_HOST in entry.data:
+        from .philips import entry as area  # noqa: PLC0415
+    else:
+        return None  # the plain services entry
+    return area
 
-    return True
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    area = _area(entry)
+    return await area.async_setup_entry(hass, entry) if area else True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Tear down a Philips source; keep the global services across reloads."""
-    if entry.data.get(CONF_HOST):
-        await stop_all_syncs(hass, entry.entry_id)
-        unloaded = await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
-        if unloaded and (source := hass.data[DOMAIN]["sources"].pop(entry.entry_id, None)):
-            await source.async_close()
-        return unloaded
+    """Global services stay across reloads."""
+    area = _area(entry)
+    return await area.async_unload_entry(hass, entry) if area else True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.version > 1:
+        return False  # from a newer version
+    if entry.minor_version < 3:
+        if entry.data.get(CONF_KIND) == KIND_HOUSEHOLD:
+            from .household.entry import async_correct_keywords  # noqa: PLC0415
+
+            async_correct_keywords(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=3)
     return True
 
 
-# --- Apple TV ------------------------------------------------------------------
-
-
-def _resolve_atv(hass: HomeAssistant, device_id: str) -> Any:
-    """The live pyatv object for an `apple_tv` device, or a ServiceValidationError.
-
-    device registry -> the device's apple_tv entry -> `entry.runtime_data.atv`, an
-    internal API of core's integration, so every step is guarded.
-    """
-    device = dr.async_get(hass).async_get(device_id)
-    if device is None:
-        raise ServiceValidationError(f"Unknown device_id: {device_id}")
-
-    if not hass.config_entries.async_entries(APPLE_TV_DOMAIN):
-        raise ServiceValidationError(
-            "The Apple TV integration is not set up in Home Assistant."
-        )
-
-    # HA 2026.10 gives a device one config entry and deprecates `config_entries`.
-    entry_ids = (
-        (device.config_entry_id,)
-        if hasattr(device, "config_entry_id")
-        else device.config_entries
-    )
-    for entry_id in entry_ids:
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None or entry.domain != APPLE_TV_DOMAIN:
-            continue
-        atv = getattr(getattr(entry, "runtime_data", None), "atv", None)
-        if atv is not None:
-            return atv
-
-    raise ServiceValidationError(
-        f"No connected Apple TV for device {device_id} — is it powered on and "
-        "paired via the Companion protocol (tvOS 15+)?"
-    )
-
-
-def _require_feature(atv: Any, feature_name: str) -> None:
-    """Refuse what pyatv rules out; an Unknown state still gets a try."""
-    from pyatv.const import FeatureName, FeatureState  # noqa: PLC0415
-
-    if atv.features.in_state(
-        [FeatureState.Unsupported, FeatureState.Unavailable], FeatureName[feature_name]
-    ):
-        raise ServiceValidationError(
-            f"This Apple TV does not support {feature_name} "
-            "(needs the Companion protocol / tvOS 15+)."
-        )
-
-
-def _input_action(data: dict[str, Any]) -> Any:
-    from pyatv.const import InputAction  # noqa: PLC0415
-
-    return InputAction[
-        {"single": "SingleTap", "double": "DoubleTap", "hold": "Hold"}[data.get("action", "single")]
-    ]
-
-
-def _touch_sender(hass: HomeAssistant, device_id: str) -> touch.Sender:
-    from pyatv.const import TouchAction  # noqa: PLC0415
-
-    modes = {"press": TouchAction.Press, "hold": TouchAction.Hold, "release": TouchAction.Release}
-
-    async def send(mode: str, x: int, y: int) -> None:
-        # Re-resolved per phase, so a queued phase reaches a reconnected Apple TV.
-        await _resolve_atv(hass, device_id).touch.action(x, y, modes[mode])
-
-    return send
-
-
-async def _on_lane(
-    hass: HomeAssistant,
-    device_id: str,
-    what: str,
-    run: Callable[[touch.TouchLane], Awaitable[None]],
-) -> None:
-    """Run on the device's TouchLane (in order, time-boxed); pyatv errors -> HomeAssistantError."""
-    try:
-        await run(lane_for(hass.data[DOMAIN], device_id))
-    except Exception as err:  # noqa: BLE001 - surface pyatv errors cleanly
-        raise HomeAssistantError(f"Apple TV {what} failed: {err!r}") from err
-
-
-async def _atv_swipe(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    device_id = data["device_id"]
-    _require_feature(_resolve_atv(hass, device_id), "Action")
-    send = _touch_sender(hass, device_id)
-    await _on_lane(
-        hass,
-        device_id,
-        "swipe",
-        lambda lane: lane.swipe(
-            send,
-            data["start_x"],
-            data["start_y"],
-            data["end_x"],
-            data["end_y"],
-            data.get("duration_ms", 500),
-        ),
-    )
-
-
-async def _atv_touch(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    device_id = data["device_id"]
-    _require_feature(_resolve_atv(hass, device_id), "Action")
-    send = _touch_sender(hass, device_id)
-    await _on_lane(
-        hass, device_id, "touch", lambda lane: lane.touch(send, data["mode"], data["x"], data["y"])
-    )
-
-
-async def _atv_click(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    device_id = data["device_id"]
-    atv = _resolve_atv(hass, device_id)
-    _require_feature(atv, "Click")
-    action = _input_action(data)
-    await _on_lane(
-        hass, device_id, "click", lambda lane: lane.exclusive(lambda: atv.touch.click(action))
-    )
-
-
-async def _atv_key(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    # atv.remote_control prefers MRP (the "now playing" app); Companion HID hits
-    # the foreground app.
-    from pyatv.const import Protocol  # noqa: PLC0415
-
-    key = data["key"]
-    if "action" in data and key not in ATV_ACTION_KEYS:
-        raise ServiceValidationError(
-            f"{key} takes no action; only {', '.join(ATV_ACTION_KEYS)} do"
-        )
-    device_id = data["device_id"]
-    atv = _resolve_atv(hass, device_id)
-    remote_control = atv.remote_control.get(Protocol.Companion)
-    if remote_control is None:
-        raise ServiceValidationError(
-            f"No Companion connection to Apple TV {device_id} — is it paired via the "
-            "Companion protocol (tvOS 15+)?"
-        )
-    _require_feature(atv, ATV_KEYS[key])
-    args = (_input_action(data),) if key in ATV_ACTION_KEYS else ()
-    await _on_lane(
-        hass,
-        device_id,
-        "key",
-        lambda lane: lane.exclusive(lambda: getattr(remote_control, key)(*args)),
-    )
-
-
-# --- handlers ------------------------------------------------------------------
-#
-# One shape for every service and websocket command: (hass, data, context) ->
-# response or None. Errors are HomeAssistantError (JointSpaceError is one).
-
-Handler = Callable[[HomeAssistant, dict[str, Any], Context], Awaitable[Any]]
-
-
-async def _ambilight_start(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    await start_sync(
-        hass, entry_id=data["entry_id"], target=data["target"], rate=data["rate"], mode=data["mode"]
-    )
-
-
-async def _ambilight_stop(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    await stop_sync(hass, data["target"])
-
-
-async def _ambilight_probe(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await get_source(hass, data["entry_id"]).probe(data["mode"])
-
-
-async def _tv_probe_settings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    source = get_source(hass, data["entry_id"])
-    return await probe_capabilities(source, include_raw=data["include_raw"])
-
-
-async def _tv_settings_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await tvsettings.list_settings(get_source(hass, data["entry_id"]), refresh=data["refresh"])
-
-
-async def _tv_settings_get(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    current = await tvsettings.read_current(get_source(hass, data["entry_id"]), data["node_ids"])
-    return {"nodes": list(current.values())}
-
-
-async def _tv_settings_set(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await tvsettings.write_node(
-        get_source(hass, data["entry_id"]), data["node_id"], data.get("value"), data.get("data")
-    )
-
-
-async def _tv_settings_sweep(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await tvsettings.sweep_settings(
-        get_source(hass, data["entry_id"]), data["start"], data["end"], data["step"]
-    )
-
-
-async def _tv_send_keys(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await remote.send_keys(
-        hass,
-        get_source(hass, data["entry_id"]),
-        data["keys"],
-        delay_ms=data["delay_ms"],
-        settle_ms=data.get("settle_ms"),
-        anchor=data.get("anchor") == "home",
-    )
-
-
-async def _tv_macro(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    source = get_source(hass, data["entry_id"])
-    return await macros.run_macro(hass, source, data["macro"], data.get("args"))
-
-
-async def _tv_macro_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return {"macros": await macros.list_macros(hass, get_source(hass, data["entry_id"]))}
-
-
-async def _journal(hass: HomeAssistant) -> probe.ProbeJournal:
-    journal = probe.get_journal(hass)
-    await journal.ensure_loaded()
-    return journal
-
-
-async def _probe_create(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return (await _journal(hass)).create(data["name"], data.get("target"), data.get("device"))
-
-
-async def _probe_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return {"notebooks": (await _journal(hass)).list()}
-
-
-async def _probe_delete(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
-    (await _journal(hass)).delete(data["notebook"])
-
-
-async def _probe_fire(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await probe.fire(
-        hass,
-        data["notebook"],
-        kind=data["kind"],
-        entry_id=data.get("entry_id"),
-        target=data.get("target"),
-        stimulus=data["stimulus"],
-        context=context,
-    )
-
-
-async def _probe_annotate(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return (await _journal(hass)).annotate(
-        data["notebook"],
-        data.get("id", data.get("entry_id")),  # the websocket envelope owns `id`
-        data.get("observation"),
-        data.get("outcome"),
-        data.get("tags"),
-    )
-
-
-async def _probe_note(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return (await _journal(hass)).note(data["notebook"], data["text"])
-
-
-async def _probe_export(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return {"markdown": (await _journal(hass)).export(data["notebook"])}
-
-
-async def _probe_promote(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await (await _journal(hass)).promote(
-        data["notebook"], data["entry_ids"], data["name"], data.get("args")
-    )
-
-
-# --- registration --------------------------------------------------------------
-
-_NONE, _ONLY, _OPTIONAL = SupportsResponse.NONE, SupportsResponse.ONLY, SupportsResponse.OPTIONAL
-
-# name, handler, schema, response, admin
-_SERVICES: tuple[tuple[str, Handler, Any, SupportsResponse, bool], ...] = (
-    ("atv_swipe", _atv_swipe, _SWIPE_FIELDS, _NONE, False),
-    ("atv_touch", _atv_touch, _TOUCH_FIELDS, _NONE, False),
-    ("atv_click", _atv_click, _CLICK_FIELDS, _NONE, False),
-    ("atv_key", _atv_key, _KEY_FIELDS, _NONE, False),
-    ("ambilight_start", _ambilight_start, _AMBILIGHT_START_FIELDS, _NONE, False),
-    ("ambilight_stop", _ambilight_stop, _AMBILIGHT_STOP_FIELDS, _NONE, False),
-    ("ambilight_probe", _ambilight_probe, _AMBILIGHT_PROBE_FIELDS, _ONLY, False),
-    ("tv_probe_settings", _tv_probe_settings, _TV_PROBE_FIELDS, _ONLY, False),
-    ("tv_settings_list", _tv_settings_list, _TV_SETTINGS_LIST_FIELDS, _ONLY, False),
-    ("tv_settings_get", _tv_settings_get, _TV_SETTINGS_GET_FIELDS, _ONLY, False),
-    ("tv_settings_set", _tv_settings_set, _TV_SETTINGS_SET_FIELDS, _ONLY, False),
-    ("tv_settings_sweep", _tv_settings_sweep, SWEEP_SCHEMA, _ONLY, True),
-    ("tv_send_keys", _tv_send_keys, _TV_SEND_KEYS_FIELDS, _OPTIONAL, False),
-    ("tv_macro", _tv_macro, _TV_MACRO_FIELDS, _OPTIONAL, False),
-    ("tv_macro_list", _tv_macro_list, _TV_MACRO_LIST_FIELDS, _ONLY, False),
-    ("probe_notebook_create", _probe_create, _PROBE_CREATE_FIELDS, _ONLY, False),
-    ("probe_notebook_list", _probe_list, {}, _ONLY, False),
-    ("probe_notebook_delete", _probe_delete, _PROBE_DELETE_FIELDS, _NONE, True),
-    ("probe_fire", _probe_fire, _PROBE_FIRE_FIELDS, _ONLY, True),
-    ("probe_annotate", _probe_annotate, _PROBE_ANNOTATE_FIELDS, _ONLY, False),
-    ("probe_note", _probe_note, _PROBE_NOTE_FIELDS, _ONLY, False),
-    ("probe_export", _probe_export, _PROBE_EXPORT_FIELDS, _ONLY, False),
-    ("probe_promote", _probe_promote, _PROBE_PROMOTE_FIELDS, _ONLY, True),
-)
-
-
-def _register_global(hass: HomeAssistant) -> None:
-    """Register every service and websocket command."""
-    for name, handler, schema, response, admin in _SERVICES:
-
-        async def service(call: ServiceCall, handler: Handler = handler) -> ServiceResponse:
-            return await handler(hass, dict(call.data), call.context)
-
-        schema = schema if isinstance(schema, vol.Schema) else vol.Schema(schema)
-        if admin:
-            async_register_admin_service(
-                hass, DOMAIN, name, service, schema=schema, supports_response=response
-            )
-        else:
-            hass.services.async_register(
-                DOMAIN, name, service, schema=schema, supports_response=response
-            )
-
-    for command in _WS_COMMANDS:
-        websocket_api.async_register_command(hass, command)
-
-
-def _ws(name: str, fields: dict[Any, Any], handler: Handler, *, admin: bool = False):
-    """A websocket twin of a service: same handler, result or fibbers_bridge_error."""
-
-    async def command(
-        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-    ) -> None:
-        data = {k: v for k, v in msg.items() if k not in ("id", "type")}
-        try:
-            result = await handler(hass, data, connection.context(msg))
-        except HomeAssistantError as err:
-            connection.send_error(msg["id"], "fibbers_bridge_error", str(err))
-            return
-        connection.send_result(msg["id"], {"ok": True} if result is None else result)
-
-    command = websocket_api.async_response(command)
-    if admin:
-        command = websocket_api.require_admin(command)
-    return websocket_api.websocket_command(
-        {vol.Required("type"): f"{DOMAIN}/{name}", **fields}
-    )(command)
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "fibbers_bridge/ambilight_subscribe",
-        vol.Optional("target"): cv.entity_id,
-    }
-)
-@callback
-def _ws_ambilight_subscribe(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Stream colour updates (optionally for one light); replay the current state first."""
-    target = msg.get("target")
-
-    @callback
-    def forward(payload: dict[str, Any]) -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], payload))
-
-    connection.subscriptions[msg["id"]] = ensure_store(hass)["subscribers"].add(target, forward)
-    connection.send_result(msg["id"])
-    for snap in snapshot(hass, target):
-        forward(snap)
-
-
-@websocket_api.websocket_command({vol.Required("type"): "fibbers_bridge/ambilight_sources"})
-@callback
-def _ws_ambilight_sources(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """The paired Philips TVs, for a card's source picker."""
-    connection.send_result(msg["id"], {"sources": list_sources(hass)})
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "fibbers_bridge/probe_subscribe",
-        vol.Required("notebook"): cv.string,
-    }
-)
-@websocket_api.async_response
-async def _ws_probe_subscribe(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Stream one notebook's entries; replay the existing ones on subscribe."""
-    notebook = msg["notebook"]
-    try:
-        entries = (await _journal(hass)).entries(notebook)
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
-        return
-
-    @callback
-    def forward(entry: dict[str, Any]) -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], entry))
-
-    connection.subscriptions[msg["id"]] = ensure_store(hass)["probe_subscribers"].add(
-        notebook, forward
-    )
-    connection.send_result(msg["id"])
-    for entry in entries:
-        forward(entry)
-
-
-_WS_COMMANDS = (
-    _ws("atv_swipe", _SWIPE_FIELDS, _atv_swipe),
-    _ws("atv_touch", _TOUCH_FIELDS, _atv_touch),
-    _ws("atv_key", _KEY_FIELDS, _atv_key),
-    _ws_ambilight_subscribe,
-    _ws_ambilight_sources,
-    _ws("tv_settings_list", _TV_SETTINGS_LIST_FIELDS, _tv_settings_list),
-    _ws("tv_settings_get", _TV_SETTINGS_GET_FIELDS, _tv_settings_get),
-    _ws("tv_settings_set", _TV_SETTINGS_SET_FIELDS, _tv_settings_set),
-    _ws_probe_subscribe,
-    _ws("probe_fire", _PROBE_FIRE_FIELDS, _probe_fire, admin=True),
-    _ws(
-        "probe_annotate",
-        {
-            **{k: v for k, v in _PROBE_ANNOTATE_FIELDS.items() if k != "id"},
-            vol.Optional("entry_id"): cv.string,
-        },
-        _probe_annotate,
-        admin=True,
-    ),
-)
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    if (remove := getattr(_area(entry), "async_remove_entry", None)) is not None:
+        await remove(hass, entry)

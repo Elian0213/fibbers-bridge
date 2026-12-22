@@ -1,0 +1,642 @@
+"""The household's numbers, worked out from every bank entry; never reads a bank.
+
+Incomes, the pay period, fixed costs, savings, the day budget, money health and
+spending per category, whenever a bank entry updates or the household's settings
+change. Each day's budget is kept in the database for last week's view; a day of
+this week or last week that wasn't kept is rebuilt from the transactions up to it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+import logging
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from ..const import BANK_MAX_PERIODS, DOMAIN
+from ..finance import (
+    calculation,
+    classify,
+    day_budget,
+    fixed_costs,
+    health,
+    income,
+    insights,
+    merchants,
+    payday,
+    periods,
+    preview,
+    query,
+    questions,
+    savings,
+    table,
+)
+from ..finance.classify import Classified
+from ..finance.fixed_costs import Due, FixedCost
+from ..finance.household import Household
+from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
+from ..finance.payday import Period
+from ..finance.questions import Question
+from ..finance.rules import FALLBACK_CATEGORY, ONE_OFF_CATEGORY, matches_any
+from ..finance.savings import Choice, Standing
+from .config import HouseholdConfig
+from .data import FinanceData, account_names
+
+if TYPE_CHECKING:
+    from ..bank.coordinator import BankCoordinator
+
+# What the questions card asks a category for.
+SHOPS_WITHOUT_CATEGORY = {"range": {"months": 3}, "categories": [FALLBACK_CATEGORY], "group_by": ["shop"]}
+
+_LOGGER = logging.getLogger(__name__)
+
+type HouseholdConfigEntry = ConfigEntry[HouseholdCoordinator]
+
+
+@dataclass(slots=True)
+class HouseholdData:
+    """Everything the household's sensors and actions show."""
+
+    today: date
+    period: Period
+    incomes: list[income.Income]
+    main: income.Income | None
+    fixed_costs: list[fixed_costs.FixedCost]
+    fixed_due: list[Due]  # this period's fixed-cost list
+    fixed_paid: dict[str, FixedCost]  # payment key → the cost it paid
+    groups: dict[FixedCost, str]  # the fixed costs that belong together: rent, bank_fees
+    due_months: dict[str, str]  # fixed-cost payment key → month it was for
+    pairs: list[tuple[str, Classified]]  # (account key, classified), every bank, once
+    bounds: list[tuple[date, date]]  # the household's periods, oldest first; the last ends today
+    since: date | None  # the first payment
+    balances: dict[str, float]
+    currency: str
+    flows: list[savings.Flow]
+    savings: dict[str, Any]
+    standing: Standing | None  # None without a goal
+    choice: Choice | None  # the amount chosen to save this period, if any
+    spent: dict[date, float]  # variable spending per day
+    plan: day_budget.Plan
+    # Worked out for today only, not for a past day:
+    lines: dict[str, calculation.LineId] = field(default_factory=dict)  # payment key → its line in the calculation
+    day_budget: dict[str, Any] = field(default_factory=dict)  # day_budget.view
+    health: dict[str, Any] = field(default_factory=dict)
+    questions: list[Question] = field(default_factory=list)  # accounts that may be the household's own
+    categories: dict[str, dict[str, Any]] = field(default_factory=dict)  # this period, per category
+
+    def day_budget_on(self, day: date) -> dict[str, Any]:
+        return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
+
+
+class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
+    config_entry: HouseholdConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: HouseholdConfigEntry, data: FinanceData) -> None:
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} household", update_interval=None)
+        self._finance = data
+        self._choice: Choice | None = None  # the last amount chosen to save
+        self._not_own: set[str] = set()  # the accounts someone said aren't the household's
+        self._history: dict[date, float] = {}  # the day budget as it was
+        self._rebuilt: dict[date, float] = {}  # days without one kept, worked out afterwards
+        self._rebuilt_for: tuple[Any, ...] = ()
+
+    @property
+    def config(self) -> HouseholdConfig:
+        return self._finance.config or HouseholdConfig()
+
+    @property
+    def home(self) -> Household:
+        return self._finance.home
+
+    async def _async_setup(self) -> None:
+        stored = await self._finance.db.async_budgets()
+        self._history = {date.fromisoformat(day): budget for day, budget in stored.items()}
+        self._not_own = await self._finance.db.async_not_own()
+        if (choice := await self._finance.db.async_savings_choice()) is not None:
+            self._choice = Choice(date.fromisoformat(choice[0]), choice[1])
+
+    async def _async_update_data(self) -> HouseholdData:
+        return self._compute()
+
+    @callback
+    def async_recompute(self) -> None:
+        if self.data is not None:
+            self.async_set_updated_data(self._compute())
+
+    async def async_choose_savings(self, amount: float | None) -> None:
+        """Still save `amount` this period instead of what the goal asks; None goes back to that."""
+        start = self.data.period.start
+        if amount is None:
+            self._choice = None
+            await self._finance.db.async_set_savings_choice(None)
+        else:
+            saved = savings.net_between(self.data.flows, start, self.data.today)
+            self._choice = Choice(start, money(saved + amount))
+            await self._finance.db.async_set_savings_choice((start.isoformat(), self._choice.target))
+        self.async_recompute()
+
+    async def async_not_own(self, question: str) -> None:
+        """Someone said this account isn't the household's: don't ask again."""
+        self._not_own.add(question)
+        await self._finance.db.async_add_not_own(question)
+        self.async_recompute()
+
+    @callback
+    def _remember(self, day: date, budget: float | None) -> None:
+        """Keep today's budget, for the days to come to look back on."""
+        if budget is None or self._history.get(day) == budget:
+            return
+        self._history[day] = budget
+        self.config_entry.async_create_background_task(
+            self.hass, self._finance.db.async_set_budget(day.isoformat(), budget), f"{DOMAIN} day budget history"
+        )
+
+    def _members(self) -> list[BankCoordinator]:
+        """Bank entries with data, oldest first."""
+        return sorted(
+            (c for c in self._finance.banks.values() if c.view is not None),
+            key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id),
+        )
+
+    def _is_holiday(self, day: date) -> bool:
+        return self._finance.holiday(day) is not None
+
+    def _fallback_payday(self, members: list[BankCoordinator]) -> int:
+        """The payday's day number while no salary is known: the main earner's bank's."""
+        chosen = next((m for m in members if m.person == self.config.main_earner), None)
+        return (chosen or members[0]).payday_day() if members else payday.DEFAULT_RULE.day
+
+    def _compute(self) -> HouseholdData:
+        today = dt_util.now().date()
+        data = self._derive(today)
+        self._share_period(data.period)
+        self._remember(today, data.plan.budget(today))
+        data.plan = day_budget.plan(data.plan.inputs, self._history, self._rebuild(today, data))
+        data.lines, found = self._calculation(data)
+        data.day_budget = {**day_budget.view(data.plan, today, data.spent), "calculation": found, "saving": self._saving(data)}
+        data.savings["plan"] = self._savings_moves(data)
+        data.health = self._health(data)
+        data.categories = self._categories(data)
+        data.questions = questions.own_accounts((item for _, item in data.pairs), self._not_own)
+        data.day_budget["insights"] = self._insights(data)
+        return data
+
+    def _share_period(self, period: Period) -> None:
+        """Every bank's period-based numbers follow the household's period."""
+        if self._finance.period == period:
+            return
+        self._finance.period = period
+        for bank in self._finance.banks.values():
+            self.hass.loop.call_soon(bank.rederive)
+
+    def _rebuild(self, today: date, now: HouseholdData) -> dict[date, float]:
+        """This week's and last week's days without a kept budget, as they ended."""
+        key = (today, len(now.pairs), len(now.flows), money(sum(now.balances.values())))
+        if key != self._rebuilt_for:
+            self._rebuilt, self._rebuilt_for = {}, key
+        first = min((item.tx["d"] for _, item in now.pairs), default=None)
+        monday = today - timedelta(days=today.weekday() + day_budget.WEEK)
+        for n in range((today - monday).days):
+            day = monday + timedelta(days=n)
+            if day in self._history or day in self._rebuilt or first is None or day.isoformat() < first:
+                continue
+            if (budget := self._derive(day, as_of=True).plan.budget(day)) is not None:
+                self._rebuilt[day] = budget
+        return self._rebuilt
+
+    def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
+        """What the household's numbers come from; with `as_of`, as it stood at the
+        end of `today` (a past day): later transactions left out and the
+        balances rolled back to then."""
+        config = self.config
+        members = self._members()
+        last = today.isoformat() if as_of else "9999"
+
+        pairs: dict[str, tuple[str, Classified]] = {}
+        received: list[tuple[income.IncomeRule, dict[str, dict[str, Any]]]] = []
+        balances: dict[str, float] = {}
+        currency = DEFAULT_CURRENCY
+        for member in members:
+            view = member.view
+            if view is None:
+                continue
+            for account, item in view.pairs:
+                if item.tx["d"] <= last:
+                    pairs.setdefault(item.key, (account, item))
+            for account, (amount, unit) in member.data.balances.items():
+                later = sum(tx["a"] for tx in member.stored(account).values() if tx["d"] > last)
+                balances.setdefault(account, money(amount - later))
+                currency = unit
+            came_in = {i.key: i.tx for _, i in view.pairs if i.kind in INCOME_KINDS and i.tx["d"] <= last}
+            received += [(rule, came_in) for rule in member.income_rules]
+
+        incomes = [
+            replace(found, keys=frozenset(payments))
+            for (rule, _), payments in zip(received, income.assign(received))
+            if (found := income.expected(rule, payments.values(), today, self._is_holiday)) is not None
+        ]
+        home = self._finance.home
+        amounts = {
+            home.owner(account): bank.income_amount
+            for account in home.accounts
+            if (bank := self._finance.banks.get(account.entry_id)) is not None
+        }
+        unmatched = self._unmatched_income(pairs.values())
+        allowances = income.detect_allowances(
+            ((owner, tx) for owner, _, tx in unmatched), today, self._is_holiday, amounts
+        )
+        incomes += [
+            replace(
+                found,
+                keys=frozenset(
+                    key for owner, key, tx in unmatched if (owner, income.allowance_name(tx)) == (found.person, found.name)
+                ),
+            )
+            for found in allowances
+        ]
+        main = income.main_earner(incomes, config.main_earner)
+        fallback = self._fallback_payday(members)
+        period = income.household_period(today, main, fallback)
+        if period.from_salary and main is not None:
+            bounds = payday.period_bounds(list(main.starts), today, BANK_MAX_PERIODS)
+        else:
+            bounds = payday.day_number_bounds(today, fallback, BANK_MAX_PERIODS)
+
+        debits = self._debits(pairs.values())
+        costs = fixed_costs.apply(fixed_costs.detect(debits, today), config.fixed_edits, debits)
+        dues = fixed_costs.schedule(costs, debits, period.start, period.last_day(today), today)
+        flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
+        pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
+        # What a past day would have saved was worked out before anything was chosen.
+        choice = self._choice if self._choice and self._choice.period_start == period.start and not as_of else None
+        saved, standing = self._savings(flows, balances, period, main, pay_rule, today, choice)
+        fixed_paid = calculation.paid_by(costs, dues)
+        spent: dict[date, float] = {}
+        ordinary: list[tuple[date, float]] = []  # what `usual` looks at
+        for _, item in pairs.values():
+            if item.kind in SPEND_KINDS and item.key not in fixed_paid:
+                day = date.fromisoformat(item.tx["d"])
+                spent[day] = spent.get(day, 0.0) - item.tx["a"]
+                if item.category != ONE_OFF_CATEGORY:
+                    ordinary.append((day, -item.tx["a"]))
+        since = min((date.fromisoformat(item.tx["d"]) for _, item in pairs.values()), default=None)
+        usual = periods.usual_per_day(ordinary, bounds[:-1], since or today)
+        plan = self._plan(today, period, pay_rule, incomes, costs, dues, balances, saved, spent, usual)
+        return HouseholdData(
+            today=today,
+            period=period,
+            incomes=incomes,
+            main=main,
+            fixed_costs=costs,
+            fixed_due=dues,
+            fixed_paid=fixed_paid,
+            groups=fixed_costs.groups(costs, {key: item.category for key, (_, item) in pairs.items()}),
+            due_months=fixed_costs.due_months(costs, debits),
+            pairs=list(pairs.values()),
+            bounds=bounds,
+            since=since,
+            balances=balances,
+            currency=currency,
+            flows=flows,
+            savings=saved,
+            standing=standing,
+            choice=choice,
+            spent=spent,
+            plan=plan,
+        )
+
+    def _categories(self, data: HouseholdData) -> dict[str, dict[str, Any]]:
+        names = account_names(self.hass)
+        return classify.category_totals(
+            [item for _, item in data.pairs],
+            self.config.rules.keys,
+            data.period.start,
+            data.period.last_day(data.today) + timedelta(days=1),
+            accounts={item.key: names.account(account) for account, item in data.pairs},
+        )
+
+    def spending_table(self, data: HouseholdData, columns: list[table.Column], *, by_month: bool, due: bool) -> dict[str, Any]:
+        """The spending per category in `columns`, each named as the household has it;
+        with `due` a fixed cost counts in the month it was for."""
+        settings = self.config
+        result = table.spending_table(
+            data.pairs,
+            columns,
+            settings.rules.keys,
+            data.flows,
+            by_month=by_month,
+            due_months=data.due_months if due else None,
+            pct=settings.table_pct,
+            minimum=settings.table_min,
+            total_pct=settings.table_total_pct,
+        )
+        for row in result["rows"]:
+            category = settings.rules.category(row["category"])
+            row["label"] = category.label if category else row["category"].replace("_", " ").capitalize()
+            row["icon"] = category.icon if category else None
+        return result
+
+    def _insights(self, data: HouseholdData) -> dict[str, Any] | None:
+        """How it is going, with months from the first whole one on."""
+        today, inputs = data.today, data.plan.inputs
+        columns = [
+            column
+            for column in table.month_columns(today, BANK_MAX_PERIODS)
+            if column.partial or (data.since is not None and column.start >= data.since)
+        ]
+        read = [member.data.last_sync for member in self._members()]
+        shops = query.run(data.pairs, SHOPS_WITHOUT_CATEGORY, data.bounds, query.QueryRules(today, self.config.brands))
+        return insights.evaluate(
+            insights.Inputs(
+                today=today,
+                since=data.since,
+                reported=min((dt_util.as_local(at).date() for at in read if at), default=today) - timedelta(days=1),
+                spent=data.spent,
+                usual_per_day=inputs.usual_per_day,
+                saved=savings.net_between(data.flows, data.period.start, today),
+                dues=data.fixed_due,
+                short=day_budget.shortfall(inputs),
+                payday=inputs.last_day + timedelta(days=1),
+                # By the month a bill was for: rent paid a day early isn't less rent.
+                table=self.spending_table(data, columns, by_month=True, due=True),
+                questions=len(data.questions) + len(shops["rows"]),
+            )
+        )
+
+    def _calculation(self, data: HouseholdData) -> tuple[dict[str, calculation.LineId], dict[str, Any] | None]:
+        """The payments in each line, and the day budget as one sum; None while no
+        income is known."""
+        if not data.plan.inputs.income_known:
+            return {}, None
+        home = self._finance.home
+        current = {key for key in home.keys("person", "joint") if key in data.balances}
+        ibans = {a.iban for a in home.accounts if a.key in current and a.iban}
+        booked = [
+            calculation.Booked(
+                key=item.key,
+                day=date.fromisoformat(item.tx["d"]),
+                amount=item.tx["a"],
+                kind=item.kind,
+                internal=item.kind == "own" and item.tx.get("iban") in ibans,
+            )
+            for account, item in data.pairs
+            if account in current
+        ]
+        rent = {cost for cost, group in data.groups.items() if group == "rent"}
+        earner = data.main.person if data.main else None
+        return (
+            calculation.lines_of(booked, data.incomes, data.fixed_paid, rent, data.period.start, data.today),
+            calculation.calculation(data.plan, booked, data.incomes, data.fixed_paid, rent, earner),
+        )
+
+    def _health(self, data: HouseholdData) -> dict[str, Any]:
+        today, plan = data.today, data.plan
+        tomorrow = today + timedelta(days=1)
+        saving = data.day_budget["saving"]
+        return health.evaluate(
+            health.Inputs(
+                last_week=day_budget.kept_last_week(plan, today, data.spent),
+                today_left=data.day_budget["today"]["left"],
+                budget=plan.budget(today) or 0.0,
+                per_day=plan.budget(tomorrow) or 0.0,
+                until=plan.segment(tomorrow).end,
+                goal=data.savings["goal"],
+                shortfall=data.savings["shortfall"],
+                needed_this_period=data.savings["needed_this_period"],
+                save_by=plan.inputs.savings_day,
+                needed_per_payday=data.savings["needed_per_payday"],
+                next_payday=max(data.period.next_payday, tomorrow),
+                fixed_open=fixed_costs.summary(data.fixed_due)["to_keep"],
+                fixed_open_count=sum(1 for due in data.fixed_due if due.unpaid),
+                fixed_short=day_budget.shortfall(plan.inputs),
+                withdrawn=-sum(a for day, a in data.flows if a < 0 and day >= data.period.start),
+                **day_budget.usual(plan),
+                chosen_short=saving["shortfall"] if saving and saving["chosen"] and saving["amount"] else 0.0,
+                late=[health.Late(i.person, (today - i.next_date).days) for i in data.incomes if i.late],
+            )
+        )
+
+    def _plan(
+        self,
+        today: date,
+        period: Period,
+        rule: payday.PaydayRule,
+        incomes: list[income.Income],
+        costs: list[fixed_costs.FixedCost],
+        dues: list[Due],
+        balances: dict[str, float],
+        saved: dict[str, Any],
+        spent: dict[date, float],
+        usual: float | None,
+    ) -> day_budget.Plan:
+        home = self._finance.home
+        end = period.last_day(today)
+        after_end = payday.next_payday_after(end + timedelta(days=1), rule, self._is_holiday)
+        per_period = sum(i.amount or 0.0 for i in incomes)
+        next_period = day_budget.NextPeriod(
+            end + timedelta(days=1),
+            after_end - timedelta(days=1),
+            income=per_period,
+            bills=fixed_costs.per_month(costs),
+            to_savings=saved["needed_per_payday"] or 0.0,
+        )
+        current = sum(balances[k] for k in home.keys("person", "joint") if k in balances)
+        expected = [
+            day_budget.Expected(income.arrives(i, today), i.person, i.amount)
+            for i in income.upcoming(incomes, today, next_period.end)
+            if i.amount
+        ]
+        inputs = day_budget.Inputs(
+            today=today,
+            available=current + spent.get(today, 0.0),
+            spent_today=spent.get(today, 0.0),
+            period_start=period.start,
+            period_end=end,
+            incomes=tuple(expected),
+            dues=tuple(dues),
+            savings_needed=saved["needed_this_period"] or 0.0,
+            next_period=next_period,
+            usual_per_day=usual,
+            tight_below=self.config.tight_threshold,
+            holiday=self._finance.holiday,
+            income_known=any(i.starts for i in incomes),
+        )
+        return day_budget.plan(inputs, self._history)
+
+    def _flows(self, members: list[BankCoordinator], pairs: Iterable[tuple[str, Classified]]) -> list[savings.Flow]:
+        """The linked savings accounts' transactions, and transfers to unlinked ones."""
+        home = self._finance.home
+        # An account two entries link is stored once, under the same keys.
+        linked = {
+            (account, key): tx
+            for account in home.keys("savings")
+            for member in members
+            for key, tx in member.stored(account).items()
+        }
+        flows = [(date.fromisoformat(tx["d"]), tx["a"]) for tx in linked.values()]
+        flows += [
+            (date.fromisoformat(item.tx["d"]), -item.tx["a"])
+            for _, item in pairs
+            if item.kind == "savings" and item.tx.get("iban") not in home.savings_ibans
+        ]
+        return sorted(flows)
+
+    def _savings(
+        self,
+        flows: list[savings.Flow],
+        balances: dict[str, float],
+        period: Period,
+        main: income.Income | None,
+        rule: payday.PaydayRule,
+        today: date,
+        choice: Choice | None,
+    ) -> tuple[dict[str, Any], Standing | None]:
+        linked = [balances[k] for k in self._finance.home.keys("savings") if k in balances]
+        now = savings.balance(sum(linked) if linked else None, flows, self.config.anchor)
+        goal = self.config.goal(today)
+        paydays = self._paydays(period, goal, rule)
+        withdrawn = savings.last_withdrawal(flows)
+        person = main.person if main else None
+        view = {
+            "balance": now,
+            **savings.pace(goal, now, flows, paydays, period.start, today, choice),
+            "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
+            "months": savings.months(flows, now or 0.0, today),
+            **savings.totals(flows, today),
+            "paydays_remaining": [{"date": d.isoformat(), "person": person} for d in paydays],
+        }
+        return view, savings.standing(goal, now, flows, paydays, period.start, today)
+
+    def _saving(self, data: HouseholdData) -> dict[str, Any] | None:
+        """What this period still saves, chosen or calculated; None without a goal."""
+        if (now := data.standing) is None:
+            return None
+        inputs = data.plan.inputs
+        return {
+            "amount": data.savings["needed_this_period"],
+            "calculated": money(now.calculated),
+            "chosen": data.choice is not None,
+            "most": day_budget.most_to_save(inputs),
+            "shortfall": day_budget.shortfall(inputs, inputs.savings_needed),
+            "saved": now.saved,
+            "date": inputs.savings_day.isoformat(),
+            "per_payday": data.savings["needed_per_payday"],
+            "paydays_left": now.paydays,
+            "goal_date": now.goal.day.isoformat(),
+        }
+
+    def _savings_moves(self, data: HouseholdData) -> list[dict[str, Any]]:
+        if (now := data.standing) is None:
+            return []
+        inputs = data.plan.inputs
+        paydays = [date.fromisoformat(payday["date"]) for payday in data.savings["paydays_remaining"]]
+        return savings.moves(now, inputs.savings_needed, inputs.savings_day, data.flows, paydays, data.period.start)
+
+    def preview(self, *, spend: float | None, save: float | None) -> dict[str, Any] | None:
+        """The period after spending an amount today, or still saving one; None when
+        there is no goal to save for."""
+        inputs, now = self.data.plan.inputs, self.data.standing
+        if save is None:
+            return preview.spend(inputs, now, spend or 0.0)
+        return None if now is None else preview.save(inputs, now, save)
+
+    def _paydays(self, period: Period, goal: savings.Goal | None, rule: payday.PaydayRule) -> list[date]:
+        """The household's paydays from the next one up to and including the goal date."""
+        if goal is None:
+            return []
+        return payday.paydays_through(period.next_payday, goal.day, rule, self._is_holiday)
+
+    def budget(self, goal_amount: float | None, goal_date: date | None, per_day: list[float]) -> dict[str, Any]:
+        """The period and the savings goal, also for another amount or date, with
+        where spending `per_day` from today ends on the goal date."""
+        data = self.data
+        today, period = data.today, data.period
+        goal = self.config.goal(today, goal_amount, goal_date)
+        result: dict[str, Any] = {"period": period.view(today), "goal": None, "what_if": []}
+        balance = data.savings["balance"]
+        if goal is None or balance is None:
+            return result
+        rule = data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
+        paydays = self._paydays(period, goal, rule)
+        pace = savings.pace(goal, balance, data.flows, paydays, period.start, today, data.choice)
+        inputs = data.plan.inputs
+        normal = inputs.next_period and replace(inputs.next_period, to_savings=pace["needed_per_payday"])
+        base = day_budget.projection(
+            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
+            balance,
+            goal.day,
+            paydays,
+            payday.next_payday_after(paydays[-1] if paydays else period.next_payday, rule, self._is_holiday),
+        )
+        days_left = (goal.day - today).days
+        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": base}
+        result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)
+        return result
+
+    def spending(self) -> list[tuple[date, float, str]]:
+        """(day, amount, name) of every spending transaction, for `bank_savings`."""
+        return [
+            (date.fromisoformat(item.tx["d"]), -item.tx["a"], merchants.clean_name(item.tx["shop"]))
+            for _, item in (self.data.pairs if self.data else [])
+            if item.kind == "spend"
+        ]
+
+    def _unmatched_income(self, pairs: Iterable[tuple[str, Classified]]) -> list[tuple[str, str, dict[str, Any]]]:
+        """(owner, key, transaction) of money into a current account that no income rule
+        claims: where unconfigured allowances are found."""
+        home = self._finance.home
+        keywords = list(home.income_keywords)
+        out = []
+        for account, item in pairs:
+            known = home.account(account)
+            if item.tx["a"] <= 0 or known is None or known.role not in ("person", "joint"):
+                continue
+            if keywords and matches_any(item.tx, keywords):
+                continue
+            out.append((home.owner(known), item.key, item.tx))
+        return out
+
+    def _debits(self, pairs: Iterable[tuple[str, Classified]]) -> list[fixed_costs.Debit]:
+        home = self._finance.home
+        out = []
+        for account, item in pairs:
+            if item.kind != "spend":
+                continue
+            known = home.account(account)
+            name = merchants.clean_name(item.tx["shop"])
+            out.append(
+                fixed_costs.Debit(
+                    key=item.key,
+                    day=date.fromisoformat(item.tx["d"]),
+                    amount=-item.tx["a"],
+                    name=name,
+                    group=item.tx.get("iban") or name.lower(),
+                    owner=known.person if known else None,
+                    account=account,
+                )
+            )
+        return out
+
+
+def holiday_names(country: str, year: int, language: str | None) -> Callable[[date], str | None]:
+    """A public holiday's name around `year` in `language` when the calendar has
+    it, else its own; reads the calendar from disk, so run it in the executor."""
+    import holidays  # noqa: PLC0415
+
+    years = range(year - 2, year + 13)
+    try:
+        calendar = holidays.country_holidays(country, years=years, expand=False)
+    except NotImplementedError:
+        _LOGGER.warning("No public holidays known for %s; only weekends move a payday", country)
+        return lambda _: None
+    short = (language or "").split("-")[0].lower()
+    wanted = next((s for s in calendar.supported_languages if s.split("_")[0].lower() == short), None)
+    if wanted and wanted != calendar.default_language:
+        calendar = holidays.country_holidays(country, years=years, expand=False, language=wanted)
+    return calendar.get
