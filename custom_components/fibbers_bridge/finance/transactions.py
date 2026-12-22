@@ -16,7 +16,15 @@ from ..const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .dates import made_on
 from .household import Household
-from .merchants import SAVINGS_RE, merchant, payment_request, savings_key, savings_number, title
+from .merchants import (
+    SAVINGS_RE,
+    merchant,
+    payment_request,
+    savings_key,
+    savings_number,
+    shop_name,
+    title,
+)
 from .redact import mask as mask, mask_iban as mask_iban, redact
 
 RECENT = 25
@@ -99,7 +107,7 @@ def parties(tx: Mapping[str, Any], names: Names) -> tuple[str, str | None]:
     if request := payment_request(tx.get("shop"), tx.get("text")):
         person, note = request
         return redact(person, names.pattern), redact(note, names.pattern) or None
-    for raw in (tx.get("shop"), tx.get("text")):
+    for raw in (shop_name(tx), tx.get("text")):
         if name := merchant(mask(raw or "", names.pattern)):
             return name, None
     return "?", None

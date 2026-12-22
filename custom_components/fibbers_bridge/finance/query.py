@@ -28,7 +28,7 @@ from typing import Any
 from .classify import Classified, iban
 from .dates import made_day, made_on
 from .kinds import SPEND_KINDS, money
-from .merchants import STORE_BRANDS, Brands, clean_name, store_brand
+from .merchants import STORE_BRANDS, Brands, clean_name, shop_name, store_brand
 
 DIMENSIONS = ("day", "week", "month", "period", "category", "shop", "store", "account", "kind")
 ORDERS = ("total", "key")
@@ -128,9 +128,9 @@ def _dimension(
     if name == "category":
         return item.category
     if name == "shop":
-        return clean_name(item.tx.get("shop"))
+        return clean_name(shop_name(item.tx))
     if name == "store":
-        return store_brand(item.tx.get("shop"), rules.brands)
+        return store_brand(shop_name(item.tx), rules.brands)
     if name == "account":
         known = rules.accounts.get(account)
         return known.label if known else account

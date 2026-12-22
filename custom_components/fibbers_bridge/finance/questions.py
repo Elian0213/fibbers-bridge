@@ -28,7 +28,7 @@ from .classify import Classified, counterparty
 from .dates import made_day, made_on
 from .income import REGULAR_SHARE, Income, allowance_name
 from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
-from .merchants import clean_name, merchant
+from .merchants import clean_name, merchant, shop_name
 from .redact import without_numbers
 from .rules import FALLBACK_CATEGORY, ONE_OFF_CATEGORY, matches_any, split
 
@@ -73,7 +73,7 @@ def _id(kind: str, about: str) -> str:
 
 
 def _name(item: Classified) -> str:
-    return merchant(without_numbers(item.tx["shop"])) or "?"
+    return merchant(without_numbers(shop_name(item.tx))) or "?"
 
 
 # --- salary --------------------------------------------------------------------------
@@ -91,7 +91,7 @@ class Awaited:
 def _keyword(item: Classified) -> str | None:
     """The payer's name as a keyword that finds this payment: cleaned, else its longest
     part as the bank wrote it."""
-    shop = item.tx["shop"]
+    shop = shop_name(item.tx)
     parts = sorted(re.split(r"[,\n*]|\s{2,}", shop), key=len, reverse=True)
     for text in (clean_name(without_numbers(shop)), *map(without_numbers, parts)):
         words = split(text)
@@ -210,7 +210,7 @@ def shops(items: Iterable[Classified], since: date) -> list[Question]:
     by_shop: dict[str, list[Classified]] = defaultdict(list)
     for item in items:
         if item.kind in SPEND_KINDS and item.category == FALLBACK_CATEGORY and made_day(item.tx) >= since:
-            by_shop[clean_name(without_numbers(item.tx["shop"]))].append(item)
+            by_shop[clean_name(without_numbers(shop_name(item.tx)))].append(item)
     found = [
         Question(_id("category", name), "category", name, total, frozenset(item.key for item in paid))
         for name, paid in by_shop.items()

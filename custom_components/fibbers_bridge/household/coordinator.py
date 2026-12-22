@@ -738,7 +738,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     def spending(self) -> list[tuple[date, float, str]]:
         """(day, amount, name) of every spending transaction, for `bank_savings`."""
         return [
-            (made_day(item.tx), -item.tx["a"], merchants.clean_name(item.tx["shop"]))
+            (made_day(item.tx), -item.tx["a"], merchants.clean_name(merchants.shop_name(item.tx)))
             for _, item in (self.data.pairs if self.data else [])
             if item.kind == "spend"
         ]
@@ -765,7 +765,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if item.kind != "spend":
                 continue
             known = home.account(account)
-            name = merchants.clean_name(item.tx["shop"])
+            name = merchants.clean_name(merchants.shop_name(item.tx))
             out.append(
                 fixed_costs.Debit(
                     key=item.key,

@@ -15,7 +15,7 @@ from typing import Any
 
 from .dates import find_made, made_day, made_on
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
-from .merchants import SAVINGS_RE, clean_name, savings_key, savings_number
+from .merchants import SAVINGS_RE, clean_name, savings_key, savings_number, shop_name
 from .redact import redact
 from .rules import FALLBACK_CATEGORY, Rules, matches_any
 
@@ -181,7 +181,7 @@ REVERSAL_DAYS = 7  # or reverses a payment of the same amount this recently
 
 
 def counterparty(tx: Mapping[str, Any]) -> str:
-    return tx.get("iban") or clean_name(tx.get("shop")).lower()
+    return tx.get("iban") or clean_name(shop_name(tx)).lower()
 
 
 def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
@@ -284,7 +284,7 @@ def category_totals(
             {
                 "date": made_on(item.tx),
                 "amount": money(amount),
-                "shop": redact(item.tx["shop"]),
+                "shop": redact(shop_name(item.tx)),
                 "kind": "expense",
                 "account": (accounts or {}).get(item.key),
             }

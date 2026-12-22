@@ -6,7 +6,7 @@ Dutch. No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 import hashlib
 import re
 from typing import Any
@@ -78,6 +78,53 @@ def merchant(name: str | None) -> str:
     text = _COUNTRY_RE.sub("", text)
     text = _LEGAL_RE.sub("", text).strip(" -.")
     return text.title() if text else ""
+
+
+# --- a shop the bank only gives as its payment provider --------------------------------
+
+_PROVIDER = (
+    r"(?:c ?& ?m|bck|ccv(?: pay)?|sumup|i?zettle|sns|ideal|pay\.nl|mollie|stripe|adyen|buckaroo|"
+    r"multisafepay|worldline|cm\.com)"
+)
+_ONLY_PROVIDER_RE = re.compile(rf"\s*{_PROVIDER}(?![^\W\d_])[\W\d_]*", re.I)
+_AFTER_PROVIDER_RE = re.compile(rf"(?<!\w){_PROVIDER}[ *_:-]+(?=\w)", re.I)
+# What comes after a label with a number, up to the next word, is no name.
+FIELD = (
+    r"\b(?:pasvolgnr|pas(?:nr)?|kaart(?:nr)?|card(?: no)?|term(?:inal)?(?: id)?|transactie|"
+    r"kenmerk|ref(?:erence)?|end-to-end id|machtiging id|incassant id|mandate id|"
+    r"creditor id|trx|auth(?:orisation)? code)\b[.:]?\s*"
+)
+_NUMBERED_RE = re.compile(rf"{FIELD}(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*", re.I)
+_MOMENT_RE = re.compile(r"\b\d{2}[-/.]\d{2}[-/.]\d{4}\b(?:\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?\b)?")
+_LABEL_RE = re.compile(
+    r"\b(?:naam|name|omschrijving|description|iban|kenmerk|(?:valuta)?datum(?:/tijd)?|tijd|"
+    r"pasvolgnr|transactie|term)\s*:\s*", re.I
+)
+_NAMED_RE = re.compile(r"\b(?:naam|name)\s*:\s*", re.I)
+_ACCOUNT_RE = re.compile(r"\b[A-Z]{2}\d{2} ?[A-Z]{4}(?: ?\d){6,14}\b", re.I)
+_PHONE_PAY_RE = re.compile(r"^(?:apple|google) pay$", re.I)
+
+
+def _parts(text: str) -> list[str]:
+    """The pieces of a description with words in them, without numbered fields and accounts."""
+    for noise in (_NUMBERED_RE, _MOMENT_RE, _LABEL_RE, _ACCOUNT_RE):
+        text = noise.sub("  ", text)
+    parts = [part.strip() for part in _COLUMNS_RE.split(text)]
+    return [part for part in parts if any(c.isalpha() for c in part)]
+
+
+def shop_name(tx: Mapping[str, Any]) -> str:
+    """The shop as the bank gives it. When that is only a payment provider's prefix, the
+    name in the description, or else the first piece of it. A prefix with a name after it
+    stays: people wrote rules for those."""
+    shop, text = tx.get("shop") or "", tx.get("text") or ""
+    if not _ONLY_PROVIDER_RE.fullmatch(shop):
+        return shop
+    for before_name in (_NAMED_RE, _AFTER_PROVIDER_RE):
+        if (match := before_name.search(text)) and (found := _parts(text[match.end() :])):
+            return found[0]
+    parts = _parts(text)
+    return next((part for part in parts if not _PHONE_PAY_RE.match(part)), parts[0] if parts else shop)
 
 
 def payment_request(shop: str | None, text: str | None) -> tuple[str, str | None] | None:

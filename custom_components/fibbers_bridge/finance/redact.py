@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import re
 
-from .merchants import SAVINGS_RE, masked_number
+from .merchants import FIELD, SAVINGS_RE, masked_number
 
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
 # A field that starts with a date and time keeps those: they say when it was.
 _FIELD_RE = re.compile(
-    r"\b(?:pasvolgnr|pas(?:nr)?|kaart(?:nr)?|card(?: no)?|term(?:inal)?(?: id)?|transactie|"
-    r"kenmerk|ref(?:erence)?|end-to-end id|machtiging id|incassant id|mandate id|"
-    r"creditor id|trx|auth(?:orisation)? code)\b[.:]?\s*"
+    FIELD +
     r"(?:(?P<moment>\d{2}[-/.]\d{2}[-/.]\d{4}\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?)(?![A-Z0-9])"
     r"(?:\s+(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]{5,})?"
     r"|(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*)",
