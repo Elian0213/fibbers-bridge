@@ -228,6 +228,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for key, a in self._by_key.items()
         }
         self._view: _View | None = None
+        self._sorted = {savings: classify.Sorted() for savings in (False, True)}
+        self._shown = {key: txview.Shown() for key in self._account_keys}
         self.keys_by_id: dict[str, str] = {}  # transaction item id → namespaced key
         self._outcome: tuple[str, str | None] = ("error", None)  # the last read: status, message
         self._account_rows: dict[str, list[dict[str, Any]]] = {}  # per account, newest first
@@ -676,6 +678,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings_pattern=self.savings_pattern,
             own_names=self._settings.own_names,
             own_people=self._settings.own_people,
+            known=self._sorted[savings],
         )
         overrides = self._finance.overrides
         if overrides and not savings:
@@ -725,11 +728,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))
-        self._account_rows = {
-            key: txview.items(rows, names, balances.get(key, (0.0, currency))[1])
-            for key, rows in by_account.items()
-        }
-        self.keys_by_id = {txview.item_id(item.key): item.key for rows in by_account.values() for _, item in rows}
+        self._account_rows, self.keys_by_id = {}, {}
+        for key, items in by_account.items():
+            rows = self._shown[key].rows(items, names, balances.get(key, (0.0, currency))[1])
+            self.keys_by_id.update((row["id"], item.key) for row, (_, item) in zip(rows, items))
+            self._account_rows[key] = txview.newest_first(rows)
         return BankData(
             period_start=start,
             period_end=end,

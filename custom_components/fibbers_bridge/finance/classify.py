@@ -6,7 +6,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 import hashlib
@@ -211,17 +211,72 @@ def override(item: Classified, category: str) -> Classified:
     return Classified(item.key, item.tx, "spend" if item.tx["a"] < 0 else "refund", category, "override")
 
 
+@dataclass(slots=True, frozen=True)
+class Sorting:
+    """What the kind and category of a payment depend on, besides the payment."""
+
+    rules: Rules
+    own_ibans: Set[str]
+    salary_keywords: tuple[str, ...]
+    savings_ibans: frozenset[str] = frozenset()
+    savings_keys: frozenset[str] = frozenset()
+    savings_pattern: re.Pattern[str] = SAVINGS_RE
+    own_names: tuple[str, ...] = ()
+    own_people: frozenset[str] = frozenset()
+
+    def sort(self, key: str, tx: dict[str, Any]) -> Classified:
+        """On its own: whether money back is a refund depends on the other payments."""
+        counter = tx.get("iban")
+        number = savings_number(tx, self.savings_pattern)
+        if (counter and counter in self.savings_ibans) or (number and savings_key(number) in self.savings_keys):
+            return Classified(key, tx, "savings", None)
+        if (counter and counter in self.own_ibans) or number or matches_any(tx, self.own_names):
+            return Classified(key, tx, "own", None)
+        if self.own_people and person_key(tx.get("shop")) in self.own_people:
+            return Classified(key, tx, "own", None)
+        if tx["a"] < 0:
+            return Classified(key, tx, "spend", self.rules.categorize(tx))
+        if matches_any(tx, self.salary_keywords):
+            return Classified(key, tx, "salary", None)
+        category = self.rules.categorize(tx)
+        if category != FALLBACK_CATEGORY:
+            # Money back from a shop we'd count as spending: a refund.
+            return Classified(key, tx, "refund", category)
+        return Classified(key, tx, "extra_income", None)
+
+
+class Sorted:
+    """The payments as they were sorted, so only new and changed ones are sorted again.
+    Another `Sorting` starts over."""
+
+    def __init__(self) -> None:
+        self._by: Sorting | None = None
+        self._known: dict[str, Classified] = {}
+
+    def items(self, transactions: Mapping[str, dict[str, Any]], by: Sorting) -> list[Classified]:
+        if by != self._by:
+            self._by, self._known = by, {}
+        out = []
+        for key, tx in transactions.items():
+            item = self._known.get(key)
+            if item is None or (item.tx is not tx and item.tx != tx):
+                item = self._known[key] = by.sort(key, tx)
+            out.append(item)
+        return out
+
+
 def classify(
-    transactions: dict[str, dict[str, Any]],
+    transactions: Mapping[str, dict[str, Any]],
     *,
     rules: Rules,
     own_ibans: Set[str],
-    salary_keywords: list[str],
+    salary_keywords: Iterable[str],
     savings_ibans: frozenset[str] = frozenset(),
     savings_keys: frozenset[str] = frozenset(),
     savings_pattern: re.Pattern[str] = SAVINGS_RE,
     own_names: Iterable[str] = (),
-    own_people: Container[str] = (),
+    own_people: Iterable[str] = (),
+    known: Sorted | None = None,
 ) -> list[Classified]:
     """Tell spending, refunds, own transfers, salary and extra income apart.
     `own_names` are counterparties that are the household's own (a wallet,
@@ -239,34 +294,20 @@ def classify(
     linked one, `savings_keys` for one only known from transfers) are `savings`;
     other own accounts, including any savings account a transfer names (found
     with `savings_pattern`), are `own`. Neither is spending or income.
+
+    `known` keeps what was sorted for the next time.
     """
-    out: list[Classified] = []
-    names = list(own_names)
-    for key, tx in transactions.items():
-        counter = tx.get("iban")
-        number = savings_number(tx, savings_pattern)
-        if (counter and counter in savings_ibans) or (number and savings_key(number) in savings_keys):
-            out.append(Classified(key, tx, "savings", None))
-            continue
-        if (counter and counter in own_ibans) or number or (names and matches_any(tx, names)):
-            out.append(Classified(key, tx, "own", None))
-            continue
-        if own_people and person_key(tx.get("shop")) in own_people:
-            out.append(Classified(key, tx, "own", None))
-            continue
-        if tx["a"] < 0:
-            out.append(Classified(key, tx, "spend", rules.categorize(tx)))
-            continue
-        if matches_any(tx, salary_keywords):
-            out.append(Classified(key, tx, "salary", None))
-            continue
-        category = rules.categorize(tx)
-        if category != FALLBACK_CATEGORY:
-            # Money back from a shop we'd count as spending: a refund.
-            out.append(Classified(key, tx, "refund", category))
-        else:
-            out.append(Classified(key, tx, "extra_income", None))
-    return _refunds_or_reimbursements(out)
+    by = Sorting(
+        rules,
+        frozenset(own_ibans),
+        tuple(salary_keywords),
+        savings_ibans,
+        savings_keys,
+        savings_pattern,
+        tuple(own_names),
+        frozenset(own_people),
+    )
+    return _refunds_or_reimbursements((known or Sorted()).items(transactions, by))
 
 
 def category_totals(

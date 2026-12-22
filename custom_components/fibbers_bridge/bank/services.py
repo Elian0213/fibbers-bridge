@@ -18,7 +18,7 @@ from ..const import CONF_KIND, DOMAIN, KIND_BANK
 from ..finance import transactions as txview
 from ..finance.calculation import LINES, LineId
 from ..finance.household import account_key, account_label
-from ..household.data import loaded_banks, loaded_household
+from ..household.data import async_household_up_to_date, loaded_banks, loaded_household, one_update
 from ..household.services import open_question
 
 _FILTER_FIELDS = {
@@ -52,11 +52,13 @@ _PAGE_FIELDS = {
 async def _refresh(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Read every bank (or one) now; per entry what happened and today's reads."""
     results = []
-    for bank in loaded_banks(hass, data.get("entry_id")):
-        result = await bank.async_force_refresh()
-        names = {account_key(a): account_label(a) for a in bank.accounts}
-        result["reads_today"] = {names.get(k, k): n for k, n in result["reads_today"].items()}
-        results.append(result)
+    with one_update(hass):
+        for bank in loaded_banks(hass, data.get("entry_id")):
+            result = await bank.async_force_refresh()
+            names = {account_key(a): account_label(a) for a in bank.accounts}
+            result["reads_today"] = {names.get(k, k): n for k, n in result["reads_today"].items()}
+            results.append(result)
+    await async_household_up_to_date(hass)
     return {"results": results}
 
 

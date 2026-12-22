@@ -74,6 +74,7 @@ def _series(debits: list[Debit]) -> list[list[Debit]]:
     the same amount: the bill moved."""
     debits = sorted(debits, key=lambda d: d.day)
     series: list[list[Debit]] = []
+    current: dict[str, list[Debit]] = {}  # per account, the series whose last debit it paid
 
     def stopped(last: Debit) -> bool:
         return not any(
@@ -84,7 +85,7 @@ def _series(debits: list[Debit]) -> list[list[Debit]]:
         return abs((clamped(last.day.year, last.day.month + 1, last.day.day) - day).days)
 
     for debit in debits:
-        own = next((s for s in series if s[-1].account == debit.account), None)
+        own = current.get(debit.account)
         if own is None:
             moved = [
                 s
@@ -95,9 +96,12 @@ def _series(debits: list[Debit]) -> list[list[Debit]]:
             ]
             own = min(moved, key=lambda s: off_day(s[-1], debit.day), default=None)
         if own is None:
-            series.append([debit])
-        else:
-            own.append(debit)
+            own = []
+            series.append(own)
+        elif own[-1].account != debit.account:
+            del current[own[-1].account]
+        own.append(debit)
+        current[debit.account] = own
     return series
 
 
@@ -141,22 +145,41 @@ class Edits:
     added: tuple[FixedCost, ...] = ()
 
 
-def _paid_by(cost: FixedCost, debits: list[Debit]) -> list[Debit]:
+Named = Mapping[str, frozenset[str]]
+
+
+def named(edits: Edits, names: Iterable[str]) -> Named:
+    """{what an added cost is found as: the counterparty names that carry it}. The same
+    for every day that is worked out, so do it once."""
+    texts = {text for cost in edits.added for text in (cost.match, cost.name) if text}
+    names = set(names)
+    return {
+        text: frozenset(name for name in names if matches_any({"shop": name, "text": ""}, (text.lower(),)))
+        for text in texts
+    }
+
+
+def _paid_by(cost: FixedCost, named: Named, by_name: Mapping[str, list[Debit]]) -> list[Debit]:
     """The debits an added cost is found as, else the ones that carry its name."""
     for text in (cost.match, cost.name):
-        if text and (found := [d for d in debits if matches_any({"shop": d.name, "text": ""}, [text.lower()])]):
+        if found := [d for name in named.get(text, ()) for d in by_name.get(name, ())]:
             return found
     return []
 
 
-def apply(costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit]) -> list[FixedCost]:
+def apply(
+    costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit], found_as: Named | None = None
+) -> list[FixedCost]:
     """Found costs with the edits: left out, renamed, and the added ones, which
     are paid by the debits they're found as, from any account, and replace the costs
-    those debits were found as."""
-    debits = list(debits)
+    those debits were found as. `found_as` is `named` when that is known already."""
+    by_name: dict[str, list[Debit]] = defaultdict(list)
+    for debit in debits:
+        by_name[debit.name].append(debit)
+    found_as = named(edits, by_name) if found_as is None else found_as
     added = []
     for cost in edits.added:
-        paid = _paid_by(cost, debits)
+        paid = _paid_by(cost, found_as, by_name)
         added.append(
             replace(
                 cost,
@@ -274,6 +297,8 @@ def schedule(
     by_key = {d.key: d for d in debits}
     costs = list(costs)
     claimed = {k for cost in costs for k in cost.keys}
+    first, last = start - timedelta(days=WINDOW_DAYS + WIDE_WINDOW_DAYS), end + timedelta(days=WIDE_WINDOW_DAYS)
+    unclaimed = [d for d in debits if first <= d.day <= last and d.key not in claimed]
     used: set[str] = set()
     out = []
     for cost in costs:
@@ -282,9 +307,8 @@ def schedule(
         name = (cost.match or cost.name).lower()
         alike = [
             d
-            for d in debits
-            if d.key not in claimed
-            and (d.group in groups or name in d.name.lower())
+            for d in unclaimed
+            if (d.group in groups or name in d.name.lower())
             and abs(d.amount - cost.amount) <= CHANGED_AMOUNT * cost.amount
         ]
         overdue: Due | None = None

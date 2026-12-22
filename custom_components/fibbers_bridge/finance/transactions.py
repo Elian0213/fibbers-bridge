@@ -143,13 +143,32 @@ def sort_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return (row["date"], row["time"] or "", row["id"])
 
 
-def items(
-    pairs: Iterable[tuple[str, Classified]], names: Names, currency: str
-) -> list[dict[str, Any]]:
-    """Newest first."""
-    out = [to_item(account, item, names, currency) for account, item in pairs]
-    out.sort(key=sort_key, reverse=True)
-    return out
+class Shown:
+    """The rows as they were made, so only a new or changed payment gets a new one.
+    Other names or another currency start over."""
+
+    def __init__(self) -> None:
+        self._by: tuple[Names, str] | None = None
+        self._known: dict[str, tuple[Classified, dict[str, Any]]] = {}
+
+    def rows(self, pairs: Iterable[tuple[str, Classified]], names: Names, currency: str) -> list[dict[str, Any]]:
+        if (names, currency) != self._by:
+            self._by, self._known = (names, currency), {}
+        out = []
+        for account, item in pairs:
+            known = self._known.get(item.key)
+            if known is None or (known[0] is not item and known[0] != item):
+                known = self._known[item.key] = (item, to_item(account, item, names, currency))
+            out.append(known[1])
+        return out
+
+
+def newest_first(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(rows, key=sort_key, reverse=True)
+
+
+def items(pairs: Iterable[tuple[str, Classified]], names: Names, currency: str) -> list[dict[str, Any]]:
+    return newest_first(Shown().rows(pairs, names, currency))
 
 
 _AMOUNT_RE = re.compile(r"^[-−+€\s]*(\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,](\d{0,2}))?$")

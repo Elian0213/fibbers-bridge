@@ -7,7 +7,8 @@ of these entries and closes with the last.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -47,6 +48,8 @@ class FinanceData:
     holiday: Callable[[date], str | None] = _no_holiday  # the household country's holiday names
     overrides: dict[str, str] = field(default_factory=dict)  # transaction key → category set by hand
     unsub_stop: CALLBACK_TYPE | None = None
+    holds: int = 0  # who asked the household to wait, see `one_update`
+    waiting: bool = False  # and whether something changed meanwhile
 
 
 FINANCE: HassKey[FinanceData] = HassKey(f"{DOMAIN}_finance")
@@ -119,8 +122,42 @@ def household_entry(hass: HomeAssistant) -> ConfigEntry | None:
 @callback
 def async_banks_changed(hass: HomeAssistant) -> None:
     """A bank entry synced or re-derived: the household works itself out again."""
+    if (data := hass.data.get(FINANCE)) is None or data.household is None:
+        return
+    if data.holds:
+        data.waiting = True
+        return
+    data.household.async_banks_changed()
+
+
+@contextmanager
+def one_update(hass: HomeAssistant) -> Iterator[None]:
+    """While several banks change, the household waits and works itself out once."""
+    if (data := hass.data.get(FINANCE)) is None:
+        yield
+        return
+    data.holds += 1
+    try:
+        yield
+    finally:
+        data.holds -= 1
+        if data.waiting and not data.holds:
+            data.waiting = False
+            async_banks_changed(hass)
+
+
+async def async_household_up_to_date(hass: HomeAssistant) -> None:
     if (data := hass.data.get(FINANCE)) is not None and data.household is not None:
-        data.household.async_recompute()
+        await data.household.async_up_to_date()
+
+
+@callback
+def async_rederive(hass: HomeAssistant) -> None:
+    """Every bank works its numbers out again, from what is stored."""
+    if (data := hass.data.get(FINANCE)) is not None:
+        with one_update(hass):
+            for bank in list(data.banks.values()):
+                bank.rederive()
 
 
 @callback
@@ -138,8 +175,7 @@ def async_rebuild_home(hass: HomeAssistant) -> None:
         config.own_ibans,
         config.savings_account,
     )
-    for bank in banks:
-        bank.rederive()
+    async_rederive(hass)
 
 
 def config(hass: HomeAssistant) -> HouseholdConfig:
