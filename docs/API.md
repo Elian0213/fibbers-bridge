@@ -437,9 +437,10 @@ the same as the day budget's `period`.
 | `calculation` | how today's budget comes about, as one sum, below. Null while no income is known |
 | `saving` | what this period still saves, below. Null without a goal |
 | `insights` | how it is going, below. Null while there are no payments |
+| `income_check` | an income that may be a salary, below. Null when there is none |
 | `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
 | `usual_per_day` | what a day usually costs: spending without fixed costs and one-offs over the last four full pay periods; null with fewer than two |
-| `lasts_until` | the day `period_flow.free` runs out at that pace; the period's last day when it lasts. Null without `usual_per_day` |
+| `lasts_until` | the last day `period_flow.free` covers at that pace, the period's last day at most. Null when it doesn't cover today, and without `usual_per_day` |
 | `below_usual` | true when today's budget is under 60% of `usual_per_day` |
 | `currency` | the accounts' currency |
 | `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
@@ -505,43 +506,59 @@ the same as the day budget's `period`.
   `saved + amount`: money moved after that comes off `amount`, a withdrawal goes on
   top. The next pay period starts with its calculated amount.
 
-**`insights`**: the last week, what goes well and what to watch.
+**`insights`**: the days since payday next to the plan, what goes well and what to watch.
 
 ```json
 {
-  "per_day": 90.0, "streak": 5,
-  "days": [{"date": "2031-02-24", "spent": 91.45, "known": true}],
+  "per_day": 80.0,
+  "plan": {"per_day": 60.0, "days": 10, "planned": 600.0, "spent": 630.0, "difference": -30.0},
+  "days": [{"date": "2031-03-02", "spent": 39.6, "known": true, "within": true}],
+  "streak": 2,
   "good": [
-    {"kind": "saved", "params": {"amount": 1000.0}, "opens": "savings"},
-    {"kind": "month_less", "params": {"category": "hobby", "label": "Hobby", "month": "2031-02",
-     "start": "2031-02-01", "end": "2031-02-28", "amount": -26.09}, "opens": "category"}
+    {"kind": "less_per_day", "params": {"amount": -17.0, "per_day": 63.0, "usual": 80.0}, "opens": "progress"},
+    {"kind": "saved_month", "params": {"amount": 250.0, "month": "2031-03"}, "opens": "savings"}
   ],
   "watch": [
     {"kind": "late", "params": {"name": "Example Telecom", "days": 5, "amount": 24.0}, "opens": "bills"},
-    {"kind": "questions", "params": {"count": 3}, "opens": "accounts"}
+    {"kind": "taken", "params": {"amount": 200.0, "count": 2}, "opens": "savings"}
   ]
 }
 ```
 
-- `days` are the last seven full days, oldest first, with what the day budget counts as
-  spent. `known` is false until every bank was read after that day, and before the
-  first payment.
-- `per_day` is `usual_per_day`. `streak` counts the days back from yesterday at or under
-  it; a day that isn't known neither counts nor ends it, and it can pass seven.
+- `per_day` is `usual_per_day`, what a day usually costs. It isn't what the days are
+  held against: that is `plan.per_day`.
+- `plan.per_day` is what is left to spend at the start of today plus what was spent
+  since the period started, over all days of the period (never below 0). `days` are the
+  full days since the period started that every bank reported, `planned = per_day ×
+  days`, `spent` what they cost and `difference = planned − spent`, below zero when over.
+  `plan` is null on payday itself, until the first full day is reported and while no
+  income is known.
+- `days` are the full days since the period started, the last seven at most, oldest
+  first; empty on payday. `known` is false until every bank was read after that day.
+  `within` compares `spent` with the plan in whole euros; null when the day isn't known
+  or there is no plan.
+- `streak` counts the days back from yesterday that were within the plan, to the
+  period's start; a day that isn't known neither counts nor ends it. It can pass seven.
 - `good` and `watch` have at most two lines, in this order, and `opens` says what the
   line is about:
 
 | Kind | Params | When |
 | --- | --- | --- |
-| `saved` | `amount` | net saved this period is above 0 |
-| `month_less` | `category`, `label`, `month`, `start`, `end`, `amount` (below 0) | the category furthest below its average month in the last full month |
+| `less_per_day` | `amount` (below 0), `per_day`, `usual` | a day since payday costs at least 10% less than a usual one. Can be there while over the plan |
+| `streak` | `count` | three days or more within the plan, and not over it in total |
+| `saved_month` | `amount`, `month` | net saved this calendar month, withdrawals counted, is above 0 |
+| `month_less` | `category`, `label`, `month`, `start`, `end`, `amount` (below 0) | the first seven days of a month: the category furthest below usual in the month before |
 | `late` | `name`, `days`, `amount` | a late bill, the oldest first |
 | `bills_short` | `amount`, `date` (payday) | a bill comes before the money for it |
-| `month_more` | as `month_less`, `amount` above 0 | the category furthest above a whole average month, this month already |
-| `questions` | `count` | open `account_questions`, and shops of the last three months without a category |
+| `taken` | `amount`, `count` | taken out of savings since the period started, and in how many times |
+| `month_more` | as `month_less`, `amount` above 0 | without fixed costs, a category is at least 50 and 25% above the average of the same first days of earlier months |
+| `questions` | `count` | the open [`questions`](#questions--bank_questions) |
 
-The averages are over the full months since the first payment, twelve at most, with a
-fixed cost in the month it was for. One-offs (*Eenmalig*) are left out.
+One-offs (*Eenmalig*) are never above or below usual.
+
+**`income_check`**: `{question, person}` while an income that may be that person's salary
+waits for an answer, else null. The period and every budget can change with the answer,
+so don't call them certain until then.
 
 **`holiday`** is the public holiday's name or null, on `today` and every other day,
 also when `note_key` says something else.
@@ -549,7 +566,8 @@ also when `note_key` says something else.
 **`this_week`**: days before today have the budget that applied then, today and
 later the plan's. `spent` is null for days ahead; `left = total − spent`.
 `budget_source` is `kept`, `reconstructed` (rebuilt from the transactions up to
-that day) or `plan` (today and later).
+that day) or `plan` (today and later). A kept budget becomes a reconstructed one when
+the period, an income, an account's role or a fixed cost changes.
 
 ```json
 {
@@ -659,8 +677,9 @@ aside"; don't add up `fixed_costs`.
 | `total_in`, `total_out` | everything into and out of savings, as far as the history reaches |
 | `withdrawn_this_month` | out of savings this calendar month |
 | `first_deposit_date`, `last_withdrawal` | or null |
-| `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
-| `plan` | `[{date, amount, done, after}]`: what this period saved (one `done` entry with the net, when not 0), what it still saves, then each payday. `after` is the savings then; the last one is the goal. Empty without one |
+| `months` | `[{month, in, out, times_out, net, balance}]`, twelve, oldest first; `times_out` is how many times something was taken out |
+| `plan` | `[{date, amount, done, after}]`: what this period put in (one `done` entry), what it still saves, then each payday. `after` is the savings then; the last one is the goal. The `done` entry has the day of the largest deposit and `taken_out`, what was taken out again; without a deposit its `amount` is the net and `taken_out` 0. Empty without a goal |
+| `outlook` | where the savings end at the pace of the spending, below. Null without a goal |
 
 These hold, up to a cent per payday:
 
@@ -678,9 +697,35 @@ max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payda
   "paydays_remaining": [{"date": "2027-01-25", "person": "Person A"}, {"date": "2027-02-25", "person": "Person A"}],
   "total_in": 14650.0, "total_out": 2250.0, "withdrawn_this_month": 150.0,
   "first_deposit_date": "2026-02-25", "last_withdrawal": "2026-12-04",
-  "months": [{"month": "2026-12", "in": 1300.0, "out": 150.0, "net": 1150.0, "balance": 12400.0}]
+  "months": [{"month": "2026-12", "in": 1300.0, "out": 150.0, "times_out": 1, "net": 1150.0, "balance": 12400.0}]
 }
 ```
+
+**`outlook`**: the goal at three amounts a day, the same sums as the `what_if` of
+[`bank_budget`](#bank_budget).
+
+```json
+{
+  "status": "almost", "max_per_day": 44,
+  "pace": {"per_day": 60.0, "projected": 8450.0, "difference": -1550.0, "since": "payday"},
+  "usual": {"per_day": 90.0, "projected": 5450.0, "difference": -4550.0},
+  "plan": {"per_day": 44.5, "projected": 10000.0, "difference": 0.0},
+  "six_months": {"per_payday": 250.0, "projected": 9750.0, "reached_on": "2027-04-25"}
+}
+```
+
+- `difference = projected − goal`. `max_per_day` is what a day can cost with the savings
+  still ending on the goal, in whole euros, rounded down, never below 0.
+- `pace` is what a day cost since payday, once that is three full days (`since:
+  "payday"`), before that in the last pay period (`"last_period"`); null when neither is
+  known. `usual` is `usual_per_day`, or null. `plan` spends what the plan leaves, so it
+  ends on the goal, or above it when you save more than is missing.
+- `status` is `on_track` when the pace ends on the goal or above it, `almost` when it is
+  at most 50% above `max_per_day`, else `behind`. Without a pace it's the usual day's,
+  else the plan's.
+- `six_months` is the longer view: `avg_per_payday`, `projected_at_goal_date`, and the
+  payday the goal is reached on at that pace, also after the goal date. `reached_on` is
+  null when it already is, or not within fifty years.
 
 #### Keys and params
 
@@ -733,7 +778,7 @@ the country has it, else in the country's own.
 | `saving_too_much` | `amount` (chosen to save), `shortfall` | bad: the current accounts can't miss it |
 | `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
 | `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
-| `budget_below_usual` | `per_day` (today's budget), `usual_per_day`, `date` (`lasts_until`) | warn |
+| `budget_below_usual` | `per_day` (today's budget), `usual_per_day`, `date` (`lasts_until`, so it can be null) | warn |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
 The week signal, and the advice that follows from it, only look at days whose budget
@@ -782,6 +827,8 @@ category's name as the household has it.
 | `bank_rename_savings_account` | `rename_savings_account` | admin | `{account, name}` (optional for the service) |
 | `bank_set_savings_account` | — | admin | nothing |
 | `bank_add_rule` | — | admin | nothing |
+| `bank_questions` | `questions` | admin | `{questions}` |
+| `bank_answer_question` | `answer_question` | admin | `{question, yes}` (optional for the service) |
 | `bank_account_questions` | `account_questions` | admin | `{questions}` |
 | `bank_answer_account_question` | `answer_account_question` | admin | `{question, own}` (optional for the service) |
 | — | `transactions` | any user | `{transactions, has_more}` |
@@ -817,6 +864,7 @@ goal and day budget are the same either way.
 | `no_category` | `category` isn't one of the household's |
 | `no_transaction` | no transaction with that id (`set_category`, `before`) |
 | `no_question` | no open question with that id |
+| `not_yes_or_no` | `answer_question` for a question of kind `category` |
 | `bad_query` | a period that isn't known, or a range that ends before it starts |
 | `end_before_start` | `end_date` before `start_date` |
 | `spend_or_save` | `bank_preview` without `spend` or `save` |
@@ -854,7 +902,7 @@ each account's reads today, by account name; it resets at midnight.
 | `search` | string | all; in the shop or the category's label, any case, or an amount |
 | `category` | string | all; a category key |
 | `kind` | `expense`, `income`, `transfer`, `reimbursement` | all |
-| `question` | an `id` from `account_questions` | all; else the payments behind it, over all history |
+| `question` | an `id` from `questions` | all; else the payments behind it, over all history |
 | `line` | a `key` of `calculation.lines`, with that line's `person` and `name` | all; else exactly the payments in it |
 
 → `{ transactions: [item, …], has_more }`, newest first, items as
@@ -1000,7 +1048,13 @@ user.
              "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
-  "left": {"values": [2690.0, 3160.0, -5.0]},
+  "reimbursed": {"values": [0.0, 20.0, 0.0]},
+  "other_pots": {"values": [100.0, 0.0, 0.0]},
+  "left": {
+    "values": [2590.0, 3180.0, -5.0],
+    "lines": {"income": [3000.0, 3150.0, 0.0], "reimbursed": [0.0, 20.0, 0.0], "spent": [-10.0, -40.0, -5.0],
+              "savings": [-300.0, 50.0, 0.0], "other_pots": [-100.0, 0.0, 0.0]}
+  },
   "threshold": {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
 }
 ```
@@ -1009,16 +1063,25 @@ user.
   override uses; `label` and `icon` from the category. Every column has a value,
   zero when nothing was spent. Spending positive, refunds negative;
   reimbursements and own or savings transfers are left out.
-- `total` and `average` cover the complete columns; `total_with_partial` includes
-  the running one.
-- A cell is `above` or `below` when it's further from its usual, the average of
-  the row's other complete columns, than both `threshold.pct` percent of that
-  usual (`threshold.total_pct` for the total row) and `threshold.min`, else `normal`; one heavy month doesn't raise its own
-  usual. The partial column is always `null`. The thresholds are household
-  options.
+- `total` covers the complete columns; `total_with_partial` includes the running one.
+- `average` is the usual month, the same whatever columns you ask: the average of the
+  last twelve complete months since the first payment (fewer when there are fewer), with
+  a bill in the month it was for. With `periods` it's the same over complete pay
+  periods, by the day of the payment. Null without a complete one.
+- A cell is `above` or `below` when it's further from `average` than both
+  `threshold.pct` percent of it (`threshold.total_pct` for the total row) and
+  `threshold.min`, else `normal`. The partial column is always `null`, and so is one
+  from before the months that count. The thresholds are household options.
 - The income row is salary and extra income per column.
 - The savings row is net into savings (positive is saved), with `in` and `out`.
-- `left` is what each column kept: income minus the total minus net savings.
+- `reimbursed` is what others paid back, `other_pots` the net into own accounts that
+  aren't the savings (positive is put in).
+- `left` is what each column did to the current accounts, personal and joint. Its signed
+  `lines` add up to `values`, and `values` over any row of months to the change in those
+  accounts' total. Every payment counts on its own day, also with `month_basis: due`, and
+  only on a current account: interest on the savings isn't in it. A transfer between two
+  current accounts is in `other_pots` twice, so only shows when it arrives in the next
+  column.
 
 #### `bank_periods`
 
@@ -1065,9 +1128,9 @@ For "less than the previous period" use `comparison.difference.variable` (or
 `{date?}`: up to 400 days back and 62 ahead, default today.
 
 → the day budget's attributes as that date sees them, plus `currency` (without
-`incomes`, `calculation` and the fixed-cost lists): `today` is that date, `tomorrow` and
+`incomes`, `calculation`, `insights` and the fixed-cost lists): `today` is that date, `tomorrow` and
 `week_from_tomorrow` follow it, `this_week` and `last_week` are its week and the
-one before. Days before today have the budget they had (null when none was kept);
+one before. Days before today have the budget they had (rebuilt when none was kept this period, else null);
 later days are forecast. `period`, `next_income` and the explanation are today's.
 
 #### `bank_savings`
@@ -1077,7 +1140,7 @@ later days are forecast. `period`, `next_income` and the explanation are today's
 ```json
 {
   "balance": 5000.0,
-  "months": [{"month": "2026-12", "in": 300.0, "out": 200.0, "net": 100.0, "balance": 5000.0}],
+  "months": [{"month": "2026-12", "in": 300.0, "out": 200.0, "times_out": 1, "net": 100.0, "balance": 5000.0}],
   "withdrawals": [{"date": "2026-12-19", "amount": 200.0,
                    "probably_for": {"name": "Example Shop", "amount": 180.0, "date": "2026-12-20"}}]
 }
@@ -1092,7 +1155,7 @@ spending in the three days after the withdrawal, or null; a guess, only here.
 | --- | --- | --- |
 | `goal_amount` | number ≥ 0; 0 means no goal | the household's goal |
 | `goal_date` | date after today | the household's date |
-| `per_day` | up to 10 numbers | none |
+| `per_day` | up to 200 numbers | none |
 
 ```json
 {
@@ -1194,18 +1257,47 @@ const { accounts } = await hass.callWS({ type: "fibbers_bridge/savings_accounts"
 //  { id: "a1b2c3d4", name: "Savings account ···0004", number: "NL..0004", linked: true, renamed: false }]
 ```
 
+#### `questions` / `bank_questions`
+
+`{}` → `{questions: [...]}`: what only the household knows, at most ten, in this order.
+
+| Kind | Fields besides `id`, `kind`, `name`, `total`, `count` | Asked when |
+| --- | --- | --- |
+| `salary` | `person`, `date` | an income of about that person's salary (at least 60% of it, and no more than as far above it) came within a week of the expected payday, and no keyword finds it |
+| `own_account` | — | an account got money in at least three different months and looks like savings, by its name or category |
+| `one_off` | `date`, `usual` | a payment of the last three months of at least 200 is five times what the shop normally gets (`usual`, the median of at least three earlier payments). Not for a fixed cost or a category set by hand |
+| `category` | — | a shop got 25 or more in the last three months without a category |
+
+```json
+{"questions": [
+  {"id": "0123456789abcdef", "kind": "salary", "name": "Example Employer", "person": "Person A", "date": "2026-12-18", "total": 3000.0, "count": 1},
+  {"id": "123456789abcdef0", "kind": "one_off", "name": "Example Garage", "date": "2026-12-02", "total": 250.0, "count": 1, "usual": 40.0}
+]}
+```
+
+`count` is the number of payments; `bank_transactions` with `question` returns them. `id`
+is a hash: neither it nor `name` holds an account number. Within a kind the largest
+amount comes first. A shop that isn't asked about stays in the category `overig`.
+
+#### `answer_question` / `bank_answer_question`
+
+`{question, yes}` → `{question, yes}`, with the question's `id`. No is remembered. Yes:
+
+- `salary`: adds the payer to the *Salary keywords* of that person's bank, which reloads;
+- `own_account`: adds the account to the household's *own accounts elsewhere*, so its
+  transfers are no longer spending;
+- `one_off`: puts the payment in *Eenmalig*, so it leaves the usual day and the averages.
+
+A `category` question isn't a yes or no: use `bank_add_rule` or `set_category`.
+
 #### `account_questions` / `bank_account_questions`
 
-`{}` → `{questions: [{id, name, total, count}]}`. Accounts that got money in at least
-three different months and look like savings, by their name or category, but aren't
-the household's own yet. Most money first; `total` is net to the account, `count` its
-payments. `id` is a hash: neither it nor `name` holds an account number.
+`{}` → `{questions: [{id, name, total, count}]}`: only the questions of kind
+`own_account`, for cards from before `questions`.
 
 #### `answer_account_question` / `bank_answer_account_question`
 
-`{question, own}` → `{question, own}`, with the question's `id`. `own: true` adds the
-account to the household's *own accounts elsewhere*, so its transfers are no longer
-spending; `own: false` is remembered.
+`{question, own}` → `{question, own}`: `answer_question` for one of those.
 
 #### `rename_savings_account` / `bank_rename_savings_account`
 

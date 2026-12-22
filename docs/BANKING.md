@@ -193,8 +193,8 @@ bank if you want its spending counted.
 
 The bridge asks about accounts it isn't sure of: ones that got money in at least three
 different months under a name with a word like *savings*, *spaar* or *pot*, without a
-category of their own. Yes adds the account here, no is remembered. Cards ask it
-through `account_questions`.
+category of their own. Yes adds the account here, no is remembered. It's one of the
+[questions](#questions).
 
 ### Savings account name
 
@@ -267,6 +267,24 @@ over the rules and survives a re-sync.
 To see how transactions were sorted, call `fibbers_bridge.bank_transactions` in
 **Developer tools → Actions**: each row has `kind`, `category` and
 `category_source`.
+
+## Questions
+
+Some things only the household knows. The bridge asks them, at most ten at a time, and
+remembers a no:
+
+- **Is this someone's salary?** An income of about the salary's size, within a week of the
+  expected payday, that no keyword finds: another employer, or another name. Yes adds
+  the payer to that person's salary keywords. Until it's answered the pay period and the
+  day budget aren't certain.
+- **Is this account yours?** See [own account elsewhere](#own-account-elsewhere).
+- **Is this a one-off?** A payment of at least 200 that is five times what the shop
+  normally gets. Yes puts it in *Eenmalig*, so it leaves the usual day and the averages.
+- **Which category is this shop?** Only shops that got 25 or more in the last three
+  months; the rest stays in `overig`.
+
+Cards ask them through `fibbers_bridge/questions`; `bank_questions` and
+`bank_answer_question` do the same from an action.
 
 ## The pay period
 
@@ -389,18 +407,29 @@ Each day gets a note (`income_expected`, `tight`, `holiday` or `normal`) and tod
 an explanation (`until_income`, `over_budget`, `carried_over`, …), as keys with
 params that the cards put into words. The keys: [API.md](API.md#keys-and-params).
 
-Each day's budget is kept in the database, so last week compares spending with
-the budget that applied then. A day of this week or last week without a kept
-budget (before the database existed, or while Home Assistant was down) is
-rebuilt: the same sum, from the transactions up to its end and the balances
-rolled back to then, with today's settings.
+The budget each day starts with is kept in the database, so last week compares
+spending with the budget that applied then. It's settled once every bank has reported
+the day before; choosing another amount to save later that day doesn't change it. A
+day of this week or last week without a kept budget (before the database existed, or
+while Home Assistant was down) is rebuilt: the same sum, from the transactions up to
+its end and the balances rolled back to then, with today's settings.
+
+When the pay period, an income rule, an account's role or a fixed cost correction
+changes, the budgets kept since the period started came from something that is no
+longer true. They are thrown away and rebuilt, also when it changed while Home
+Assistant was off.
+
+**The plan.** `insights.plan` holds the days since payday against what a day could cost
+when the period started: what is left at the start of today plus what was spent before
+it, over all days of the period. Spending doesn't move it; a bill or income that turns
+out different does.
 
 **Usual spending.** `usual_per_day` is what a day cost over the last four full pay
 periods, without fixed costs and without one-offs, so a sofa doesn't make every day
 look expensive. A one-off is a single payment (or refund) larger than a whole
 average week of that spending, or anything in the category *Eenmalig*. With fewer
-than two full periods it isn't known. `lasts_until` is the day the free money runs
-out at that pace.
+than two full periods it isn't known. `lasts_until` is the last day the free money
+covers at that pace.
 
 **When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
 "over", and its spending shows apart. Last week's budget and days over only look at
@@ -450,6 +479,11 @@ needed_per_payday      = (max(0, goal − savings) − needed_this_period) / pay
 Months before the first deposit count as zero and the current month doesn't
 count. It also keeps twelve months of in, out, net and balance.
 
+`outlook` asks the same of the spending: where the savings end on the goal date when a
+day keeps costing what it did since payday, and what a day can cost at most to still
+make the goal. The goal is on track when that pace makes it, almost when it's at most
+half above that amount, else behind.
+
 ### Another amount this period
 
 `number.household_save_this_period` is what this period still saves. Set it to save
@@ -484,7 +518,7 @@ Fields and results: [API.md](API.md#bank-and-household).
 | | |
 | --- | --- |
 | `bank_query` | Sum transactions over a range, filtered and grouped by up to two of day, week, month, period, category, shop, store, account, kind |
-| `fibbers_bridge/spending_table` | Spending per category per month or pay period, with totals, averages and flags |
+| `fibbers_bridge/spending_table` | Spending per category per month or pay period, with totals, the usual month, flags, and what is left on the current accounts |
 | `bank_periods` | Income, fixed costs, variable spending and savings per pay period, and this period against the previous one over as many days |
 | `bank_day_budget` | The day budget as another date sees it |
 | `bank_savings` | Savings per month, and withdrawals with what they were probably for |
@@ -540,7 +574,7 @@ configuration directory. It holds:
   transaction;
 - the categories you set by hand;
 - the day budget of every day, for last week's comparison;
-- the amount you chose to save this period, and which accounts you said aren't yours.
+- the amount you chose to save this period, and the questions you answered with no.
 
 Nothing is pruned. Home Assistant backups include it. Removing a bank deletes
 the transactions of its accounts (those another bank also links stay).

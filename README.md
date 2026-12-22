@@ -33,8 +33,11 @@ own card.
 
 ## Install
 
-1. HACS → ⋮ → **Custom repositories** → `https://github.com/Elian0213/fibbers-bridge`,
-   category **Integration** → **Add** (or use the button above).
+1. Add the repository, `https://github.com/Elian0213/fibbers-bridge`:
+   - Home Assistant 2026.11 and later, which has HACS built in as the Marketplace:
+     **Settings → Marketplace → Add from link**, then the URL.
+   - Before 2026.11: HACS → ⋮ → **Custom repositories**, then the URL with category
+     **Integration** (or use the button above).
 2. Install **Fibbers Bridge** and restart Home Assistant.
 3. **Settings → Devices & services → Add integration → Fibbers Bridge**, then pick
    what to add.

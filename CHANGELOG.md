@@ -3,6 +3,42 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] — 2026-12-22
+
+The sums stay; what some numbers are compared with changes.
+
+### Changed
+
+- **`insights` compares with the plan**, not with the usual day: `plan` is what a day could
+  cost when the period started, next to what the days since payday did cost. `days` and
+  `streak` only look at those days. `good` has `less_per_day`, `streak` and `saved_month`
+  (`saved` is gone), `watch` has `taken`, and `month_more` compares the same days of earlier
+  months, without fixed costs.
+- **`spending_table`: `average` is one usual month**, over the last twelve complete ones,
+  whatever columns are asked, and the flags compare with it.
+- **`left` is the change of the current accounts**, with the `lines` it is made of.
+  Interest on the savings and purchases paid from them are no longer in it.
+- `lasts_until` is the last day with money, not the day after; null when today can't be
+  covered.
+- The `done` entry of the savings plan is what was put in, with `taken_out` next to it.
+- Shops without a category are only asked about from 25 in three months, ten questions
+  at most.
+
+### Fixed
+
+- Budgets kept with another pay period, income, account role or fixed cost are thrown away
+  and rebuilt, also after a restart. The budget a day started with is kept, not its last one.
+
+### Added
+
+- `questions` and `answer_question` (`bank_questions`, `bank_answer_question`): is this
+  someone's salary, is this account yours, is this a one-off, which category is this shop.
+  `income_check` on the day budget says a salary waits for an answer.
+- `outlook` on `sensor.household_savings`: where the savings end at the pace of the
+  spending, and the most a day can cost.
+- `times_out` per month of savings; `reimbursed` and `other_pots` in `spending_table`.
+- `bank_budget` takes up to 200 amounts `per_day`.
+
 ## [0.9.0] — 2026-12-22
 
 Your bank and your household's money, for the four finance pages of Fibbers. Import
