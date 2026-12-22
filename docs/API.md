@@ -867,7 +867,7 @@ user.
              "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
-  "threshold": {"pct": 25.0, "min": 10.0}
+  "threshold": {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
 }
 ```
 
@@ -879,7 +879,7 @@ user.
   the running one.
 - A cell is `above` or `below` when it's further from its usual, the average of
   the row's other complete columns, than both `threshold.pct` percent of that
-  usual and `threshold.min`, else `normal`; one heavy month doesn't raise its own
+  usual (`threshold.total_pct` for the total row) and `threshold.min`, else `normal`; one heavy month doesn't raise its own
   usual. The partial column is always `null`. The thresholds are household
   options.
 - The income row is salary and extra income per column.

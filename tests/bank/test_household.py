@@ -851,7 +851,7 @@ async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_clie
     result = reply["result"]
     assert result["basis"] == "month" and len(result["columns"]) == 3
     assert result["columns"][-1]["partial"] is True
-    assert result["threshold"] == {"pct": 25.0, "min": 10.0}
+    assert result["threshold"] == {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
     first = result["rows"][0]
     assert {"category", "label", "icon", "values", "flags", "total", "average"} <= set(first)
     assert all(len(r["values"]) == 3 for r in result["rows"])

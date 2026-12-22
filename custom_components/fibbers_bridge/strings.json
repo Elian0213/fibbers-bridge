@@ -779,7 +779,8 @@
           "joint_account_name": "Joint account name",
           "savings_account_name": "Savings account name",
           "savings_pattern": "Savings account pattern",
-          "table_threshold_pct": "Spending table: flag from",
+          "table_threshold_pct": "Spending table: flag a category from",
+          "table_threshold_total_pct": "Spending table: flag the total from",
           "table_threshold_min": "Spending table: and at least"
         },
         "data_description": {
@@ -795,6 +796,7 @@
           "savings_account_name": "Put before a savings account's letter: Savings X.",
           "savings_pattern": "Regular expression that finds own savings accounts in transfers; its capture groups are the account number.",
           "table_threshold_pct": "A month this many percent off its category's average is flagged.",
+          "table_threshold_total_pct": "The same for a month's total. Categories even out in it, so it can be lower.",
           "table_threshold_min": "…and at least this amount off, so small categories don't light up."
         }
       }

@@ -125,7 +125,8 @@ household recomputes, without a reload and without a bank read.
 | Joint account name | Joint | What transactions and incomes call the joint account. |
 | Savings account name | Savings | Put before a savings account's letter: `Savings X`. |
 | Savings account pattern | see [savings accounts](#savings-accounts-that-arent-linked) | Finds own savings accounts in transfers. |
-| Spending table: flag from / and at least | 25 % / 10 | A cell of the spending table further than both from its row's average is flagged. |
+| Spending table: flag a category from / and at least | 25 % / 10 | A cell of the spending table further than both from the average of its row's other months is flagged. |
+| Spending table: flag the total from | 15 % | The same for a month's total, which varies less than one category. |
 
 ## Household lists
 

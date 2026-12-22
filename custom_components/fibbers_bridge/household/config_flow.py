@@ -44,6 +44,7 @@ from ..const import (
     OPT_SAVINGS_PATTERN,
     OPT_TABLE_MIN,
     OPT_TABLE_PCT,
+    OPT_TABLE_TOTAL_PCT,
     OPT_TIGHT_THRESHOLD,
     SUB_CATEGORY,
     SUB_STORE,
@@ -53,6 +54,7 @@ from ..finance.household import account_key, account_label, default_savings_acco
 from ..finance.rules import DEFAULT_CATEGORIES, DEFAULT_ICON, DEFAULT_ICONS
 from .data import bank_entries, finance
 
+PERCENT = NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
 MONEY = NumberSelectorConfig(min=0, max=100_000_000, step=0.01, mode=NumberSelectorMode.BOX)
 TITLE = "Household"
 
@@ -156,9 +158,8 @@ class HouseholdOptionsFlow(OptionsFlow):
                 vol.Required(OPT_JOINT_NAME, default=DEFAULT_JOINT_NAME): TextSelector(),
                 vol.Required(OPT_SAVINGS_NAME, default=DEFAULT_SAVINGS_NAME): TextSelector(),
                 vol.Required(OPT_SAVINGS_PATTERN, default=merchants.DEFAULT_SAVINGS_PATTERN): TextSelector(),
-                vol.Required(OPT_TABLE_PCT, default=table.DEFAULT_PCT): NumberSelector(
-                    NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
-                ),
+                vol.Required(OPT_TABLE_PCT, default=table.DEFAULT_PCT): NumberSelector(PERCENT),
+                vol.Required(OPT_TABLE_TOTAL_PCT, default=table.DEFAULT_TOTAL_PCT): NumberSelector(PERCENT),
                 vol.Required(OPT_TABLE_MIN, default=table.DEFAULT_MIN): NumberSelector(MONEY),
             }
         )
@@ -194,5 +195,6 @@ def _cleaned(values: dict[str, Any]) -> dict[str, Any]:
         OPT_SAVINGS_NAME: str(values.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME).strip(),
         OPT_SAVINGS_PATTERN: pattern,
         OPT_TABLE_PCT: float(values.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
+        OPT_TABLE_TOTAL_PCT: float(values.get(OPT_TABLE_TOTAL_PCT, table.DEFAULT_TOTAL_PCT)),
         OPT_TABLE_MIN: float(values.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
     }

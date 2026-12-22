@@ -161,6 +161,7 @@ OPT_SAVINGS_NAME = "savings_account_name"
 
 OPT_TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far off its row's average is flagged
 OPT_TABLE_MIN = "table_threshold_min"  # and at least this much
+OPT_TABLE_TOTAL_PCT = "table_threshold_total_pct"  # the same as OPT_TABLE_PCT, for the total row
 
 # The household entry's lists, as config subentries.
 SUB_CATEGORY = "category"

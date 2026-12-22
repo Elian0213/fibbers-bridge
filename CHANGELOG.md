@@ -11,6 +11,8 @@ All notable changes to this project are documented here. This project adheres to
   budget, and a `budget_below_usual` warning in money health when the budget is
   under 60% of what a day usually costs. Payments larger than an average week, and
   the category *Eenmalig*, count as one-offs and are left out.
+- **Spending table** — the total row has its own option, *flag the total from*
+  (15%), and `threshold.total_pct`. Categories keep theirs (25%).
 
 ### Fixed
 

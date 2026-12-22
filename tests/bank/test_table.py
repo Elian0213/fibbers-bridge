@@ -86,6 +86,21 @@ def test_a_heavy_month_is_compared_with_the_others() -> None:
     assert row["flags"] == ["normal", "normal", "above", None]
 
 
+def test_the_monthly_total_has_its_own_threshold() -> None:
+    columns = t.month_columns(date(2026, 12, 20), 5)
+    pairs = [
+        spend(f"{month}{category}", f"2026-{month:02d}-05", amount, category)
+        for month, hobby in ((8, 100), (9, 100), (10, 100), (11, 170))
+        for category, amount in (("hobby", hobby), ("wonen", 300))
+    ]
+    table = t.spending_table(pairs, columns, ["hobby", "wonen"], [], pct=100, total_pct=15)
+    # 470 in November against 400: 17.5% more. The hobby row keeps its own threshold.
+    assert table["total"]["flags"] == ["normal", "normal", "normal", "above", None]
+    assert table["rows"][0]["flags"] == ["normal", "normal", "normal", "normal", None]
+    assert table["threshold"] == {"pct": 100, "min": 10, "total_pct": 15}
+    assert t.spending_table(pairs, columns, ["hobby", "wonen"], [], total_pct=18)["total"]["flags"][3] == "normal"
+
+
 def test_income_per_month() -> None:
     columns = t.month_columns(date(2026, 12, 20), 3)
     pairs = [
