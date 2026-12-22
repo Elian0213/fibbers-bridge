@@ -11,10 +11,14 @@ import re
 from .merchants import SAVINGS_RE, masked_number
 
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
+# A field that starts with a date and time keeps those: they say when it was.
 _FIELD_RE = re.compile(
     r"\b(?:pasvolgnr|pas(?:nr)?|kaart(?:nr)?|card(?: no)?|term(?:inal)?(?: id)?|transactie|"
     r"kenmerk|ref(?:erence)?|end-to-end id|machtiging id|incassant id|mandate id|"
-    r"creditor id|trx|auth(?:orisation)? code)\b[.:]?\s*(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*",
+    r"creditor id|trx|auth(?:orisation)? code)\b[.:]?\s*"
+    r"(?:(?P<moment>\d{2}[-/.]\d{2}[-/.]\d{4}\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?)(?![A-Z0-9])"
+    r"(?:\s+(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]{5,})?"
+    r"|(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*)",
     re.IGNORECASE,
 )
 _CARD_RE = re.compile(r"\b\d{4,6}[ *xX]*[*xX]{4,}[ *xX]*\d{0,4}\b|[*xX]{4,}\s?\d{4}\b")
@@ -55,7 +59,7 @@ def redact(text: str | None, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
     """`mask`, then card numbers, terminal ids and references dropped."""
     text = mask(text or "", pattern)
     text = _CARD_RE.sub("", text)
-    text = _FIELD_RE.sub("", text)
+    text = _FIELD_RE.sub(lambda match: match["moment"] or "", text)
     text = _LONG_NUMBER_RE.sub("", text)
     return _SPACES_RE.sub(" ", text).strip(" ,;")
 
