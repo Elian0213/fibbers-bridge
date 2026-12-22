@@ -376,6 +376,22 @@ def test_last_week_compares_only_the_days_with_a_budget() -> None:
     assert (last["spent"], last["spent_budgeted"], last["budget"], last["left"]) == (200, 110, 200, 90)
 
 
+def test_only_budgets_that_were_shown_count_for_money_health() -> None:
+    week = [d(f"2026-12-{n:02d}") for n in range(7, 14)]
+    spent = {day: 30.0 for day in week}
+    rebuilt = dict.fromkeys(week, 10.0)
+    none_kept = db.plan(INPUTS, {}, rebuilt)
+    assert db.last_week(none_kept, data.TODAY, spent)["left"] == -140
+    assert db.last_week(none_kept, data.TODAY, spent)["days_kept"] == 0
+    assert db.kept_last_week(none_kept, data.TODAY, spent).left is None
+    # Two days kept, one of them without money: that one isn't compared.
+    mixed = db.plan(INPUTS, {week[0]: 25.0, week[1]: 40.0, week[2]: 0.0}, rebuilt)
+    last = db.last_week(mixed, data.TODAY, spent)
+    assert (last["days_compared"], last["days_kept"]) == (6, 2)
+    kept = db.kept_last_week(mixed, data.TODAY, spent)
+    assert (kept.days, kept.days_over, kept.budget, kept.spent, kept.left) == (2, 1, 65, 60, 5)
+
+
 def test_last_week_without_any_budget_has_nothing_to_compare() -> None:
     last = db.last_week(db.plan(INPUTS), data.TODAY, {d("2026-12-07"): 60.0})
     assert (last["days_compared"], last["budget"], last["left"], last["spent"]) == (0, None, None, 60)

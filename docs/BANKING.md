@@ -365,8 +365,9 @@ rebuilt: the same sum, from the transactions up to its end and the balances
 rolled back to then, with today's settings.
 
 **When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
-"over", and its spending shows apart. Last week's budget, days over and the
-money-health week signal only look at the days that had a budget.
+"over", and its spending shows apart. Last week's budget and days over only look at
+the days that had a budget, and the money-health week signal only at days whose
+budget was kept: nobody could keep to one rebuilt afterwards.
 
 ## Money health
 

@@ -253,30 +253,69 @@ def explanation(
     return ("until_income" if income is not None else "until_period_end"), base
 
 
-def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
-    """Monday to Sunday of the week before `day`'s. Only the days that had a budget
-    are compared with it: `left` is what those days kept of it."""
+def has_budget(budget: float | None) -> bool:
+    """A day the period had money for. A budget of 0 means nothing was left: that
+    day has no budget to be over."""
+    return budget is not None and budget > 0
+
+
+@dataclass(slots=True, frozen=True)
+class Compared:
+    """Spending against the budget, on the days that had one."""
+
+    days: int
+    days_over: int
+    budget: float
+    spent: float
+
+    @property
+    def left(self) -> float | None:
+        """What those days kept of their budget (negative: over); None without any."""
+        return money(self.budget - self.spent) if self.days else None
+
+
+def _compare(plan: Plan, days: list[date], spent: Mapping[date, float]) -> Compared:
+    pairs = [(money(spent.get(d, 0.0)), b) for d in days if (b := plan.history.get(d) or 0.0) > 0]
+    return Compared(
+        days=len(pairs),
+        days_over=sum(1 for a, b in pairs if a > b),
+        budget=money(sum(b for _, b in pairs)),
+        spent=money(sum(a for a, _ in pairs)),
+    )
+
+
+def _week_before(day: date) -> list[date]:
     monday = day - timedelta(days=day.weekday() + WEEK)
-    days = [monday + timedelta(days=n) for n in range(WEEK)]
+    return [monday + timedelta(days=n) for n in range(WEEK)]
+
+
+def kept_last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> Compared:
+    """The week before `day`'s, on the days whose budget was shown at the time: a
+    rebuilt one is worked out with today's rules, so nobody could keep to it."""
+    return _compare(plan, [d for d in _week_before(day) if plan.source(d) == "kept"], spent)
+
+
+def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
+    """Monday to Sunday of the week before `day`'s. Only the days that had a budget,
+    kept or rebuilt, are compared with it."""
+    days = _week_before(day)
     amounts = [money(spent.get(d, 0.0)) for d in days]
     budgets = [plan.history.get(d) for d in days]
-    known = [b for b in budgets if b is not None]
-    compared = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
+    compared = _compare(plan, days, spent)
     total = money(sum(amounts))
-    budget = money(sum(b for _, b in compared))
-    spent_compared = money(sum(a for a, _ in compared))
     return {
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "spent": total,
-        "budget": budget if known else None,
-        "left": money(budget - spent_compared) if compared else None,
+        "budget": None if all(b is None for b in budgets) else compared.budget,
+        "left": compared.left,
         "avg_per_day": money(total / WEEK),
-        "days_over": sum(1 for a, b in compared if a > b),
-        "days_compared": len(compared),
-        "spent_budgeted": spent_compared,
-        "days_without_budget": WEEK - len(compared),
-        "spent_without_budget": money(total - spent_compared),
+        "days_over": compared.days_over,
+        "days_compared": compared.days,
+        "days_kept": kept_last_week(plan, day, spent).days,
+        "spent_budgeted": compared.spent,
+        "days_without_budget": WEEK - compared.days,
+        "spent_without_budget": money(total - compared.spent),
         "days": [
             {
                 "date": d.isoformat(),
@@ -288,12 +327,6 @@ def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, A
             for d, a, b in zip(days, amounts, budgets)
         ],
     }
-
-
-def has_budget(budget: float | None) -> bool:
-    """A day the period had money for. A budget of 0 means nothing was left: that
-    day has no budget to be over."""
-    return budget is not None and budget > 0
 
 
 def this_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:

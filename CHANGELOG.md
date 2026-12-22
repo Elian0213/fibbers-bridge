@@ -14,7 +14,8 @@ All notable changes to this project are documented here. This project adheres to
 - **Last week** — `last_week.left` and `last_week.days_compared` on the day budget,
   and `days_compared` in the `last_week_under` / `last_week_over` params. Only the
   days that had a budget are compared, so a text can say when that isn't the whole
-  week. `spent` stays the whole week's spending.
+  week. `spent` stays the whole week's spending. `last_week.days_kept` says how many
+  of the compared days had a budget that was shown on the day.
 
 - **Savings plan** — `needed_this_period` on the savings sensor and in `bank_budget`,
   and the advice `save_this_period` (`amount`, `date`): the money the day budget
@@ -38,6 +39,9 @@ All notable changes to this project are documented here. This project adheres to
   period's money is now spread evenly, without spending an income before it's in
   or money a later bill needs. `explanation_params.date` is the income that raises
   the budget, else the period's end.
+- **Money health** — last week's signal and advice only compare days whose budget was
+  shown at the time. A budget rebuilt afterwards changes with the rules, so a week
+  could turn from under to over without a payment.
 - **Money health** — `fixed_costs_open` and `cover_fixed_costs` count the income
   that comes in before a bill is due. They only show when the current accounts
   would drop below zero on a due date, and the advice's `amount` is that shortfall.

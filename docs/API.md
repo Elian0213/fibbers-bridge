@@ -465,7 +465,7 @@ the seven days from tomorrow.
 {
   "start": "2026-11-23", "end": "2026-11-29",
   "spent": 162.4, "budget": 131.6, "left": -8.4, "avg_per_day": 23.2, "days_over": 3,
-  "days_compared": 6, "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
+  "days_compared": 6, "days_kept": 5, "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
   "days": [
     {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed", "no_money": false},
     {"date": "2026-11-28", "spent": 22.4, "budget": 0.0, "budget_source": "kept", "no_money": true}
@@ -478,7 +478,9 @@ isn't known has `null`. Neither is compared. `days_compared` counts the other
 days, `budget` sums their budgets, `spent_budgeted` is the spending on them and
 `left = budget − spent_budgeted` (negative is over; null with no days to compare).
 `days_over` counts only those days (in `this_week` too) and `days_without_budget`
-the rest of the week. `spent` and `avg_per_day` are over all seven days: don't set
+the rest of the week. `days_kept` is how many of the compared days have
+`budget_source: kept`, a budget that was shown on the day; a `reconstructed` one is
+worked out afterwards and changes with the rules. `spent` and `avg_per_day` are over all seven days: don't set
 `spent` against `budget`, and only speak of the whole week when `days_compared`
 is 7.
 
@@ -621,9 +623,10 @@ the country has it, else in the country's own.
 | `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
-The week signal's `amount` is `last_week.left`, over the `days_compared` days that
-had a budget (`days` is how many of them went over); there is none when no day had
-a budget.
+The week signal, and the advice that follows from it, only look at days whose budget
+was kept: `days_compared` is `last_week.days_kept`, `amount` the difference over
+those days and `days` how many of them went over. Without such days there's no
+signal. It differs from `last_week.left` while that week has reconstructed days.
 
 **Advice** (money health `advice`, two or three `{key, params}`, the largest
 amount at stake first):

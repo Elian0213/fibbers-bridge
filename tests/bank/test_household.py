@@ -483,6 +483,15 @@ async def test_last_week_reads_the_kept_budgets_after_a_restart(
     kept = hass.states.get("sensor.household_day_budget").attributes["today"]["budget"]
     await hass.config_entries.async_reload("entry-a")
     await hass.async_block_till_done(wait_background_tasks=True)
+    freezer.move_to("2026-12-21T12:00:00+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    # Of last week only Sunday's budget was shown: 137.70, with 180 spent.
+    signals = hass.states.get("sensor.household_money_health").attributes["signals"]
+    assert signals[0]["key"] == "last_week_over"
+    assert signals[0]["params"] == {"amount": round(180 - kept, 2), "days": 1, "days_compared": 1}
+    last_week = hass.states.get("sensor.household_day_budget").attributes["last_week"]
+    assert (last_week["days_compared"], last_week["days_kept"]) == (7, 1)
     freezer.move_to("2026-12-28T12:00:00+01:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -614,9 +623,8 @@ async def test_money_health_sensor(
     # 2,100 short of the goal is more than a quarter of it.
     assert state.state == "attention"
     assert state.attributes["options"] == ["good", "almost", "attention"]
-    # Last week's budgets are rebuilt from the transactions: nothing was kept yet.
+    # Last week's budgets are rebuilt from the transactions, never shown: no signal.
     assert state.attributes["signals"] == [
-        {"level": "ok", "key": "last_week_under", "params": {"amount": 1587.61, "days_compared": 7}},
         {"level": "warn", "key": "today_over", "params": {"amount": 42.3}},
         {"level": "bad", "key": "savings_behind", "params": {"shortfall": 2100}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},

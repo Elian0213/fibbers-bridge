@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from .day_budget import Compared
 from .kinds import money
 
 VERDICTS = ("good", "almost", "attention")
@@ -37,10 +38,7 @@ class Late:
 
 @dataclass(slots=True, frozen=True)
 class Inputs:
-    last_week_left: float | None  # of the budget, on the days that had one; None without any
-    last_week_budget: float | None
-    last_week_days_over: int
-    last_week_days_compared: int  # days that had a budget, of the seven
+    last_week: Compared  # on the days whose budget was shown
     today_left: float | None
     per_day: float  # the day budget from tomorrow
     until: date  # the last day that budget lasts
@@ -69,16 +67,13 @@ def _signal(level: str, key: str, **params: Any) -> Signal:
 
 
 def last_week(i: Inputs) -> Signal | None:
-    if i.last_week_left is None:
+    week = i.last_week
+    if week.left is None:
         return None
-    compared = i.last_week_days_compared
-    if i.last_week_left >= 0:
-        return _signal("ok", "last_week_under", amount=money(i.last_week_left), days_compared=compared)
-    over = -i.last_week_left
-    level = "bad" if over > OVER_BAD * (i.last_week_budget or 0.0) else "warn"
-    return _signal(
-        level, "last_week_over", amount=money(over), days=i.last_week_days_over, days_compared=compared
-    )
+    if week.left >= 0:
+        return _signal("ok", "last_week_under", amount=week.left, days_compared=week.days)
+    level = "bad" if -week.left > OVER_BAD * week.budget else "warn"
+    return _signal(level, "last_week_over", amount=-week.left, days=week.days_over, days_compared=week.days)
 
 
 def today(i: Inputs) -> Signal | None:
@@ -132,7 +127,7 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     with the goal's shortfall, ahead of the payday after it."""
     keep_to: dict[str, Any] = {"amount": i.per_day, "date": i.until.isoformat()}
     save: dict[str, Any] = {"amount": i.needed_per_payday, "date": i.next_payday.isoformat()}
-    overspent = max(-(i.last_week_left or 0.0), -(i.today_left or 0.0))
+    overspent = max(-(i.last_week.left or 0.0), -(i.today_left or 0.0))
     candidates: list[Advice] = []
     if i.fixed_short > 0:
         cover = {"amount": money(i.fixed_short), "to_keep": money(i.fixed_open)}
