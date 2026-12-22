@@ -597,10 +597,6 @@
       "name": "Bank budget",
       "description": "The household's pay period and savings goal, optionally for another goal amount or date, with what-if projections per daily amount.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Has no effect: the budget is the household's."
-        },
         "goal_amount": {
           "name": "Goal",
           "description": "Instead of the configured goal; 0 for none."
@@ -663,10 +659,6 @@
       "name": "Set savings account",
       "description": "Choose the savings account of the goal: a linked account or one from bank_accounts. Transfers to and from it count as saving.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Only this bank entry (default: all)."
-        },
         "account": {
           "name": "Account",
           "description": "The `key` from bank_accounts."
@@ -677,10 +669,6 @@
       "name": "Add category rule",
       "description": "Add a keyword to a category's line in the rules.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Only this bank entry (default: all)."
-        },
         "category": {
           "name": "Category",
           "description": "For example boodschappen."

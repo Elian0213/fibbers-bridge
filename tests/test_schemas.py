@@ -1,11 +1,31 @@
-"""Service schemas bound the inputs that drive long-running loops."""
+"""Service schemas: the form, the texts and the schema agree, and the inputs that
+drive long-running loops are bounded."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 import voluptuous as vol
+import yaml
 
+from custom_components.fibbers_bridge.actions import Service
 from custom_components.fibbers_bridge.philips.services import _TV_SEND_KEYS_FIELDS, SWEEP_SCHEMA
+from custom_components.fibbers_bridge.services import AREAS
+
+ROOT = Path(__file__).parents[1] / "custom_components" / "fibbers_bridge"
+SERVICES = [service for area in AREAS for service in area.SERVICES]
+
+
+@pytest.mark.parametrize("service", SERVICES, ids=lambda service: service.name)
+def test_actions_offer_the_fields_their_schema_takes(service: Service) -> None:
+    fields = service.schema
+    if service.schema is SWEEP_SCHEMA:
+        fields = ("entry_id", "start", "end", "step")
+    form = yaml.safe_load((ROOT / "services.yaml").read_text(encoding="utf-8"))[service.name] or {}
+    texts = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))["services"][service.name]
+    assert set(form.get("fields", {})) == set(texts.get("fields", {})) == {str(key) for key in fields}
 
 
 def test_sweep_accepts_a_normal_range():

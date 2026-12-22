@@ -342,10 +342,6 @@
       "name": "Bankbudget",
       "description": "De periode en het spaardoel van het huishouden, eventueel voor een ander bedrag of een andere datum, met wat-als-berekeningen per bedrag per dag.",
       "fields": {
-        "entry_id": {
-          "name": "Bank",
-          "description": "Heeft geen effect: het budget is van het huishouden."
-        },
         "goal_amount": {
           "name": "Doel",
           "description": "In plaats van het ingestelde doel; 0 voor geen."
