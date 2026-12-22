@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import BANK_MAX_PERIODS, DOMAIN
 from ..finance import (
+    calculation,
     classify,
     day_budget,
     fixed_costs,
@@ -32,11 +33,11 @@ from ..finance import (
     savings,
 )
 from ..finance.classify import Classified
-from ..finance.fixed_costs import Due
+from ..finance.fixed_costs import Due, FixedCost
 from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
 from ..finance.payday import Period
-from ..finance.rules import ONE_OFF_CATEGORY, matches_any
+from ..finance.rules import HOUSING_CATEGORY, ONE_OFF_CATEGORY, matches_any
 from .config import HouseholdConfig
 from .data import FinanceData, account_names
 
@@ -58,6 +59,8 @@ class HouseholdData:
     main: income.Income | None
     fixed_costs: list[fixed_costs.FixedCost]
     fixed_due: list[Due]  # this period's fixed-cost list
+    fixed_paid: dict[str, FixedCost]  # payment key → the cost it paid
+    rent: set[FixedCost]  # the fixed costs paid in the housing category
     due_months: dict[str, str]  # fixed-cost payment key → month it was for
     pairs: list[tuple[str, Classified]]  # (account key, classified), every bank, once
     bounds: list[tuple[date, date]]  # the household's periods, oldest first; the last ends today
@@ -137,7 +140,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         self._share_period(data.period)
         self._remember(today, data.plan.budget(today))
         data.plan = day_budget.plan(data.plan.inputs, self._history, self._rebuild(today, data))
-        data.day_budget = day_budget.view(data.plan, today, data.spent)
+        data.day_budget = {**day_budget.view(data.plan, today, data.spent), "calculation": self._calculation(data)}
         data.health = self._health(data)
         data.categories = self._categories(data)
         return data
@@ -192,9 +195,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             received += [(rule, came_in) for rule in member.income_rules]
 
         incomes = [
-            found
+            replace(found, keys=frozenset(payments))
             for (rule, _), payments in zip(received, income.assign(received))
-            if (found := income.expected(rule, payments, today, self._is_holiday)) is not None
+            if (found := income.expected(rule, payments.values(), today, self._is_holiday)) is not None
         ]
         home = self._finance.home
         amounts = {
@@ -202,9 +205,19 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             for account in home.accounts
             if (bank := self._finance.banks.get(account.entry_id)) is not None
         }
-        incomes += income.detect_allowances(
-            self._unmatched_income(pairs.values()), today, self._is_holiday, amounts
+        unmatched = self._unmatched_income(pairs.values())
+        allowances = income.detect_allowances(
+            ((owner, tx) for owner, _, tx in unmatched), today, self._is_holiday, amounts
         )
+        incomes += [
+            replace(
+                found,
+                keys=frozenset(
+                    key for owner, key, tx in unmatched if (owner, income.allowance_name(tx)) == (found.person, found.name)
+                ),
+            )
+            for found in allowances
+        ]
         main = income.main_earner(incomes, config.main_earner)
         fallback = self._fallback_payday(members)
         period = income.household_period(today, main, fallback)
@@ -219,11 +232,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         flows = [f for f in self._flows(members, pairs.values()) if f[0].isoformat() <= last]
         pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
         saved = self._savings(flows, balances, period, main, pay_rule, today)
-        fixed_keys = {key for cost in costs for key in cost.keys}
+        fixed_paid = calculation.paid_by(costs, dues)
         spent: dict[date, float] = {}
         ordinary: list[tuple[date, float]] = []  # what `usual` looks at
         for _, item in pairs.values():
-            if item.kind in SPEND_KINDS and item.key not in fixed_keys:
+            if item.kind in SPEND_KINDS and item.key not in fixed_paid:
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
                 if item.category != ONE_OFF_CATEGORY:
@@ -238,6 +251,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             main=main,
             fixed_costs=costs,
             fixed_due=dues,
+            fixed_paid=fixed_paid,
+            rent={fixed_paid[k] for k, (_, i) in pairs.items() if k in fixed_paid and i.category == HOUSING_CATEGORY},
             due_months=fixed_costs.due_months(costs, debits),
             pairs=list(pairs.values()),
             bounds=bounds,
@@ -258,6 +273,27 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             data.period.last_day(data.today) + timedelta(days=1),
             accounts={item.key: names.account(account) for account, item in data.pairs},
         )
+
+    def _calculation(self, data: HouseholdData) -> dict[str, Any] | None:
+        """The day budget as one sum; None while no income is known."""
+        if not data.plan.inputs.income_known:
+            return None
+        home = self._finance.home
+        current = {key for key in home.keys("person", "joint") if key in data.balances}
+        ibans = {a.iban for a in home.accounts if a.key in current and a.iban}
+        booked = [
+            calculation.Booked(
+                key=item.key,
+                day=date.fromisoformat(item.tx["d"]),
+                amount=item.tx["a"],
+                kind=item.kind,
+                internal=item.kind == "own" and item.tx.get("iban") in ibans,
+            )
+            for account, item in data.pairs
+            if account in current
+        ]
+        earner = data.main.person if data.main else None
+        return calculation.calculation(data.plan, booked, data.incomes, data.fixed_paid, data.rent, earner)
 
     def _health(self, data: HouseholdData) -> dict[str, Any]:
         today, plan = data.today, data.plan
@@ -414,8 +450,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if item.kind == "spend"
         ]
 
-    def _unmatched_income(self, pairs: Iterable[tuple[str, Classified]]) -> list[tuple[str, dict[str, Any]]]:
-        """(owner, transaction) of money into a current account that no income rule
+    def _unmatched_income(self, pairs: Iterable[tuple[str, Classified]]) -> list[tuple[str, str, dict[str, Any]]]:
+        """(owner, key, transaction) of money into a current account that no income rule
         claims: where unconfigured allowances are found."""
         home = self._finance.home
         keywords = list(home.income_keywords)
@@ -426,7 +462,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 continue
             if keywords and matches_any(item.tx, keywords):
                 continue
-            out.append((home.owner(known), item.tx))
+            out.append((home.owner(known), item.key, item.tx))
         return out
 
     def _debits(self, pairs: Iterable[tuple[str, Classified]]) -> list[fixed_costs.Debit]:

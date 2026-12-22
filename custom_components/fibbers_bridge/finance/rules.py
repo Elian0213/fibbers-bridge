@@ -17,6 +17,7 @@ from typing import Any
 
 FALLBACK_CATEGORY = "overig"
 ONE_OFF_CATEGORY = "eenmalig"
+HOUSING_CATEGORY = "wonen"
 DEFAULT_ICON = "mdi:tag-outline"
 
 # The default categories and their keywords: national chains and generic words.

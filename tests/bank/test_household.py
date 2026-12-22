@@ -475,6 +475,30 @@ async def test_day_budget_sensor_service_and_history(
     assert kept == [("2026-12-20", today)]
 
 
+async def test_the_rent_has_a_line_of_its_own_in_the_calculation(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    """Rent is a fixed cost in the housing category; Belastingdienst money an allowance."""
+    _zorgtoeslag(fake_bank)
+    for payment in fake_bank.transactions["uid-joint"]:
+        if payment.get("remittance_information") == ["Rent"]:
+            payment["remittance_information"] = ["Huur"]
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    found = hass.states.get("sensor.household_day_budget").attributes["calculation"]
+    lines = {(line["key"], line["name"]): (line["done"], line["expected"]) for line in found["lines"]}
+    assert lines["rent", None] == (0, -1200)
+    assert lines["fixed_costs", None] == (-25, -280)
+    due = hass.states.get("sensor.household_day_budget").attributes["fixed_costs_due"]
+    assert {bill["name"] for bill in due if bill["rent"]} == {"Landlord"}
+    assert lines["allowance", "zorgtoeslag"] == (123, 123)
+    # Only for today: another day's budget has no sum of its own.
+    ahead = await hass.services.async_call(
+        DOMAIN, "bank_day_budget", {"date": "2026-12-31"}, blocking=True, return_response=True
+    )
+    assert "calculation" not in ahead
+
+
 async def test_last_week_reads_the_kept_budgets_after_a_restart(
     hass: HomeAssistant, entries, freezer: FrozenDateTimeFactory
 ) -> None:

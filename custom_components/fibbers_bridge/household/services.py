@@ -114,10 +114,9 @@ async def _periods(hass: HomeAssistant, data: dict[str, Any], context: Context) 
     with entry_id only that bank's accounts."""
     accounts = {k for bank in loaded_banks(hass, data.get("entry_id")) for k in bank.query_accounts}
     home = loaded_household(hass).data
-    fixed = {key for cost in home.fixed_costs for key in cost.keys}
     items = [item for account, item in home.pairs if account in accounts]
-    rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in fixed, home.flows)
-    return {"periods": rows, "comparison": comparison(items, home.bounds, lambda item: item.key in fixed)}
+    rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in home.fixed_paid, home.flows)
+    return {"periods": rows, "comparison": comparison(items, home.bounds, lambda item: item.key in home.fixed_paid)}
 
 
 async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:

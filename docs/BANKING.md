@@ -368,6 +368,16 @@ the first income in the period, or the money now when none is coming.
 From tomorrow on, today's leftover is spread over the days left, so money not
 spent today moves forward and an overspend comes off the following days.
 
+The sensor's `calculation` shows the same as one sum: what comes in this period
+(salaries, allowances, other income and what was already on the accounts), what goes
+out (rent, fixed costs, savings, spending until yesterday), what remains, and the
+days it has to last. Each line says what is done and what is still expected, and
+every payment is in one line: a paid bill under the bills, never under the spending.
+
+What was *already on the accounts* isn't stored anywhere. It's today's balance less
+every payment since the period started, so a payment the bank already took off the
+balance but doesn't list yet is in that line until it shows.
+
 Each day gets a note (`income_expected`, `tight`, `holiday` or `normal`) and today
 an explanation (`until_income`, `over_budget`, `carried_over`, …), as keys with
 params that the cards put into words. The keys: [API.md](API.md#keys-and-params).

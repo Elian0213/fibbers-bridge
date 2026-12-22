@@ -107,6 +107,7 @@ class DayBudgetSensor(_MoneySensor):
             "next_income",
             "explanation_params",
             "period_flow",
+            "calculation",
             "next_period",
             "incomes",
             "fixed_costs",
@@ -130,7 +131,7 @@ class DayBudgetSensor(_MoneySensor):
             "currency": data.currency,
             "incomes": [i.as_dict() for i in data.incomes],
             "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
-            "fixed_costs_due": [d.as_dict() for d in data.fixed_due],
+            "fixed_costs_due": [{**due.as_dict(), "rent": due.cost in data.rent} for due in data.fixed_due],
             "fixed_costs_summary": fixed_costs.summary(data.fixed_due),
         }
 

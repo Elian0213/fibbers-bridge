@@ -432,6 +432,7 @@ the same as the day budget's `period`.
 | `next_income` | `{date, person, amount}` or null |
 | `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
 | `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what today has left plus the budgets of the days after it. Null while no income is known |
+| `calculation` | how today's budget comes about, as one sum, below. Null while no income is known |
 | `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
 | `usual_per_day` | what a day usually costs: spending without fixed costs and one-offs over the last four full pay periods; null with fewer than two |
 | `lasts_until` | the day `period_flow.free` runs out at that pace; the period's last day when it lasts. Null without `usual_per_day` |
@@ -441,6 +442,43 @@ the same as the day budget's `period`.
 | `fixed_costs` | one row per fixed cost, below |
 | `fixed_costs_due` | every expected fixed-cost payment this period, below |
 | `fixed_costs_summary` | counts and totals per status, below |
+
+**`calculation`**: from what comes in this period to the amount per day.
+
+```json
+{
+  "since": "2026-12-18", "until": "2027-01-24", "days": 34,
+  "next_payday": {"date": "2027-01-25", "person": "Person A"},
+  "lines": [
+    {"key": "salary", "section": "in", "person": "Person A", "name": null, "amount": 3000.0, "done": 3000.0, "expected": 0.0,
+     "done_on": "2026-12-18", "expected_on": null, "late": false},
+    {"key": "fixed_costs", "section": "out", "person": null, "name": null, "amount": -135.0, "done": -25.0, "expected": -110.0,
+     "done_on": "2026-12-19", "expected_on": "2027-01-15", "late": false}
+  ],
+  "total_in": 3100.0, "total_out": -1190.0, "remaining": 1910.0,
+  "parts": [{"start": "2026-12-22", "end": "2027-01-24", "days": 34, "per_day": 56.18, "income": null}]
+}
+```
+
+(Two of its lines shown.)
+
+- Amounts are signed: money in positive, money out negative. `amount = done +
+  expected`, `done_on` is the last payment, `expected_on` the next one, `late` true
+  when an expected one is overdue. A line without anything is left out.
+- The lines, in this order: `salary` (per person), `allowance` (per person, `name`
+  its key), `other_income` (extra income and reimbursements), `opening`, then `rent`
+  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent` and
+  `own_accounts` (net to and from own accounts outside the balance, such as another
+  savings account).
+- `opening` is what was on the current accounts when the period started: today's
+  balance less every payment since. A payment the bank already took off the balance
+  but doesn't list yet is in it until it shows.
+- `remaining = total_in + total_out` is what is free from the start of today, so
+  `spent` stops at yesterday: `remaining − today.spent = period_flow.free`.
+- `parts` are the days that share one budget; the first one's `per_day` is
+  `today.budget`. One part: `remaining / days`. More than one when a later income
+  can't be spent before it's in: `income` (`{date, kind, person, name, amount}`) is
+  the one that raises the part after it. Don't divide `remaining` yourself then.
 
 **`this_week`**: days before today have the budget that applied then, today and
 later the plan's. `spent` is null for days ahead; `left = total − spent`.
@@ -512,9 +550,9 @@ aside"; don't add up `fixed_costs`.
 {
   "fixed_costs_due": [
     {"name": "Example Telecom", "owner": "Person A", "due_date": "2026-12-19", "amount": 25.0,
-     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false, "due_month": "2026-12"},
+     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false, "due_month": "2026-12", "rent": false},
     {"name": "Example Shop", "owner": null, "due_date": "2027-01-02", "amount": 10.0,
-     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false, "due_month": "2027-01"}
+     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false, "due_month": "2027-01", "rent": false}
   ],
   "fixed_costs_summary": {
     "paid": {"count": 1, "total": 25.0},
@@ -531,6 +569,7 @@ aside"; don't add up `fixed_costs`.
   `amount_changed: true` and `amount` what was paid.
 - `owner` is the person whose account pays it, null for the joint account.
 - `due_month` is the month a payment is for.
+- `rent` is true for the fixed costs in the `rent` line of `calculation`.
 - `to_keep` is open plus late.
 - `fixed_costs` has one row per cost: `{name, owner, day, amount, status,
   due_date, paid_on, days_late, last_paid, due_month}`. Its status and dates are
@@ -930,7 +969,7 @@ For "less than the previous period" use `comparison.difference.variable` (or
 `{date?}`: up to 400 days back and 62 ahead, default today.
 
 → the day budget's attributes as that date sees them, plus `currency` (without
-`incomes` and the fixed-cost lists): `today` is that date, `tomorrow` and
+`incomes`, `calculation` and the fixed-cost lists): `today` is that date, `tomorrow` and
 `week_from_tomorrow` follow it, `this_week` and `last_week` are its week and the
 one before. Days before today have the budget they had (null when none was kept);
 later days are forecast. `period`, `next_income` and the explanation are today's.

@@ -178,6 +178,7 @@ class Due:
     paid_amount: float | None = None
     days_late: int = 0
     amount_changed: bool = False
+    paid_key: str | None = None  # the payment that paid it
 
     @property
     def unpaid(self) -> bool:
@@ -280,7 +281,7 @@ def schedule(
                 used.add(match.key)
                 if day < start and match.day < start:
                     continue
-                out.append(Due(cost, day, "paid", match.day, match.amount, amount_changed=changed))
+                out.append(Due(cost, day, "paid", match.day, match.amount, amount_changed=changed, paid_key=match.key))
             elif today is not None and day < today:
                 late = (today - day).days
                 overdue = Due(cost, day, "late", days_late=late) if late > LATE_GRACE_DAYS else Due(cost, day, "open")

@@ -88,6 +88,7 @@ class Income:
     amount: float | None  # expected
     late: bool  # the expected day has passed without it
     name: str | None = None  # a detected allowance: zorgtoeslag, huurtoeslag, …
+    keys: frozenset[str] = frozenset()  # its payments
 
     @property
     def last_date(self) -> date | None:
@@ -143,8 +144,8 @@ def _next_amount(amounts: list[float], how: str) -> float | None:
 
 def assign(
     received: Sequence[tuple[IncomeRule, Mapping[str, Mapping[str, Any]]]],
-) -> list[list[Mapping[str, Any]]]:
-    """The payments each rule gets, from what its bank received by transaction key.
+) -> list[dict[str, Mapping[str, Any]]]:
+    """The payments each rule gets, by transaction key, from what its bank received.
 
     One that several rules match goes to the longest keyword, then to a rule that
     has none to itself, then to the first."""
@@ -154,10 +155,10 @@ def assign(
             if tx["a"] > 0 and (length := longest_match(tx, rule.keywords)):
                 matches.setdefault(key, {})[index] = length
     has_own = {index for found in matches.values() if len(found) == 1 for index in found}
-    out: list[list[Mapping[str, Any]]] = [[] for _ in received]
+    out: list[dict[str, Mapping[str, Any]]] = [{} for _ in received]
     for key, found in matches.items():
         winner = min(found, key=lambda index: (-found[index], index in has_own, index))
-        out[winner].append(received[winner][1][key])
+        out[winner][key] = received[winner][1][key]
     return out
 
 

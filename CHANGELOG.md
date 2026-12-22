@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Day budget** — `calculation`: the budget as one sum, from what comes in this
+  period to the amount per day, each line with what is done and what is still
+  expected. It adds up to `period_flow.free`. `fixed_costs_due` says which bills are
+  the `rent`.
+
+### Fixed
+
+- **Fixed costs** — a bill paid at a changed amount no longer counts as ordinary
+  spending too, in the day budget, usual spending and `bank_periods`.
+
 ## [0.12.0] — 2026-12-22
 
 Every number worked out again from the raw payments: the what-ifs follow the day

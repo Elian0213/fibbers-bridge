@@ -148,7 +148,7 @@ def plan(
     the days `history` doesn't have."""
     today = inputs.today
     limits = _cash(inputs, inputs.savings_needed)
-    first = _spread(limits, today)[0]
+    first = start_of_day(inputs)[0]
     # What today spends beyond its share comes off the days after; what it leaves
     # unspent stays today's until tomorrow's plan finds it, or it would count twice.
     used = max(first.per_day, inputs.spent_today)
@@ -160,6 +160,11 @@ def plan(
     kept = dict(history or {})
     extra = {day: b for day, b in (rebuilt or {}).items() if day not in kept}
     return Plan(inputs, tuple(segments), first.end, {**extra, **kept}, frozenset(extra))
+
+
+def start_of_day(inputs: Inputs) -> list[Segment]:
+    """The period's budgets from today on, before today spends anything."""
+    return _spread(_cash(inputs, inputs.savings_needed), inputs.today)
 
 
 def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:

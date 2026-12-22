@@ -136,6 +136,30 @@ async def test_the_day_budget_spends_what_is_there(hass: HomeAssistant, househol
     assert budget["today"]["spent"] == spent_today()
 
 
+async def test_the_calculation_is_the_day_budget(hass: HomeAssistant, household) -> None:
+    budget = day_budget(hass)
+    found = budget["calculation"]
+    lines = {(line["key"], line["person"]): (line["done"], line["expected"]) for line in found["lines"]}
+    period = [(day, amount, who) for day, amount, who in CURRENT if day >= PERIOD_START]
+    paid = sum(amount for _, amount, who in period if who in BILLS)
+    before_today = sum(amount for day, amount, who in period if who not in INCOME + BILLS and day < TODAY)
+    saved = sum(amount for day, amount in SAVINGS if day >= PERIOD_START)
+    # The balances less every payment since; between the own accounts it's zero.
+    opening = ON_ACCOUNTS - sum(amount for _, amount, _ in period) + saved
+    assert lines == {
+        ("salary", "Person A"): (3000, 0),
+        ("salary", "Person B"): (0, 2000),
+        ("allowance", "Person A"): (0, 300),
+        ("opening", None): (opening, 0),
+        ("fixed_costs", None): (paid, -bills_due()),
+        ("savings", None): (-saved, -budget["period_flow"]["to_savings"]),
+        ("spent", None): (before_today, 0),
+    }
+    assert found["remaining"] - spent_today() == pytest.approx(budget["period_flow"]["free"], abs=0.2)
+    (part,) = found["parts"]
+    assert part["per_day"] == budget["today"]["budget"] == round(found["remaining"] / found["days"], 2)
+
+
 async def test_what_if_ends_on_the_goal_when_the_day_budget_is_spent(hass: HomeAssistant, household) -> None:
     budget = day_budget(hass)
     normal = budget["next_period"]["free"]

@@ -91,12 +91,12 @@ def test_a_payment_two_rules_match_belongs_to_one() -> None:
     joint = {"joint:1": _salary("2026-11-25", "Employer B"), "joint:2": _salary("2026-12-24", "Employer B")}
     own = {"a:1": _salary("2026-11-20", "Employer A")}
     # Equal keywords: the person without a salary of their own, else the first.
-    assert inc.assign([(first, {**own, **joint}), (second, joint)]) == [[*own.values()], [*joint.values()]]
-    assert inc.assign([(first, joint), (second, joint)]) == [[*joint.values()], []]
+    assert inc.assign([(first, {**own, **joint}), (second, joint)]) == [own, joint]
+    assert inc.assign([(first, joint), (second, joint)]) == [joint, {}]
     # The longest keyword wins, whoever comes first and whatever they have.
     named = inc.IncomeRule("Person B", ("salary", "employer b"))
     other = {"b:1": _salary("2026-12-01", "Employer C")}
-    assert inc.assign([(first, joint), (named, {**other, **joint})]) == [[], [*joint.values(), *other.values()]]
+    assert inc.assign([(first, joint), (named, {**other, **joint})]) == [{}, {**other, **joint}]
 
 
 def test_not_seen_yet_predicts_from_today() -> None:
