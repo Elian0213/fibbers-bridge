@@ -170,20 +170,20 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _check_basis(self, data: HouseholdData) -> None:
         """Throw away the budgets kept since the period started when they were worked
-        out from other settings."""
-        basis, before = self._budget_basis(data), self._basis
-        if basis == before:
+        out from other settings, or from who knows which: 0.9.0 didn't write that down."""
+        basis = self._budget_basis(data)
+        if basis == self._basis:
             return
         self._basis = basis
         start = data.period.start
-        old = [day for day in self._history if day >= start] if before is not None else []
+        old = [day for day in self._history if day >= start]
         for day in old:
             del self._history[day]
         self._store_budgets(self._finance.db.async_set_budget_basis(basis, start.isoformat() if old else None))
         if old:
             _LOGGER.info(
-                "The pay period, an income, an account's role or a fixed cost changed: "
-                "the day budgets since %s are worked out again",
+                "The day budgets since %s are worked out again: they were kept with another "
+                "pay period, income, account role or fixed cost",
                 start,
             )
 

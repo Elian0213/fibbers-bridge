@@ -167,6 +167,28 @@ async def test_a_change_while_home_assistant_was_down_is_noticed(hass: HomeAssis
     assert list(stored(hass)) == ["2031-03-06"]
 
 
+async def test_budgets_without_a_record_of_their_settings_are_rebuilt_once(hass: HomeAssistant, household) -> None:
+    """Version 0.9.0 kept budgets without one, wrong ones too."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    for entry in entries:
+        await hass.config_entries.async_unload(entry.entry_id)
+    with sqlite3.connect(hass.config.path("fibbers_bridge.db")) as conn:
+        conn.execute("DELETE FROM budget_basis")
+        conn.execute("UPDATE budget_history SET budget = 999")
+        conn.execute("INSERT INTO budget_history VALUES ('2031-02-20', 40.0)")
+    conn.close()
+    for entry in entries:
+        await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sources(hass) == ["reconstructed"] * 3 + ["plan"]
+    assert 999 not in [budget for budget, _ in week(hass).values()]
+    # The period before is history; from now on nothing is thrown away again.
+    kept = stored(hass)
+    assert list(kept) == ["2031-02-20", "2031-03-06"]
+    await restart(hass)
+    assert stored(hass) == kept
+
+
 async def test_half_a_household_throws_nothing_away(hass: HomeAssistant, household) -> None:
     before = stored(hass)
     assert await hass.config_entries.async_unload("entry-robin")
