@@ -15,7 +15,7 @@ The code layout and the design rules are in
 2. Change the code, with tests next to it (`tests/` mirrors the areas; pure
    `finance/` logic gets a unit test per rule).
 3. A new service or websocket command: its handler in the area's `services.py`,
-   its schema in `services.yaml`, its texts and error messages in `strings.json`
+   its form (selectors) in `services.yaml`, its texts and error messages in `strings.json`
    (`translations/en.json` is a copy; `nl.json` covers the bank and household),
    and its fields and result in `docs/API.md`.
 4. Run the tests, lint and types (below), then open a PR. The **Validate**

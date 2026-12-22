@@ -97,7 +97,7 @@
   "services": {
     "atv_swipe": {
       "name": "Apple TV swipe",
-      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol.",
+      "description": "Swipe on the Apple TV's touch surface (0-1000 coordinates) via the Companion protocol. Start a horizontal swipe well in from the edge it moves away from (400 to 1000, not 100 to 900).",
       "fields": {
         "device_id": {
           "name": "Apple TV",
