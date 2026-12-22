@@ -104,7 +104,7 @@ custom_components/fibbers_bridge/
     entry.py  entity.py  sensor.py  number.py  button.py  services.py
   finance/          pure: no Home Assistant imports, unit-tested directly
     rules.py  classify.py  merchants.py  redact.py  kinds.py  household.py
-    payday.py  income.py  fixed_costs.py  savings.py  day_budget.py  health.py
+    dates.py  payday.py  income.py  fixed_costs.py  savings.py  day_budget.py  health.py
     insights.py  calculation.py  preview.py  periods.py  query.py  questions.py  table.py  transactions.py
   philips/          ambilight.py, jointspace.py (API), tvprobe.py, tvsettings.py,
                     remote.py, keyseq.py, macros.py (+ macros/), fanout.py,
@@ -178,7 +178,15 @@ tests/              tests/bank (finance and bank), tests/philips, tests/appletv,
 - **One period.** The household coordinator works out the period from the main
   earner's salary and shares it; every bank's period-based numbers follow it. It
   has no update interval: it recomputes when a bank updates (a sync, midnight, a
-  payday helper change) or the settings change.
+  payday helper change) or the settings change, once when several banks change
+  together (`one_update`).
+- **Only what changed.** A payment keeps its category and its row until the payment, the
+  rules, the own accounts or the names change (`classify.Sorted`, `transactions.Shown`).
+  Past days without a kept budget are worked out one at a time, so the event loop gets
+  its turn in between.
+- **Two dates.** `d` is the booking, `made` the day the payment was made.
+  `finance/dates.made_on` gives the day to count on; use `d` only for incomes, bills and
+  how far back the bank goes. `transaction_key` has `d` in it and never `made`.
 - **Store.** stdlib `sqlite3` on its own single-thread executor with one
   connection, WAL, and `PRAGMA user_version` migrations. Rows are keyed by
   (account, transaction key), so re-reads and a joint account two banks link are

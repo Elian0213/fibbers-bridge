@@ -3,6 +3,43 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] — 2026-12-22
+
+Payments count on the day they were made, not the day the bank booked them. The first
+start reads the stored descriptions again for that; no bank is read for it, and the day
+budgets of this pay period are worked out once more.
+
+### Changed
+
+- **`date` of a payment is the day it was made**, `time` the time on that day, and `booked`
+  the booking date. Days, months, categories, lists and questions go by it; the pay
+  period, incomes, fixed costs and balances stay with the booking. See
+  [which date](docs/API.md#which-date).
+- **Payday stays on a weekend day or holiday** when one of the employer's last six salaries
+  came on one. A choice in the bank's options wins. The form used to store its default
+  *the working day before* as if you had chosen it: choose it again if you did.
+- `insights.watch` has the open questions as an extra last line.
+- `own_account` questions also ask about money from a household member's account at another
+  bank and about a wallet that gets money more than five times; `total` is what moved, net.
+
+### Added
+
+- `reported_until` and `yesterday` on `sensor.household_day_budget`, and `expected` on every
+  income.
+- `balance_source` on `sensor.household_savings`: read from the bank, or worked out from
+  transfers.
+- Diagnostics count the pending payments and name their fields, without values.
+
+### Fixed
+
+- A bank read no longer keeps Home Assistant busy for seconds: only what changed is worked
+  out again, and past days one at a time.
+- The time of a payment is only shown when it belongs to the payment's own date, and is
+  also found in `Datum: … Tijd: …`.
+- A description keeps its date when a reference starts with one.
+- A shop the bank only gives as its payment provider (`C&M`) is shown by the name in the
+  description.
+
 ## [0.9.1] — 2026-12-22
 
 The sums stay; what some numbers are compared with changes.

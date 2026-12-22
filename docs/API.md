@@ -337,6 +337,7 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
   "id": "3f9c2a71d04be815",
   "date": "2026-11-27",
   "time": "14:32",
+  "booked": "2026-11-30",
   "amount": -10.0,
   "currency": "EUR",
   "description": "Example Shop SOMETOWN NL..4300",
@@ -356,7 +357,8 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 | Field | |
 | --- | --- |
 | `id` | stable and unique per transaction (16 hex characters, made from the account and the bank's reference), for paging, keys and `set_category` |
-| `date`, `time` | booking date; `time` is `HH:MM` when the bank or the description gives one, else null |
+| `date`, `time` | the day it was made, and the time (`HH:MM`) on that day or null; see [which date](#which-date) |
+| `booked` | the day the bank booked it, always there |
 | `amount` | signed: negative is money out |
 | `currency` | the account's |
 | `description` | the bank's text with every IBAN masked to country and last 4, savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references removed |
@@ -386,6 +388,27 @@ it has a category but isn't taken off that category's spending.
 | `own`, `savings` | `transfer` |
 | `salary`, `extra_income` | `income` |
 
+#### Which date
+
+A bank books a card payment a day or more after it was made. `date` is the day it was
+made: from the bank's own field, else from a date with a time in the description, up to
+seven days before the booking. When neither says so, `date` is the booking date and
+`time` null. A direct debit is always on its booking date.
+
+| By the day it was made | By the booking date |
+| --- | --- |
+| spending per day, today, the days since payday, the plan, the pace and the usual day | the start of a pay period, salaries and allowances |
+| months, pay periods and categories, `left`, reimbursements, savings per month | fixed costs, and whether they are paid |
+| refunds and the questions about a one-off or a shop | an account's balance |
+| lists, their order, `start_date`, `end_date`, `before` and every `range` | |
+
+- The money at the start of today is the booked balance plus the booked payments made today.
+- A payment made before payday and booked after it belongs to the period before. In
+  `calculation` it's in no line, so it lowers `opening`: that money was spent already.
+- A payment that comes in late changes the day it was made: `insights.days`, `streak`,
+  `plan`, the weeks and the months are worked out from the payments each time. Only a kept
+  budget stays what it was.
+
 #### `recent_transactions`
 
 On every balance sensor: the newest 25 items of that account, newest first,
@@ -395,11 +418,11 @@ On every balance sensor: the newest 25 items of that account, newest first,
 {
   "account_type": "CACC",
   "recent_transactions": [
-    {"id": "9a1e44c0b2d37f60", "date": "2026-11-29", "time": null, "amount": -37.45, "currency": "EUR",
+    {"id": "9a1e44c0b2d37f60", "date": "2026-11-29", "time": null, "booked": "2026-11-29", "amount": -37.45, "currency": "EUR",
      "description": "", "counterparty": "Example Market", "title": "Example Market", "note": null,
      "category": "boodschappen", "category_label": "Groceries", "category_source": "rule",
      "kind": "expense", "transfer_account": null, "pending": false, "account": "Joint"},
-    {"id": "c07d5e2a91f84b36", "date": "2026-11-27", "time": null, "amount": 100.0, "currency": "EUR",
+    {"id": "c07d5e2a91f84b36", "date": "2026-11-27", "time": null, "booked": "2026-11-27", "amount": 100.0, "currency": "EUR",
      "description": "To joint", "counterparty": "Person A", "title": "Person A", "note": null,
      "category": null, "category_label": null, "category_source": null,
      "kind": "transfer", "transfer_account": "Person A", "pending": false, "account": "Joint"}
@@ -425,7 +448,9 @@ the same as the day budget's `period`.
 
 | Attribute | |
 | --- | --- |
-| `today` | `{date, budget, spent, left, holiday}` |
+| `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already |
+| `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until every bank reported yesterday |
+| `reported_until` | the last day every bank reported in full: the day before the one read longest ago. Null while a bank isn't loaded or was never read. Card payments can still come in a day later |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |
@@ -443,7 +468,7 @@ the same as the day budget's `period`.
 | `lasts_until` | the last day `period_flow.free` covers at that pace, the period's last day at most. Null when it doesn't cover today, and without `usual_per_day` |
 | `below_usual` | true when today's budget is under 60% of `usual_per_day` |
 | `currency` | the accounts' currency |
-| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
+| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, expected, late, name}]` |
 | `fixed_costs` | one row per fixed cost, below |
 | `fixed_costs_due` | every expected fixed-cost payment this period, below |
 | `fixed_costs_summary` | counts and totals per status, below |
@@ -477,7 +502,8 @@ the same as the day budget's `period`.
   savings account).
 - `opening` is what was on the current accounts when the period started: today's
   balance less every payment since. A payment the bank already took off the balance
-  but doesn't list yet is in it until it shows.
+  but doesn't list yet is in it until it shows, and so is one made before the period and
+  booked in it.
 - `remaining = total_in + total_out` is what is free from the start of today, so
   `spent` stops at yesterday: `remaining − today.spent = period_flow.free`.
 - `parts` are the days that share one budget; the first one's `per_day` is
@@ -539,8 +565,8 @@ the same as the day budget's `period`.
   or there is no plan.
 - `streak` counts the days back from yesterday that were within the plan, to the
   period's start; a day that isn't known neither counts nor ends it. It can pass seven.
-- `good` and `watch` have at most two lines, in this order, and `opens` says what the
-  line is about:
+- `good` and `watch` have at most two lines, in this order; `questions` comes as an extra
+  last one, so `watch` has three at most. `opens` says what the line is about:
 
 | Kind | Params | When |
 | --- | --- | --- |
@@ -615,13 +641,15 @@ is 7.
 null for salaries and configured allowances; `person` is the partner or the joint
 account's name. `amount` is what's expected next, by the bank's *Expected amount*
 option; it differs from `last_amount` with the median, or after a back payment.
+`expected` is true while it hasn't arrived for this `next_date`; `late` once that day has
+passed.
 
 ```json
 [
   {"person": "Person A", "kind": "salary", "last_date": "2026-11-25", "last_amount": 2600.0,
-   "next_date": "2026-12-18", "amount": 2600.0, "late": false, "name": null},
+   "next_date": "2026-12-18", "amount": 2600.0, "expected": true, "late": false, "name": null},
   {"person": "Joint", "kind": "allowance", "last_date": "2026-11-19", "last_amount": 98.0,
-   "next_date": "2026-12-18", "amount": 98.0, "late": false, "name": "zorgtoeslag"}
+   "next_date": "2026-12-18", "amount": 98.0, "expected": true, "late": false, "name": "zorgtoeslag"}
 ]
 ```
 
@@ -668,6 +696,7 @@ aside"; don't add up `fixed_costs`.
 
 | Attribute | |
 | --- | --- |
+| `balance_source` | `bank`: the balance of the linked savings accounts. `transfers`: worked out from the transfers and *Savings on a date*, so without interest |
 | `goal`, `goal_date`, `progress_pct` | the goal; null without one |
 | `needed_this_period` | still to save before the next payday; the day budget keeps it aside (`period_flow.to_savings`) |
 | `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date (`next_period.to_savings`) |
@@ -898,7 +927,7 @@ each account's reads today, by account name; it resets at midnight.
 | `end_date` | date | today |
 | `account` | string | all; an account key, uid or the last digits (at least 4) of its IBAN |
 | `limit` | int 1–2000 | every row of the range |
-| `before` | date or id | only rows before that date, or after the row with that `id` |
+| `before` | date or id | only rows made before that date, or after the row with that `id` |
 | `search` | string | all; in the shop or the category's label, any case, or an amount |
 | `category` | string | all; a category key |
 | `kind` | `expense`, `income`, `transfer`, `reimbursement` | all |
@@ -990,7 +1019,7 @@ account is.
   dimension that appears.
 - `month_basis: due` puts each fixed-cost payment under the month it was for in
   the `month` dimension (rent due on the 1st and paid on the 30th counts for the
-  next month). The range still selects by booking date.
+  next month). The range still selects by the day it was made.
 - `total` and `count` cover every matched transaction, also those past `limit`.
 - Key values: `day` an ISO date, `week` the Monday's date, `month` `YYYY-MM`,
   `period` the period's start date (null before the first known period), `shop`
@@ -1264,7 +1293,7 @@ const { accounts } = await hass.callWS({ type: "fibbers_bridge/savings_accounts"
 | Kind | Fields besides `id`, `kind`, `name`, `total`, `count` | Asked when |
 | --- | --- | --- |
 | `salary` | `person`, `date` | an income of about that person's salary (at least 60% of it, and no more than as far above it) came within a week of the expected payday, and no keyword finds it |
-| `own_account` | — | an account got money in at least three different months and looks like savings, by its name or category |
+| `own_account` | — | an account got money in at least three different months and looks like savings, by its name or category; money came from someone with a household member's full name at an account that isn't linked; or a wallet got money more than five times without a category. `total` is what moved, net |
 | `one_off` | `date`, `usual` | a payment of the last three months of at least 200 is five times what the shop normally gets (`usual`, the median of at least three earlier payments). Not for a fixed cost or a category set by hand |
 | `category` | — | a shop got 25 or more in the last three months without a category |
 
@@ -1284,8 +1313,8 @@ amount comes first. A shop that isn't asked about stays in the category `overig`
 `{question, yes}` → `{question, yes}`, with the question's `id`. No is remembered. Yes:
 
 - `salary`: adds the payer to the *Salary keywords* of that person's bank, which reloads;
-- `own_account`: adds the account to the household's *own accounts elsewhere*, so its
-  transfers are no longer spending;
+- `own_account`: adds the account to the household's *own accounts elsewhere*, by IBAN or
+  else by name, so everything to and from it is a transfer, also what is in already;
 - `one_off`: puts the payment in *Eenmalig*, so it leaves the usual day and the averages.
 
 A `category` question isn't a yes or no: use `bank_add_rule` or `set_category`.

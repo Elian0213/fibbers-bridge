@@ -96,7 +96,7 @@ pages. Saving reloads that bank entry; it doesn't read the bank.
 | A role per account | savings for SVGS accounts, else personal | *Personal current account*, *Joint account* or *Savings account*. |
 | Salary keywords | `salaris, loon, salary, wage, payroll` | Incoming payments with these words are this person's salary. Use the employer's name when the salary lands in the joint account. |
 | Payday | 25 | Day of the month the salary is due. |
-| Payday on a weekend or holiday | the working day before | Or the working day after, or the day itself. |
+| Payday on a weekend or holiday | what the last salaries did | The day itself once one of the employer's last six salaries came on a weekend day or holiday, else the working day before. Choose the working day before, the one after or the day itself to decide that yourself. |
 | Payday in December | 0 (the same day) | For example 19. |
 | December weekday | any day | *Friday*: the Friday on or before the December day. |
 | Days between two salaries | 12 | A payment this soon after the salary (holiday pay, a correction) belongs to it. |
@@ -191,10 +191,17 @@ is an own transfer (`kind: own`), not spending or income. **Spending made from
 that account is invisible**: the bridge only sees the top-up leave. Link that
 bank if you want its spending counted.
 
-The bridge asks about accounts it isn't sure of: ones that got money in at least three
-different months under a name with a word like *savings*, *spaar* or *pot*, without a
-category of their own. Yes adds the account here, no is remembered. It's one of the
-[questions](#questions).
+The bridge asks about accounts it isn't sure of:
+
+- ones that got money in at least three different months under a name with a word like
+  *savings*, *spaar* or *pot*, without a category of their own;
+- money from someone with a household member's full name, at an account that isn't linked.
+  The bridge reads those names from the transfers between your linked accounts each time,
+  and stores them nowhere apart from the payments;
+- a wallet (Revolut, Wise, …) that got money more than five times without a category.
+
+Yes adds the account here, by IBAN or else by name, and makes everything to and from it a
+transfer, also in the past. No is remembered. It's one of the [questions](#questions).
 
 ### Savings account name
 
@@ -264,6 +271,10 @@ A one-off a rule can't fix: set that transaction's category by hand with
 `bank_set_category` (or a card that calls it). It's kept in the database, wins
 over the rules and survives a re-sync.
 
+A shop the bank only gives as its payment provider (`C&M`, `CCV`) is shown with the name in
+the description, or else with the first part of it. With a name after the prefix nothing
+changes, and keywords always see what the bank wrote.
+
 To see how transactions were sorted, call `fibbers_bridge.bank_transactions` in
 **Developer tools → Actions**: each row has `kind`, `category` and
 `category_source`.
@@ -308,7 +319,9 @@ The next payday is predicted from the person's payday options:
 2. With *December weekday* Friday, December moves back to the Friday on or before
    that day.
 3. A weekend day or a public holiday moves it to the working day before, the one
-   after, or not at all.
+   after, or not at all. Unless you chose, the last six salaries of the same employer
+   decide: once one arrived on such a day, payday stays where it is. What is saved on
+   payday moves with it.
 
 `sensor.bank_next_payday` is per bank, from that person's own salary. The payday
 helper overrides it. A salary that's later than predicted keeps the period open,
@@ -342,6 +355,18 @@ A back payment never becomes the expected amount of an allowance: one with
 *nabetaling*, *definitieve*, *herberekening* or *correctie* in its description.
 Next to a regular payment it's left out; instead of one it counts as that month's
 payment, and the amount before it stays the expected one.
+
+### The day a payment counts on
+
+Banks book a card payment a day or more after it was made. The bridge keeps both dates.
+Spending, months, categories, lists and questions go by the day it was made; the pay
+period, incomes, fixed costs and balances by the booking. The day comes from the bank's
+own field, or from a date with a time in the description (`21-12-2030 14:32`,
+`Datum: 21-12-2030 Tijd: 14:32`) at most seven days before the booking. A direct debit is
+on the day it's booked. The full list: [API.md](API.md#which-date).
+
+So today is never complete: what you pay by card shows up the day after, on the day you
+paid it. The budgets, the plan and the days since payday follow by themselves.
 
 ## Fixed costs
 
@@ -401,7 +426,8 @@ every payment is in one line: a paid bill under the bills, never under the spend
 
 What was *already on the accounts* isn't stored anywhere. It's today's balance less
 every payment since the period started, so a payment the bank already took off the
-balance but doesn't list yet is in that line until it shows.
+balance but doesn't list yet is in that line until it shows. A payment made before the
+period and booked in it lowers that line: the money was spent when the period started.
 
 Each day gets a note (`income_expected`, `tight`, `holiday` or `normal`) and today
 an explanation (`until_income`, `over_budget`, `carried_over`, …), as keys with
@@ -412,7 +438,7 @@ spending with the budget that applied then. It's settled once every bank has rep
 the day before; choosing another amount to save later that day doesn't change it. A
 day of this week or last week without a kept budget (before the database existed, or
 while Home Assistant was down) is rebuilt: the same sum, from the transactions up to
-its end and the balances rolled back to then, with today's settings.
+its end and the balances without the payments made after it, with today's settings.
 
 When the pay period, an income rule, an account's role or a fixed cost correction
 changes, the budgets kept since the period started came from something that is no
@@ -462,7 +488,8 @@ taking money out of savings.
 
 `sensor.household_savings` is the balance of the linked savings accounts. Without
 one, it's *Savings on a date* plus the transfers to and from savings after that
-date.
+date (`balance_source: transfers`). Interest isn't a transfer, so it is missing until you
+set the balance again.
 
 With a goal it shows the progress, what each of the main earner's paydays until
 the goal date must add, and where the pace of the last six months ends:
@@ -547,7 +574,9 @@ data:
 - **Syncing.** The first read asks for up to 400 days of history (most banks give
   90 days to 2 years). Later reads re-check the last 7 days, which also catches
   late bookings. Only *booked* transactions are used; pending ones would be
-  counted twice once they book. A booking the bank later cancels is dropped.
+  counted twice once they book. Diagnostics say how many pending ones the last read had
+  and which fields they have, never what is in them. A booking the bank later cancels is
+  dropped.
 - **No double counting.** Transactions are matched on the bank's
   `entry_reference`, which stays the same across reads and re-authorisations
   (`transaction_id` doesn't), or on their content when the bank gives none. A
@@ -569,9 +598,9 @@ data:
 Every bank shares one SQLite file, `fibbers_bridge.db` in your Home Assistant
 configuration directory. It holds:
 
-- the booked transactions of every linked account (date, amount, counterparty
-  name and IBAN, description, card category, time), keyed by account and
-  transaction;
+- the booked transactions of every linked account (booking date, the day and time it was
+  made, amount, counterparty name and IBAN, description, card category), keyed by account
+  and transaction;
 - the categories you set by hand;
 - the day budget of every day, for last week's comparison;
 - the amount you chose to save this period, and the questions you answered with no.
@@ -630,7 +659,7 @@ values and tries again at the next interval.
   banks return aren't kept; the stored transactions do hold counterparty names and
   IBANs, because categorising needs them. Entity ids use a hash, never an IBAN.
 - **Diagnostics** contain counts, dates, flags (how the pay period and the
-  household were worked out) and the last error message only: no key, session,
+  household were worked out), the names of the fields of pending payments and the last error message only: no key, session,
   application id, IBANs, names, amounts, goal or shop names, and nothing from the
   database. The error message is the bank's or Enable Banking's own text; glance
   at it before attaching to an issue.
