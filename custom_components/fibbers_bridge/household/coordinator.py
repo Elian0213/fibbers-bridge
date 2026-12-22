@@ -426,6 +426,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                     name=name,
                     group=item.tx.get("iban") or name.lower(),
                     owner=known.person if known else None,
+                    account=account,
                 )
             )
         return out

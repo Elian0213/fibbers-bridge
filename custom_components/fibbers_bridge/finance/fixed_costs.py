@@ -1,7 +1,8 @@
 """Fixed costs: debits that come back every month for about the same amount.
 
-Spending is grouped by counterparty (its IBAN, else its cleaned name). A group is
-a fixed cost when its last three debits are 26–35 days apart, within 10 % (at
+Spending is grouped by counterparty (its IBAN, else its cleaned name) into a series
+per account it takes money from; one that goes on from another account stays the
+same series. A series is a fixed cost when its last three debits are 26–35 days apart, within 10 % (at
 least 2) of their median, and the last is at most 45 days old. It falls due on
 the day of the month it was last paid, for the median amount.
 
@@ -47,6 +48,7 @@ class Debit:
     name: str  # the cleaned counterparty name
     group: str  # what ties a counterparty's debits together
     owner: str | None  # whose current account paid it; None for the joint account
+    account: str = ""  # the account it was paid from
 
 
 @dataclass(slots=True, frozen=True)
@@ -63,14 +65,46 @@ def _close(amount: float, typical: float) -> bool:
     return abs(amount - typical) <= max(MIN_TOLERANCE, TOLERANCE * typical)
 
 
+def _series(debits: list[Debit]) -> list[list[Debit]]:
+    """One counterparty's debits, a series per account. An account's first debit
+    continues the series of another when that one stopped a month before for about
+    the same amount: the bill moved."""
+    debits = sorted(debits, key=lambda d: d.day)
+    series: list[list[Debit]] = []
+
+    def stopped(last: Debit) -> bool:
+        return not any(
+            d.account == last.account and 0 < (d.day - last.day).days <= MAX_GAP_DAYS for d in debits
+        )
+
+    def off_day(last: Debit, day: date) -> int:
+        return abs((clamped(last.day.year, last.day.month + 1, last.day.day) - day).days)
+
+    for debit in debits:
+        own = next((s for s in series if s[-1].account == debit.account), None)
+        if own is None:
+            moved = [
+                s
+                for s in series
+                if MIN_GAP_DAYS <= (debit.day - s[-1].day).days <= MAX_GAP_DAYS
+                and _close(debit.amount, s[-1].amount)
+                and stopped(s[-1])
+            ]
+            own = min(moved, key=lambda s: off_day(s[-1], debit.day), default=None)
+        if own is None:
+            series.append([debit])
+        else:
+            own.append(debit)
+    return series
+
+
 def detect(debits: Iterable[Debit], today: date) -> list[FixedCost]:
     """The fixed costs in the history, by name."""
     groups: dict[str, list[Debit]] = defaultdict(list)
     for debit in debits:
         groups[debit.group].append(debit)
     found = []
-    for items in groups.values():
-        items.sort(key=lambda d: d.day)
+    for items in (one for group in groups.values() for one in _series(group)):
         recent = items[-OCCURRENCES:]
         if len(recent) < OCCURRENCES or (today - recent[-1].day).days > STALE_DAYS:
             continue
@@ -91,7 +125,7 @@ def detect(debits: Iterable[Debit], today: date) -> list[FixedCost]:
                 keys=frozenset(d.key for d in items if _close(d.amount, typical)),
             )
         )
-    return sorted(found, key=lambda c: c.name.lower())
+    return sorted(found, key=lambda c: (c.name.lower(), c.day))
 
 
 # --- the household's edits ----------------------------------------------------------
@@ -106,25 +140,28 @@ class Edits:
 
 def apply(costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit]) -> list[FixedCost]:
     """Found costs with the edits: left out, renamed, and the added ones, which
-    are paid by debits that name them."""
-    out = [
-        replace(c, name=edits.rename.get(c.name.lower(), c.name))
-        for c in costs
-        if c.name.lower() not in edits.ignore
-    ]
+    are paid by debits that name them, from any account, and replace the costs
+    those debits were found as."""
     debits = list(debits)
+    added = []
     for cost in edits.added:
         paid = [
             d for d in debits if matches_any({"shop": d.name, "text": ""}, [cost.name.lower()])
         ]
-        out.append(
+        added.append(
             replace(
                 cost,
                 last_paid=max((d.day for d in paid), default=None),
                 keys=frozenset(d.key for d in paid),
             )
         )
-    return sorted(out, key=lambda c: c.name.lower())
+    claimed = {key for cost in added for key in cost.keys}
+    found = [
+        replace(c, name=edits.rename.get(c.name.lower(), c.name))
+        for c in costs
+        if c.name.lower() not in edits.ignore and not c.keys & claimed
+    ]
+    return sorted([*found, *added], key=lambda c: (c.name.lower(), c.day))
 
 
 # --- one list for the period -------------------------------------------------------

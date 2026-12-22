@@ -325,6 +325,12 @@ last is at most 45 days old. It falls due on the day of the month it was last
 paid, for the median amount. The weekly supermarket isn't one; rent, insurance
 and subscriptions are.
 
+A company that takes money from several accounts has a fixed cost per account, each
+with its own day and owner. When a bill moves to another account it stays the same
+fixed cost: a first payment from an account, a month after another account's last
+one and for about the same amount, continues that one. A cost you add yourself is
+paid from any account, and replaces the ones found in its payments.
+
 For the pay period the household makes one list of every expected payment:
 
 - `paid` when a debit came within 10 days of the expected day. Failing that, a
