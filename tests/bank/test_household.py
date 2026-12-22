@@ -783,10 +783,20 @@ async def test_budget_projects_the_household_to_the_goal_date(
     )
     goal = result["goal"]
     assert (goal["days_left"], goal["paydays_left"], goal["shortfall"]) == (187, 6, 2100)
-    # 5,000 saved + 4,480 on the current accounts + 6 × 5,300 income − 6 months of
-    # fixed costs (8,880).
-    assert goal["base_at_goal"] == 32_400
-    assert result["what_if"] == [{"per_day": 30, "projected": 26_790, "difference": 18_790}]
+    # 5,000 saved; this period 4,480 on the current accounts + 2,300 still coming in
+    # − 1,480 fixed costs; five periods of 5,300 − 1,480; on the goal date, a payday,
+    # only what that payday saves.
+    base = 5000 + 5300 + 5 * 3820 + 442.86
+    assert goal["base_at_goal"] == base
+    assert result["what_if"] == [{"per_day": 30, "projected": base - 5610, "difference": base - 5610 - 8000}]
+
+    # Spending exactly the day budget ends on the goal.
+    normal = hass.states.get("sensor.household_day_budget").attributes["next_period"]
+    free = 5300 - goal["needed_this_period"] + 5 * normal["free"]
+    exact = await hass.services.async_call(
+        DOMAIN, "bank_budget", {"per_day": [free / 187]}, blocking=True, return_response=True
+    )
+    assert exact["what_if"][0]["difference"] == pytest.approx(0, abs=0.05)
 
 
 async def test_own_accounts_elsewhere_are_not_spending(

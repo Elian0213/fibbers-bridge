@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **What if** — `bank_budget`'s `base_at_goal` left out income still to come this
+  period, and counted all income of a payday on the goal date as savings. It now
+  comes from the day budget's own incomes, fixed costs and savings: spending
+  exactly the day budget ends on the goal.
+
 ## [0.11.0] — 2026-12-22
 
 The day budget, money health and the savings plan checked against a real month:

@@ -9,7 +9,7 @@ this week or last week that wasn't kept is rebuilt from the transactions up to i
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
@@ -373,13 +373,17 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         rule = data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
         paydays = self._paydays(period, goal, rule)
         pace = savings.pace(goal, balance, data.flows, paydays, period.start, today)
-        # Nothing more spent from today: the savings, what the current accounts
-        # hold, each payday's income, less the fixed costs due until then.
-        per_payday = sum(i.amount or 0.0 for i in data.incomes)
-        due = sum(c.amount * len(c.due(today, goal.day, today)) for c in data.fixed_costs)
-        base = balance + data.plan.inputs.available + per_payday * len(paydays) - due
+        inputs = data.plan.inputs
+        normal = inputs.next_period and replace(inputs.next_period, to_savings=pace["needed_per_payday"])
+        base = day_budget.projection(
+            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
+            balance,
+            goal.day,
+            paydays,
+            payday.next_payday_after(paydays[-1] if paydays else period.next_payday, rule, self._is_holiday),
+        )
         days_left = (goal.day - today).days
-        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": money(base)}
+        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": base}
         result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)
         return result
 

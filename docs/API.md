@@ -961,14 +961,17 @@ spending in the three days after the withdrawal, or null; a guess, only here.
              "days_left": 36, "late": false, "override": false, "from_salary": true},
   "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
            "needed_this_period": 342.86, "needed_per_payday": 442.86, "paydays_left": 6, "projected_at_goal_date": 5900.0,
-           "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 32400.0},
-  "what_if": [{"per_day": 30.0, "projected": 26790.0, "difference": 18790.0}]
+           "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 29842.86},
+  "what_if": [{"per_day": 30.0, "projected": 24232.86, "difference": 16232.86}]
 }
 ```
 
 `base_at_goal` is the savings on the goal date if nothing more were spent from
-today: the savings, what the current accounts hold, each payday's income, less the
-fixed costs due until then. A what-if's `projected` is `base_at_goal − per_day ×
+today: the savings, what the plan still saves, and what the day budget leaves free
+to spend on the days before it. It uses the day budget's own incomes, fixed costs
+and savings (for this goal), so spending exactly the day budget ends on the goal. A
+pay period the goal date falls in counts for its days before that date; on a payday
+only that payday's savings do. A what-if's `projected` is `base_at_goal − per_day ×
 days_left`, and `difference` is `projected − goal`. `goal` is null without a goal
 (or a savings balance), and `what_if` empty. The fields only change this answer,
 not the options.

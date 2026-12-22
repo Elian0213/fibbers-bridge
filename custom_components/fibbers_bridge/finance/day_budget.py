@@ -22,7 +22,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -178,6 +178,30 @@ def shortfall(inputs: Inputs) -> float:
     pays them is in, with nothing more spent; 0 when they're covered."""
     lowest = min(cash for _, cash in _cash(inputs))
     return money(max(0.0, inputs.spent_today - lowest))
+
+
+def projection(inputs: Inputs, balance: float, goal_day: date, paydays: list[date], following: date) -> float:
+    """The savings on `goal_day` when nothing is spent from today: the balance, what
+    the plan saves and what the day budget leaves free on the days before it, so
+    spending exactly that ends on the plan. `paydays` are the household's through
+    `goal_day`, `following` the one after them. Each starts a normal period, and only
+    its days before `goal_day` count: money that has to last longer isn't savings."""
+    fresh = replace(inputs, spent_today=0.0)  # what-ifs spend from the start of today
+    free = _cash(fresh, inputs.savings_needed)[-1][1]
+    if not paydays:
+        days = (goal_day - inputs.today).days
+        spread = plan(fresh)
+        free = min(0.0, free) + sum(
+            spread.budget(inputs.today + timedelta(days=n)) or 0.0 for n in range(days)
+        )
+    saved = inputs.savings_needed
+    if (normal := inputs.next_period) is not None and paydays:
+        saved += len(paydays) * normal.to_savings
+        # A late salary moves its period's start past the payday.
+        starts = [normal.start, *(day for day in [*paydays[1:], following] if day > normal.start)]
+        for start, end in zip(starts, starts[1:]):
+            free += normal.money * max(0, (min(goal_day, end) - start).days) / (end - start).days
+    return money(balance + saved + free)
 
 
 def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:
