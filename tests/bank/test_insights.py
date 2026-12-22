@@ -28,7 +28,7 @@ def _table(rows: dict[str, tuple[float, ...]], today: date = TODAY) -> dict[str,
         for category, values in rows.items()
         for c, value in zip(columns, values)
     ]
-    found = table.spending_table(pairs, columns, list(rows), [])
+    found = table.spending_table(pairs, columns, list(rows), [], table.usual(pairs, columns, [], columns[0].start))
     for row in found["rows"]:
         row["label"] = row["category"].capitalize()
     return found

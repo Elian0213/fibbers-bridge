@@ -34,10 +34,13 @@ BILLS = ("Insurer", "Phone company", "Streaming service", "Landlord", "Energy co
 
 
 def payments() -> dict[str, list[dict[str, Any]]]:
-    """The made-up household, plus a bank fee taken from every account."""
+    """The made-up household, plus a bank fee taken from every account, interest on the
+    savings, a purchase paid from them and a friend paying a share back."""
     found = data.transactions()
     for uid, day in (("uid-a", 11), ("uid-joint", 12), ("uid-b", 14)):
         found[uid] += [data.raw(-4, f"2026-{month}-{day}", "Bank fee") for month in (10, 11, 12)]
+    found["uid-savings"] += [data.raw(12.5, "2026-11-30", "Example Bank"), data.raw(-60, "2026-10-12", "Example Shop")]
+    found["uid-joint"].append(data.raw(15, "2026-10-20", "Friend via Tikkie", text="Dinner"))
     return found
 
 
@@ -56,7 +59,8 @@ def outside(raw: dict[str, Any]) -> bool:
 
 CURRENT = [booked(raw) for uid, rows in payments().items() if uid != "uid-savings" for raw in rows if outside(raw)]
 SAVINGS = [booked(raw)[:2] for raw in payments()["uid-savings"]]
-SPENDING = [(day, -amount, who) for day, amount, who in CURRENT if who not in INCOME]
+PAID_BACK = "Friend via Tikkie"
+SPENDING = [(day, -amount, who) for day, amount, who in CURRENT if who not in (*INCOME, PAID_BACK)]
 
 
 def bills_due() -> float:
@@ -230,13 +234,37 @@ async def test_the_months(hass: HomeAssistant, household, hass_ws_client, hass_a
     assert table["income"]["values"] == came_in
     saved = per_month(SAVINGS)
     assert table["savings"]["values"] == saved
-    assert table["left"]["values"] == [round(i - o - s, 2) for i, o, s in zip(came_in, spent, saved)]
+
+    # What is left is every payment on the current accounts, so the change in their total.
+    every = per_month(booked(raw)[:2] for uid, rows in payments().items() if uid != "uid-savings" for raw in rows)
+    left = table["left"]
+    assert left["values"] == every
+    assert [round(sum(parts), 2) for parts in zip(*left["lines"].values())] == every
+    assert left["lines"]["income"] == came_in and left["lines"]["spent"] == [-amount for amount in spent]
+    assert table["reimbursed"]["values"] == [0, 15, 0, 0]
+    # On 7 December 100 went to Person B's account at another bank.
+    assert table["other_pots"]["values"] == [0, 0, 0, 100]
+
+    # A usual month is the two whole ones since the first payment, in every table.
+    usual = {
+        "total": round(sum(spent[1:3]) / 2, 2),
+        "income": round(sum(came_in[1:3]) / 2, 2),
+        "savings": round(sum(saved[1:3]) / 2, 2),
+    }
+    for count in (1, 4, 13):
+        asked = (await ws_call(client, {"type": "fibbers_bridge/spending_table", "months": count}))["result"]
+        assert {row: asked[row]["average"] for row in usual} == usual
+        assert sum(row["average"] for row in asked["rows"]) == pytest.approx(usual["total"], abs=0.05)
 
     # The other two ways to ask for the same months.
     query = await ask(hass, "bank_query", range={"months": 4}, group_by=["month"], order="key")
     assert [row["total"] for row in query["rows"]] == spent
     rows = (await ask(hass, "bank_transactions", start_date="2026-09-01"))["transactions"]
-    expenses = [(date.fromisoformat(row["date"]), -row["amount"]) for row in rows if row["kind"] == "expense"]
+    expenses = [
+        (date.fromisoformat(row["date"]), -row["amount"])
+        for row in rows
+        if row["kind"] == "expense" and not row["account"].startswith("Savings")
+    ]
     assert per_month(expenses) == spent
 
 

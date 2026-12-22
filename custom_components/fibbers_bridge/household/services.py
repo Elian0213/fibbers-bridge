@@ -161,7 +161,7 @@ async def _savings(hass: HomeAssistant, data: dict[str, Any], context: Context) 
 
 async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Spending per category per month (default 6) or pay period, zero-filled,
-    with totals, averages over complete columns, flags and a savings row."""
+    with totals, the usual month or period, flags and what is left."""
     household = loaded_household(hass)
     home = household.data
     by_month = "periods" not in data

@@ -11,4 +11,4 @@ DEFAULT_CURRENCY = "EUR"
 
 
 def money(amount: float) -> float:
-    return round(amount, 2)
+    return round(amount, 2) + 0.0  # never -0.0

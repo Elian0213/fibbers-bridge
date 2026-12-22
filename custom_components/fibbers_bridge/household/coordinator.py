@@ -90,6 +90,10 @@ class HouseholdData:
     questions: list[Question] = field(default_factory=list)  # accounts that may be the household's own
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)  # this period, per category
 
+    @property
+    def months(self) -> list[table.Column]:
+        return table.month_columns(self.today, BANK_MAX_PERIODS)
+
     def day_budget_on(self, day: date) -> dict[str, Any]:
         return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
 
@@ -321,6 +325,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             accounts={item.key: names.account(account) for account, item in data.pairs},
         )
 
+    def _usual(self, data: HouseholdData, *, by_month: bool) -> table.Usual | None:
+        """The usual month, by the month a bill was for (rent paid a day early isn't
+        less rent), or the usual pay period."""
+        if by_month:
+            return table.usual(data.pairs, data.months, data.flows, data.since, data.due_months)
+        return table.usual(data.pairs, table.period_columns(data.bounds, BANK_MAX_PERIODS), data.flows, data.since)
+
     def spending_table(self, data: HouseholdData, columns: list[table.Column], *, by_month: bool, due: bool) -> dict[str, Any]:
         """The spending per category in `columns`, each named as the household has it;
         with `due` a fixed cost counts in the month it was for."""
@@ -330,7 +341,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             columns,
             settings.rules.keys,
             data.flows,
-            by_month=by_month,
+            self._usual(data, by_month=by_month),
             due_months=data.due_months if due else None,
             pct=settings.table_pct,
             minimum=settings.table_min,
@@ -343,13 +354,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         return result
 
     def _insights(self, data: HouseholdData) -> dict[str, Any] | None:
-        """How it is going, with months from the first whole one on."""
         today, inputs = data.today, data.plan.inputs
-        columns = [
-            column
-            for column in table.month_columns(today, BANK_MAX_PERIODS)
-            if column.partial or (data.since is not None and column.start >= data.since)
-        ]
         read = [member.data.last_sync for member in self._members()]
         shops = query.run(data.pairs, SHOPS_WITHOUT_CATEGORY, data.bounds, query.QueryRules(today, self.config.brands))
         return insights.evaluate(
@@ -363,8 +368,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 dues=data.fixed_due,
                 short=day_budget.shortfall(inputs),
                 payday=inputs.last_day + timedelta(days=1),
-                # By the month a bill was for: rent paid a day early isn't less rent.
-                table=self.spending_table(data, columns, by_month=True, due=True),
+                table=self.spending_table(data, data.months[-2:], by_month=True, due=True),
                 questions=len(data.questions) + len(shops["rows"]),
             )
         )
