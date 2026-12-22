@@ -33,6 +33,10 @@ All notable changes to this project are documented here. This project adheres to
 - **Money health** — `fixed_costs_open` and `cover_fixed_costs` count the income
   that comes in before a bill is due. They only show when the current accounts
   would drop below zero on a due date, and the advice's `amount` is that shortfall.
+- **Allowances** found by themselves are expected for the bank's *Expected amount*
+  option, by default the last payment, instead of always the median of the last
+  six: a new monthly amount counts from its first payment. A back payment, by its
+  description, doesn't become the amount to expect.
 - **Day budget** — the days after today no longer also get what today leaves
   unspent. Today's `left` plus the budgets until the period ends now add up to
   `period_flow.free`; spending beyond today's budget still comes off the days after,

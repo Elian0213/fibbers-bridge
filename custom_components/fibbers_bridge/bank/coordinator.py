@@ -147,11 +147,10 @@ def payday_rule(options: Mapping[str, Any]) -> payday.PaydayRule:
 
 
 def income_rules(
-    options: Mapping[str, Any], person: str, salary: list[str], rule: payday.PaydayRule
+    options: Mapping[str, Any], person: str, salary: list[str], rule: payday.PaydayRule, amount: str
 ) -> tuple[income.IncomeRule, ...]:
     """This entry's salary, and its allowance when one is set."""
     gap = int(options.get(OPT_INCOME_MIN_GAP_DAYS) or payday.MIN_PERIOD_DAYS)
-    amount = options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT)
     rules = [income.IncomeRule(person, tuple(salary), rule, "salary", gap, amount)]
     if allowance := split(options.get(OPT_ALLOWANCE_MATCH, "")):
         rules.append(
@@ -208,7 +207,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
         self.payday_rule = payday_rule(options)
-        self.income_rules = income_rules(options, self.person, self.salary_keywords, self.payday_rule)
+        self.income_amount = str(options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT))
+        self.income_rules = income_rules(
+            options, self.person, self.salary_keywords, self.payday_rule, self.income_amount
+        )
         self.member = Member(
             entry_id=entry.entry_id,
             person=self.person,

@@ -571,6 +571,27 @@ async def test_belastingdienst_allowances_are_found(
     assert ahead["tomorrow"]["note_params"] == {"person": "Joint"}
 
 
+async def test_a_raised_allowance_follows_the_banks_income_amount(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    fake_bank.transactions["uid-joint"] += [
+        data.raw(amount, d, "Belastingdienst", text="Zorgtoeslag")
+        for d, amount in (("2026-10-20", 100), ("2026-11-19", 100), ("2026-12-18", 150))
+    ]
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+
+    def zorgtoeslag() -> float:
+        incomes = hass.states.get("sensor.household_day_budget").attributes["incomes"]
+        return next(i["amount"] for i in incomes if i["name"] == "zorgtoeslag")
+
+    assert zorgtoeslag() == 150
+    # The joint account came with Person A's bank.
+    hass.config_entries.async_update_entry(entries[0], options={**entries[0].options, "income_amount": "median"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert zorgtoeslag() == 100
+
+
 async def test_a_configured_allowance_isnt_found_twice(
     hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
 ) -> None:

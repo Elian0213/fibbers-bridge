@@ -484,9 +484,10 @@ is 7.
 
 **`incomes`**: every salary and allowance. `kind` is `salary` or `allowance`;
 `name` is the detected allowance's key (`zorgtoeslag`, `huurtoeslag`,
-`kinderopvangtoeslag`, `kindgebonden budget`, `voorlopige teruggaaf`, `toeslag`),
+`kinderopvangtoeslag`, `kindgebonden_budget`, `voorlopige_teruggaaf`, `toeslag`),
 null for salaries and configured allowances; `person` is the partner or the joint
-account's name.
+account's name. `amount` is what's expected next, by the bank's *Expected amount*
+option; it differs from `last_amount` with the median, or after a back payment.
 
 ```json
 [

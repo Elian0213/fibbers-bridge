@@ -100,7 +100,7 @@ pages. Saving reloads that bank entry; it doesn't read the bank.
 | Payday in December | 0 (the same day) | For example 19. |
 | December weekday | any day | *Friday*: the Friday on or before the December day. |
 | Days between two salaries | 12 | A payment this soon after the salary (holiday pay, a correction) belongs to it. |
-| Expected salary | the last one | Or the median of the last six. |
+| Expected amount | the last one | Or the median of the last six. For the salary and this person's allowances. |
 | Allowance keywords / day / for | — / 20 / this person | A regular allowance (a benefit, a pension): its own day, never moved off a weekend. |
 
 An employer that pays on the 25th, the working day before a weekend or holiday,
@@ -302,8 +302,14 @@ other is `toeslag`). One per account owner and kind, with `person` the partner
 or the *Joint account name*. It needs at least two payments 20 to 45 days apart,
 the last within two months, so a yearly tax refund or a stopped allowance doesn't
 count. It's expected on the median day it came on (a weekend or holiday moves it
-to the working day before), at the median of the last six amounts. Payments an
-*Allowance keywords* rule already matches aren't found twice.
+to the working day before), for the *Expected amount* of the bank the account came
+with: the last one or the median of the last six. Payments an *Allowance keywords*
+rule already matches aren't found twice.
+
+A back payment never becomes the expected amount of an allowance: one with
+*nabetaling*, *definitieve*, *herberekening* or *correctie* in its description.
+Next to a regular payment it's left out; instead of one it counts as that month's
+payment, and the amount before it stays the expected one.
 
 ## Fixed costs
 

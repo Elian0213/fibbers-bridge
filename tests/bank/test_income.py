@@ -54,8 +54,8 @@ def test_late_when_the_day_passes_without_it() -> None:
 
 def test_only_matching_incoming_payments_count() -> None:
     # Person A's account also receives savings and Person B's transfer.
-    paid = inc.payments(RULE_A, txs("uid-a"))
-    assert [amount for _, amount in paid] == [3000] * 4
+    paid = inc.expected(RULE_A, txs("uid-a"), data.TODAY)
+    assert (len(paid.starts), paid.last_amount) == (4, 3000)
     assert inc.expected(inc.IncomeRule("Person A", ()), txs("uid-a"), data.TODAY) is None
 
 
@@ -198,3 +198,45 @@ def test_a_bonus_doesnt_split_the_household_period() -> None:
     assert found is not None
     assert found.starts == (date(2026, 11, 25), date(2026, 12, 18))
     assert inc.household_period(date(2026, 12, 20), found).start == date(2026, 12, 18)
+
+
+RAISED = [*ZORG[:3], _paid("2026-12-18", 150.0, "Zorgtoeslag januari 2027 Toeslagen")]
+
+
+def _zorgtoeslag(paid: list[dict], **amounts: str) -> inc.Income:
+    found = inc.detect_allowances([("Joint", tx) for tx in paid], data.TODAY, holiday, amounts)
+    assert [i.name for i in found] == ["zorgtoeslag"]
+    return found[0]
+
+
+def test_an_allowance_follows_its_last_payment_or_the_median() -> None:
+    assert _zorgtoeslag(RAISED).amount == 150
+    assert _zorgtoeslag(RAISED, Joint="last").amount == 150
+    assert _zorgtoeslag(RAISED, Joint="median").amount == 123
+
+
+def test_a_back_payment_isnt_the_new_monthly_amount() -> None:
+    # Instead of December's payment: the old amount stays, December counts as paid.
+    instead = _zorgtoeslag([*ZORG[:3], _paid("2026-12-18", 500.0, "Zorgtoeslag nabetaling 2025")])
+    assert (instead.amount, instead.last_amount) == (123, 500)
+    assert instead.next_date == date(2027, 1, 18) and not instead.late
+    # Next to it, some days apart or on the same day.
+    for day in ("2026-12-11", "2026-12-18"):
+        extra = _zorgtoeslag([*RAISED, _paid(day, 500.0, "Zorgtoeslag definitieve berekening 2025")])
+        assert (extra.last_date, extra.amount) == (date(2026, 12, 18), 150)
+    only = [_paid(d, 500.0, "Nabetaling toeslagen") for d in ("2026-11-19", "2026-12-18")]
+    assert inc.detect_allowances([("Joint", tx) for tx in only], data.TODAY) == []
+
+
+def test_a_back_payment_on_a_configured_allowance() -> None:
+    paid = [
+        {"d": d, "a": a, "shop": "Allowance office", "text": text}
+        for d, a, text in (
+            ("2026-10-15", 300, "Allowance"),
+            ("2026-11-16", 300, "Allowance"),
+            ("2026-12-15", 900, "Allowance, nabetaling"),
+        )
+    ]
+    found = inc.expected(ALLOWANCE, paid, data.TODAY)
+    assert (found.last_date, found.last_amount, found.amount) == (date(2026, 12, 15), 900, 300)
+    assert found.next_date == date(2027, 1, 15)

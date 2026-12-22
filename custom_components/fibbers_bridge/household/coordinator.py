@@ -215,7 +215,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 if (found := income.expected(rule, received, today, self._is_holiday)) is not None:
                     incomes.append(found)
 
-        incomes += income.detect_allowances(self._unmatched_income(pairs.values()), today, self._is_holiday)
+        home = self._finance.home
+        amounts = {
+            home.owner(account): bank.income_amount
+            for account in home.accounts
+            if (bank := self._finance.banks.get(account.entry_id)) is not None
+        }
+        incomes += income.detect_allowances(
+            self._unmatched_income(pairs.values()), today, self._is_holiday, amounts
+        )
         main = income.main_earner(incomes, config.main_earner)
         fallback = self._fallback_payday(members)
         period = income.household_period(today, main, fallback)
@@ -430,8 +438,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 continue
             if keywords and matches_any(item.tx, keywords):
                 continue
-            owner = home.joint_name if known.role == "joint" else known.person or known.label
-            out.append((owner, item.tx))
+            out.append((home.owner(known), item.tx))
         return out
 
     def _debits(self, pairs: Iterable[tuple[str, Classified]]) -> list[fixed_costs.Debit]:
