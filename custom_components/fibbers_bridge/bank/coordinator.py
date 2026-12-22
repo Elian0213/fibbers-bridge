@@ -675,6 +675,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             savings_keys=home.savings_keys,
             savings_pattern=self.savings_pattern,
             own_names=self._settings.own_names,
+            own_people=self._settings.own_people,
         )
         overrides = self._finance.overrides
         if overrides and not savings:

@@ -6,7 +6,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Container, Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 import hashlib
@@ -15,7 +15,7 @@ from typing import Any
 
 from .dates import find_made, made_day, made_on
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
-from .merchants import SAVINGS_RE, clean_name, savings_key, savings_number, shop_name
+from .merchants import SAVINGS_RE, clean_name, person_key, savings_key, savings_number, shop_name
 from .redact import redact
 from .rules import FALLBACK_CATEGORY, Rules, matches_any
 
@@ -221,10 +221,13 @@ def classify(
     savings_keys: frozenset[str] = frozenset(),
     savings_pattern: re.Pattern[str] = SAVINGS_RE,
     own_names: Iterable[str] = (),
+    own_people: Container[str] = (),
 ) -> list[Classified]:
     """Tell spending, refunds, own transfers, salary and extra income apart.
     `own_names` are counterparties that are the household's own (a wallet,
     another bank) by name: money to and from them is `own`, never spending.
+    `own_people` are members' full names (`person_key`), compared with the
+    counterparty only: others put them in their descriptions too.
 
     Money in that matches a category is a `refund` only when it comes from a
     counterparty that was paid before (within `REFUND_DAYS`) or reverses a
@@ -246,6 +249,9 @@ def classify(
             out.append(Classified(key, tx, "savings", None))
             continue
         if (counter and counter in own_ibans) or number or (names and matches_any(tx, names)):
+            out.append(Classified(key, tx, "own", None))
+            continue
+        if own_people and person_key(tx.get("shop")) in own_people:
             out.append(Classified(key, tx, "own", None))
             continue
         if tx["a"] < 0:

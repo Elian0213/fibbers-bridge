@@ -75,6 +75,7 @@ class HouseholdConfig:
     brands: merchants.Brands = merchants.STORE_BRANDS
     own_ibans: str = ""  # newline separated
     own_names: tuple[str, ...] = ()
+    own_people: frozenset[str] = frozenset()  # members' full names elsewhere, as `person_key`
     savings_names: dict[str, str] = field(default_factory=dict)  # savings account id → name
     fixed_edits: fixed_costs.Edits = field(default_factory=fixed_costs.Edits)
 
@@ -157,7 +158,9 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
     options = entry.options
     anchor_day = _date(options.get(OPT_SAVINGS_ANCHOR_DATE))
     account = options.get(OPT_SAVINGS_ACCOUNT)
-    own = [m for s in _of(entry, SUB_OWN_ACCOUNT) for m in s.data.get("match") or ()]
+    accounts = _of(entry, SUB_OWN_ACCOUNT)
+    own = [m for s in accounts for m in s.data.get("match") or ()]
+    people = {m for s in accounts if s.data.get("whole_name") for m in s.data.get("match") or () if not is_iban(m)}
     stores = _of(entry, SUB_STORE)
     return HouseholdConfig(
         goal_amount=float(options.get(OPT_GOAL_AMOUNT) or 0),
@@ -178,7 +181,8 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
         if stores
         else merchants.STORE_BRANDS,
         own_ibans="\n".join(m.replace(" ", "").upper() for m in own if is_iban(m)),
-        own_names=tuple(m.lower() for m in own if not is_iban(m)),
+        own_names=tuple(m.lower() for m in own if not is_iban(m) and m not in people),
+        own_people=frozenset(merchants.person_key(m) for m in people),
         savings_names={s.data["account"]: s.title for s in _of(entry, SUB_SAVINGS_ACCOUNT)},
         fixed_edits=_edits(_of(entry, SUB_FIXED_COST)),
     )

@@ -451,21 +451,31 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _questions(self, data: HouseholdData) -> list[Question]:
         since = table.month_columns(data.today, QUESTION_MONTHS)[0].start
+        items = [item for _, item in data.pairs]
+        own = questions.own_accounts(items, self._declined, self._holders(items))
+        asked = {key for question in own for key in question.keys}
         salaries = {i.person: i for i in data.incomes if i.kind == "salary"}
         awaited = [
-            questions.Awaited(member.config_entry.entry_id, salaries[member.person], tuple(i for _, i in member.view.pairs))
+            questions.Awaited(
+                member.config_entry.entry_id,
+                salaries[member.person],
+                tuple(i for _, i in member.view.pairs if i.key not in asked),
+            )
             for member in self._members()
             if member.view is not None and member.person in salaries
         ]
-        items = [item for _, item in data.pairs]
-        own = questions.own_accounts(items, self._declined)
-        asked = {key for question in own for key in question.keys}
         return [
             *questions.salaries(awaited, self._declined),
             *own,
             *questions.one_offs(items, data.fixed_paid, since, self._declined),
             *questions.shops((item for item in items if item.key not in asked), since),
         ]
+
+    def _holders(self, items: list[Classified]) -> dict[str, str]:
+        """The members' full names and whose they are."""
+        home = self.home
+        owners = {a.iban: home.owner(a) for a in home.accounts if a.iban and a.role in ("person", "joint")}
+        return questions.holders(items, owners, home.persons)
 
     def _insights(self, data: HouseholdData) -> dict[str, Any] | None:
         today, inputs = data.today, data.plan.inputs

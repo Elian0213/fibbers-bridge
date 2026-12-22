@@ -159,14 +159,20 @@ class StoreFlow(_ListFlow):
 
 
 class OwnAccountFlow(_ListFlow):
-    """An account elsewhere that is the household's own: a wallet, another bank."""
+    """An account elsewhere that is the household's own: a wallet, another bank. An
+    answered question can have added a person, whose name has to match whole."""
+
+    _kept = ("whole_name",)
 
     def _schema(self, values: dict[str, Any]) -> dict[Any, Any]:
         return {vol.Required("name"): NAME, vol.Required("match"): WORDS}
 
     def _entry(self, user_input: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
         match = [str(m).strip() for m in user_input.get("match") or () if str(m).strip()]
-        return (str(user_input["name"]).strip(), {"match": match}) if match else "invalid_keywords"
+        if not match:
+            return "invalid_keywords"
+        whole = {"whole_name": True} if user_input.get("whole_name") else {}
+        return str(user_input["name"]).strip(), {"match": match, **whole}
 
 
 class SavingsAccountFlow(_ListFlow):

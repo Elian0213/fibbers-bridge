@@ -283,10 +283,13 @@ async def _answer(hass: HomeAssistant, question: Question, yes: bool) -> None:
         for key in question.keys:
             await _override(hass, key, ONE_OFF_CATEGORY)
     else:
+        data: dict[str, Any] = {"match": [question.iban or question.keyword]}
+        if question.whole_name:
+            data["whole_name"] = True
         hass.config_entries.async_add_subentry(
             household.config_entry,
             ConfigSubentry(
-                data={"match": [question.iban]}, subentry_type=SUB_OWN_ACCOUNT, title=question.name, unique_id=None
+                data=data, subentry_type=SUB_OWN_ACCOUNT, title=question.title or question.name, unique_id=None
             ),
         )
 

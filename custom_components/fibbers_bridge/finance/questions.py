@@ -4,19 +4,21 @@
   no keyword finds it. Never money back, an own transfer or an allowance.
 * `own_account`: is this account one of yours? Money that goes to the same account month
   after month under a name like *savings* looks like the household's own saving, but
-  counts as spending until someone says so. A payment with a category of its own is no
-  question.
+  counts as spending until someone says so; so does topping up a wallet. Money from
+  someone with a member's full name counts as income. A payment with a category of its
+  own is no question.
 * `one_off`: is this payment a one-off? Far more than the shop normally gets.
 * `category`: which category does this shop belong to?
 
 An account's number never leaves this module but in `Question.iban`, for the list of
-own accounts; an id is a hash. No Home Assistant imports; unit-tested directly.
+own accounts; an id is a hash. The members' full names come from the transfers between
+their linked accounts, each time again, and are kept nowhere. No Home Assistant imports; unit-tested directly.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Container, Iterable
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 import hashlib
@@ -28,7 +30,7 @@ from .classify import Classified, counterparty
 from .dates import made_day, made_on
 from .income import REGULAR_SHARE, Income, allowance_name
 from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
-from .merchants import clean_name, merchant, shop_name
+from .merchants import clean_name, merchant, person_key, shop_name
 from .redact import without_numbers
 from .rules import FALLBACK_CATEGORY, ONE_OFF_CATEGORY, matches_any, split
 
@@ -36,6 +38,10 @@ MAX_QUESTIONS = 10
 SALARY_DAYS = 7  # from the expected payday, either way
 MONTHS = 3  # with money to it before it's asked
 SAVINGS_WORDS = ("spaar*", "sparen", "saving", "savings", "pot", "potje")
+# Accounts people top up to pay from; what they pay with it isn't seen here.
+WALLETS = ("revolut*", "wise payments*", "wise europe*", "transferwise*", "n26*", "skrill*", "neteller*", "vivid money*")
+WALLET_PAYMENTS = 5  # more than this before it's asked
+_JOINT_RE = re.compile(r"\s+(?:en/of|e/o|and/or)\s+", re.IGNORECASE)
 ONE_OFF_FROM = 200.0  # a payment this large, and this many times what the shop normally gets
 ONE_OFF_TIMES = 5
 EARLIER_PAYMENTS = 3  # it takes to know what is normal
@@ -52,9 +58,11 @@ class Question:
     day: date | None = None  # of the one payment
     person: str | None = None  # salary: whose
     entry_id: str = ""  # salary: that person's bank
-    keyword: str = ""  # salary: what finds the next one
+    keyword: str = ""  # salary: what finds the next one; own_account: the name when it has no number
     usual: float | None = None  # one_off: what the shop normally gets
     iban: str = ""  # own_account
+    title: str = ""  # own_account: what to call it, when that isn't `name`
+    whole_name: bool = False  # own_account: `keyword` is a person, so only the whole sender's name counts
 
     def as_dict(self) -> dict[str, Any]:
         more = {"person": self.person, "date": self.day and self.day.isoformat(), "usual": self.usual}
@@ -144,35 +152,84 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
 # --- own accounts --------------------------------------------------------------------
 
 
-def _looks_like_savings(items: list[Classified]) -> bool:
-    paid = [item for item in items if item.kind == "spend"]
-    if len({made_on(item.tx)[:7] for item in paid}) < MONTHS or any(item.kind == "salary" for item in items):
-        return False
-    if any(item.source == "override" or item.category not in (FALLBACK_CATEGORY, SAVINGS_CATEGORY) for item in paid):
+def holders(items: Iterable[Classified], owners: Mapping[str, str], persons: Iterable[str]) -> dict[str, str]:
+    """{full name, as `person_key`: whose it is}. The bank puts the holder's name on money
+    that comes in from a linked account; `owners` is per account number who that is."""
+    found: dict[str, str] = {}
+    for item in items:
+        if item.kind == "own" and item.tx["a"] > 0 and (owner := owners.get(item.tx.get("iban") or "")):
+            for name in _JOINT_RE.split(item.tx["shop"]):
+                found.setdefault(person_key(name), owner)
+    for person in persons:
+        found.setdefault(person_key(person), person)
+    return {name: owner for name, owner in found.items() if " " in name}
+
+
+def _uncategorised(paid: list[Classified]) -> bool:
+    return all(item.source != "override" and item.category in (FALLBACK_CATEGORY, SAVINGS_CATEGORY) for item in paid)
+
+
+def _looks_like_savings(paid: list[Classified]) -> bool:
+    if len({made_on(item.tx)[:7] for item in paid}) < MONTHS or not _uncategorised(paid):
         return False
     return all(item.category == SAVINGS_CATEGORY for item in paid) or any(
         matches_any(item.tx, SAVINGS_WORDS) for item in paid
     )
 
 
-def own_accounts(items: Iterable[Classified], declined: Container[str]) -> list[Question]:
-    """The accounts to ask about, most money first; `total` is net to the account."""
-    by_iban: dict[str, list[Classified]] = defaultdict(list)
+def _is_wallet(paid: list[Classified], wallets: tuple[str, ...]) -> bool:
+    return len(paid) > WALLET_PAYMENTS and _uncategorised(paid) and all(
+        matches_any({"shop": item.tx["shop"]}, wallets) for item in paid
+    )
+
+
+def _member(items: list[Classified], names: Mapping[str, str]) -> str | None:
+    """Whose name the money came in under, if it's a member's."""
+    senders = (person_key(item.tx["shop"]) for item in items if item.tx["a"] > 0 and item.source != "override")
+    return next((names[sender] for sender in senders if sender in names), None)
+
+
+def own_accounts(
+    items: Iterable[Classified],
+    declined: Container[str],
+    names: Mapping[str, str] | None = None,
+    wallets: tuple[str, ...] | None = None,
+) -> list[Question]:
+    """The accounts to ask about, most money first; `total` is what moved, net. `names`
+    are the members' (`holders`). Without an account number the name says which it is."""
+    wallets = WALLETS if wallets is None else wallets
+    by_account: dict[str, list[Classified]] = defaultdict(list)
     for item in items:
-        if (iban := item.tx.get("iban")) and item.kind not in ("own", "savings"):
-            by_iban[iban].append(item)
-    found = [
-        Question(
-            id=_id("own", iban),
-            kind="own_account",
-            name=_name(max(paid, key=lambda i: made_on(i.tx))),
-            iban=iban,
-            total=money(-sum(item.tx["a"] for item in paid)),
-            keys=frozenset(item.key for item in paid),
+        if item.kind not in ("own", "savings"):
+            iban = item.tx.get("iban")
+            by_account[iban or f"name:{clean_name(without_numbers(shop_name(item.tx))).lower()}"].append(item)
+    found = []
+    for account, group in by_account.items():
+        asked = _id("own", account)
+        if asked in declined or any(item.kind == "salary" for item in group):
+            continue
+        iban = group[0].tx.get("iban") or ""
+        paid = [item for item in group if item.kind == "spend"]
+        member = _member(group, names or {})
+        if member is None and not _is_wallet(paid, wallets) and not (iban and _looks_like_savings(paid)):
+            continue
+        last = max(group, key=lambda i: made_on(i.tx))
+        keyword = "" if iban else without_numbers(last.tx["shop"]) if member else _keyword(last)
+        if keyword is None:
+            continue
+        found.append(
+            Question(
+                id=asked,
+                kind="own_account",
+                name=_name(last),
+                iban=iban,
+                keyword=keyword,
+                title=member or "",
+                whole_name=bool(member and not iban),
+                total=money(abs(sum(item.tx["a"] for item in group))),
+                keys=frozenset(item.key for item in group),
+            )
         )
-        for iban, paid in by_iban.items()
-        if _id("own", iban) not in declined and _looks_like_savings(paid)
-    ]
     return _largest_first(found)
 
 

@@ -141,6 +141,15 @@ def payment_request(shop: str | None, text: str | None) -> tuple[str, str | None
     return (parts[0], None) if parts else ("?", None)
 
 
+_TITLES = frozenset({"hr", "dhr", "heer", "mw", "mevr", "mevrouw", "mr", "mrs", "ms"})
+
+
+def person_key(name: str | None) -> str:
+    """A person's name to compare: banks differ in order, capitals, dots and titles."""
+    words = re.findall(r"[^\W\d_]+", (name or "").lower())
+    return " ".join(sorted(word for word in words if word not in _TITLES))
+
+
 def title(name: str, cap: int = TITLE_CAP) -> str:
     return name if len(name) <= cap else name[: cap - 1].rstrip() + "…"
 
