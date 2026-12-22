@@ -152,7 +152,7 @@ Also: `getReq()` collapses 401, 403, 404 and a dead network into the same `None`
 and caches the path as dead for the session. Fine in a polling loop, useless for
 finding out what a TV supports.
 
-Hence `jointspace.py` — the client's authenticated session, the real status code,
+Hence `philips/jointspace.py` — the client's authenticated session, the real status code,
 no gating. Everything else in the bridge still goes through the library.
 
 ---

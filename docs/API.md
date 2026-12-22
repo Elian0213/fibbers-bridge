@@ -292,6 +292,940 @@ replays existing on subscribe; an unknown notebook is `not_found`), `probe_fire`
 
 Entry: `{ id, ts, kind, target, stimulus, elapsed_ms, observation, outcome, tags }`.
 
+## Bank and household
+
+Setup, options and how the numbers are worked out: [BANKING.md](BANKING.md).
+
+Amounts are numbers rounded to cents in the account's currency, dates ISO strings
+(`YYYY-MM-DD`), account numbers always masked (`NL..1234`, `···1234`,
+`X ···· 2222`). Every name, number and id in the examples is made up.
+
+### Sensors
+
+Per bank entry (a second bank's fixed ids get `_2`):
+
+| Entity | State | Attributes |
+| --- | --- | --- |
+| `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
+| `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
+| `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error`, `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
+| `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
+
+On the Household entry, once:
+
+| Entity | State | Attributes |
+| --- | --- | --- |
+| `sensor.household_day_budget` | left to spend today | [day budget](#day-budget) |
+| `sensor.household_money_health` | `good` \| `almost` \| `attention` | `signals`, `advice`, see [keys](#keys-and-params) |
+| `number.household_save_this_period` | still to save this period; set it to choose another amount. Unavailable without a goal | — |
+| `button.household_use_the_calculated_amount` | goes back to the calculated amount | — |
+| `sensor.household_savings` | savings balance | [savings](#savings) |
+| `sensor.bank_<category>_periode` | spent in that category this pay period, every bank, refunds subtracted | `transactions`, `period_start`, `period_end` |
+
+List and dict attributes are kept out of the recorder. Cards refresh their
+queries when `sensor.<bank>_last_sync` or `sensor.household_day_budget` changes.
+
+#### Transaction item
+
+One shape for `recent_transactions`, `fibbers_bridge/transactions` and
+`bank_transactions`:
+
+```json
+{
+  "id": "3f9c2a71d04be815",
+  "date": "2026-11-27",
+  "time": "14:32",
+  "amount": -10.0,
+  "currency": "EUR",
+  "description": "Example Shop SOMETOWN NL..4300",
+  "counterparty": "Example Shop",
+  "title": "Example Shop",
+  "note": null,
+  "category": "winkelen",
+  "category_label": "Shopping",
+  "category_source": "rule",
+  "kind": "expense",
+  "transfer_account": null,
+  "pending": false,
+  "account": "Person A"
+}
+```
+
+| Field | |
+| --- | --- |
+| `id` | stable and unique per transaction (16 hex characters, made from the account and the bank's reference), for paging, keys and `set_category` |
+| `date`, `time` | booking date; `time` is `HH:MM` when the bank or the description gives one, else null |
+| `amount` | signed: negative is money out |
+| `currency` | the account's |
+| `description` | the bank's text with every IBAN masked to country and last 4, savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references removed |
+| `counterparty` | always filled. An own account: its name (`Joint`, `Person A`, `Savings X`). A payment request (Tikkie, bunq, …): the person who sent it (`Alex`). Otherwise the shop without processor prefix, city, country code or terminal tail (`SumUp *Example Shop SOMETOWN NL` → `Example Shop`); `?` when the bank gives nothing usable |
+| `title` | `counterparty` cut to at most 40 characters (ending in `…`) |
+| `note` | a payment request's own text, masked; null otherwise |
+| `category` | for `expense` and `reimbursement`: the category key; null otherwise |
+| `category_label` | the category's name as the household has it (the category subentry's title); null without a category |
+| `category_source` | `rule` (the rules or the MCC code decided) or `override` (set with `set_category`); null without a category |
+| `kind` | `expense`, `income`, `transfer` or `reimbursement` |
+| `transfer_account` | for `transfer`: the own account on the other side, by name; null when the bridge can't name it |
+| `pending` | always `false`: only booked transactions are kept |
+| `account` | the account it's on, named the same way |
+
+`expense` is spending and refunds (a refund has a positive `amount`).
+`transfer` is between the household's own accounts, never spending or income.
+`income` is salaries, allowances and extra income. `reimbursement` is money in
+whose text matches a category but isn't a refund (a friend paying their share):
+it has a category but isn't taken off that category's spending.
+
+`bank_query` and `bank_transactions`' filters use the finer internal kinds:
+
+| Internal kind | Item `kind` |
+| --- | --- |
+| `spend`, `refund` | `expense` |
+| `reimbursement` | `reimbursement` |
+| `own`, `savings` | `transfer` |
+| `salary`, `extra_income` | `income` |
+
+#### `recent_transactions`
+
+On every balance sensor: the newest 25 items of that account, newest first,
+`description` and `note` cut at 100 characters.
+
+```json
+{
+  "account_type": "CACC",
+  "recent_transactions": [
+    {"id": "9a1e44c0b2d37f60", "date": "2026-11-29", "time": null, "amount": -37.45, "currency": "EUR",
+     "description": "", "counterparty": "Example Market", "title": "Example Market", "note": null,
+     "category": "boodschappen", "category_label": "Groceries", "category_source": "rule",
+     "kind": "expense", "transfer_account": null, "pending": false, "account": "Joint"},
+    {"id": "c07d5e2a91f84b36", "date": "2026-11-27", "time": null, "amount": 100.0, "currency": "EUR",
+     "description": "To joint", "counterparty": "Person A", "title": "Person A", "note": null,
+     "category": null, "category_label": null, "category_source": null,
+     "kind": "transfer", "transfer_account": "Person A", "pending": false, "account": "Joint"}
+  ]
+}
+```
+
+#### Category sensors
+
+`sensor.bank_<category>_periode`: one per category of the household, over every
+bank. `transactions` is `[{date, amount, shop, kind, account}]`: spending
+positive, refunds negative, `kind` always `"expense"`, `shop` masked, `account`
+the account's name. `period_start` / `period_end` are the household's pay period,
+the same as the day budget's `period`.
+
+```json
+{"date": "2026-11-29", "amount": 37.45, "shop": "Example Market 0042", "kind": "expense", "account": "Joint"}
+```
+
+#### Day budget
+
+`sensor.household_day_budget`: the state is `today.left`.
+
+| Attribute | |
+| --- | --- |
+| `today` | `{date, budget, spent, left, holiday}` |
+| `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
+| `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
+| `this_week` | Monday to Sunday of this week, below |
+| `last_week` | Monday to Sunday of the week before, below |
+| `period` | `{start, end, day_index, days_total}` |
+| `next_income` | `{date, person, amount}` or null |
+| `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
+| `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what is left to spend now: `calculation.remaining − today.spent`, below zero when more goes out than comes in. Null while no income is known |
+| `calculation` | how today's budget comes about, as one sum, below. Null while no income is known |
+| `saving` | what this period still saves, below. Null without a goal |
+| `insights` | how it is going, below. Null while there are no payments |
+| `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
+| `usual_per_day` | what a day usually costs: spending without fixed costs and one-offs over the last four full pay periods; null with fewer than two |
+| `lasts_until` | the day `period_flow.free` runs out at that pace; the period's last day when it lasts. Null without `usual_per_day` |
+| `below_usual` | true when today's budget is under 60% of `usual_per_day` |
+| `currency` | the accounts' currency |
+| `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
+| `fixed_costs` | one row per fixed cost, below |
+| `fixed_costs_due` | every expected fixed-cost payment this period, below |
+| `fixed_costs_summary` | counts and totals per status, below |
+
+**`calculation`**: from what comes in this period to the amount per day.
+
+```json
+{
+  "since": "2026-12-18", "until": "2027-01-24", "days": 34,
+  "next_payday": {"date": "2027-01-25", "person": "Person A"},
+  "lines": [
+    {"key": "salary", "section": "in", "person": "Person A", "name": null, "amount": 3000.0, "done": 3000.0, "expected": 0.0,
+     "done_on": "2026-12-18", "expected_on": null, "late": false},
+    {"key": "fixed_costs", "section": "out", "person": null, "name": null, "amount": -135.0, "done": -25.0, "expected": -110.0,
+     "done_on": "2026-12-19", "expected_on": "2027-01-15", "late": false}
+  ],
+  "total_in": 3100.0, "total_out": -1190.0, "remaining": 1910.0,
+  "parts": [{"start": "2026-12-22", "end": "2027-01-24", "days": 34, "per_day": 56.18, "income": null}]
+}
+```
+
+(Two of its lines shown.)
+
+- Amounts are signed: money in positive, money out negative. `amount = done +
+  expected`, `done_on` is the last payment, `expected_on` the next one, `late` true
+  when an expected one is overdue. A line without anything is left out.
+- The lines, in this order: `salary` (per person), `allowance` (per person, `name`
+  its key), `other_income` (extra income and reimbursements), `opening`, then `rent`
+  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent` and
+  `own_accounts` (net to and from own accounts outside the balance, such as another
+  savings account).
+- `opening` is what was on the current accounts when the period started: today's
+  balance less every payment since. A payment the bank already took off the balance
+  but doesn't list yet is in it until it shows.
+- `remaining = total_in + total_out` is what is free from the start of today, so
+  `spent` stops at yesterday: `remaining − today.spent = period_flow.free`.
+- `parts` are the days that share one budget; the first one's `per_day` is
+  `today.budget`. One part: `remaining / days`. More than one when a later income
+  can't be spent before it's in: `income` (`{date, kind, person, name, amount}`) is
+  the one that raises the part after it. Don't divide `remaining` yourself then.
+
+**`saving`**: the amount still to move to savings this period, calculated or chosen.
+
+```json
+{
+  "amount": 350.0, "calculated": 350.0, "chosen": false, "most": 1106.9, "shortfall": 0.0,
+  "saved": 250.0, "date": "2031-03-07", "per_payday": 600.0, "paydays_left": 7, "goal_date": "2031-09-30",
+  "number": "number.household_save_this_period", "reset": "button.household_use_the_calculated_amount"
+}
+```
+
+- `amount` is what every other number uses: the day budget, `period_flow`,
+  `calculation`, `next_period`, the savings sensor, `bank_budget` and the advice.
+- `saved` is net into savings this period, `date` when `amount` can go: the day of the
+  first income still to come this period, else today.
+- `most` can be saved with every bill still paid on its day, each income counted from
+  the day it's in. `shortfall` is how far `amount` takes the current accounts below
+  zero.
+- `number` sets the amount (0 too), `reset` goes back to `calculated`. What is kept is
+  `saved + amount`: money moved after that comes off `amount`, a withdrawal goes on
+  top. The next pay period starts with its calculated amount.
+
+**`insights`**: the last week, what goes well and what to watch.
+
+```json
+{
+  "per_day": 90.0, "streak": 5,
+  "days": [{"date": "2031-02-24", "spent": 91.45, "known": true}],
+  "good": [
+    {"kind": "saved", "params": {"amount": 1000.0}, "opens": "savings"},
+    {"kind": "month_less", "params": {"category": "hobby", "label": "Hobby", "month": "2031-02",
+     "start": "2031-02-01", "end": "2031-02-28", "amount": -26.09}, "opens": "category"}
+  ],
+  "watch": [
+    {"kind": "late", "params": {"name": "Example Telecom", "days": 5, "amount": 24.0}, "opens": "bills"},
+    {"kind": "questions", "params": {"count": 3}, "opens": "accounts"}
+  ]
+}
+```
+
+- `days` are the last seven full days, oldest first, with what the day budget counts as
+  spent. `known` is false until every bank was read after that day, and before the
+  first payment.
+- `per_day` is `usual_per_day`. `streak` counts the days back from yesterday at or under
+  it; a day that isn't known neither counts nor ends it, and it can pass seven.
+- `good` and `watch` have at most two lines, in this order, and `opens` says what the
+  line is about:
+
+| Kind | Params | When |
+| --- | --- | --- |
+| `saved` | `amount` | net saved this period is above 0 |
+| `month_less` | `category`, `label`, `month`, `start`, `end`, `amount` (below 0) | the category furthest below its average month in the last full month |
+| `late` | `name`, `days`, `amount` | a late bill, the oldest first |
+| `bills_short` | `amount`, `date` (payday) | a bill comes before the money for it |
+| `month_more` | as `month_less`, `amount` above 0 | the category furthest above a whole average month, this month already |
+| `questions` | `count` | open `account_questions`, and shops of the last three months without a category |
+
+The averages are over the full months since the first payment, twelve at most, with a
+fixed cost in the month it was for. One-offs (*Eenmalig*) are left out.
+
+**`holiday`** is the public holiday's name or null, on `today` and every other day,
+also when `note_key` says something else.
+
+**`this_week`**: days before today have the budget that applied then, today and
+later the plan's. `spent` is null for days ahead; `left = total − spent`.
+`budget_source` is `kept`, `reconstructed` (rebuilt from the transactions up to
+that day) or `plan` (today and later).
+
+```json
+{
+  "start": "2026-11-30", "end": "2026-12-06",
+  "total": 118.6, "spent": 41.2, "left": 77.4, "days_over": 1,
+  "days": [
+    {"date": "2026-11-30", "budget": 18.4, "spent": 23.9, "note_key": "normal", "note_params": {}, "budget_source": "kept"},
+    {"date": "2026-12-03", "budget": 16.1, "spent": null, "note_key": "income_expected", "note_params": {"person": "Person B"}, "budget_source": "plan"}
+  ]
+}
+```
+
+(`days` always has seven entries; shortened here.) `this_week.total` and
+`week_from_tomorrow.total` differ by design: one is the calendar week, the other
+the seven days from tomorrow.
+
+**`last_week`**: against the budget each day had.
+
+```json
+{
+  "start": "2026-11-23", "end": "2026-11-29",
+  "spent": 162.4, "budget": 131.6, "left": -8.4, "avg_per_day": 23.2, "days_over": 3,
+  "days_compared": 6, "days_kept": 5, "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
+  "days": [
+    {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed", "no_money": false},
+    {"date": "2026-11-28", "spent": 22.4, "budget": 0.0, "budget_source": "kept", "no_money": true}
+  ]
+}
+```
+
+A day with no money left has budget `0` and `no_money: true`; a day whose budget
+isn't known has `null`. Neither is compared. `days_compared` counts the other
+days, `budget` sums their budgets, `spent_budgeted` is the spending on them and
+`left = budget − spent_budgeted` (negative is over; null with no days to compare).
+`days_over` counts only those days (in `this_week` too) and `days_without_budget`
+the rest of the week. `days_kept` is how many of the compared days have
+`budget_source: kept`, a budget that was shown on the day; a `reconstructed` one is
+worked out afterwards and changes with the rules. `spent` and `avg_per_day` are over all seven days: don't set
+`spent` against `budget`, and only speak of the whole week when `days_compared`
+is 7.
+
+**`incomes`**: every salary and allowance. `kind` is `salary` or `allowance`;
+`name` is the detected allowance's key (`zorgtoeslag`, `huurtoeslag`,
+`kinderopvangtoeslag`, `kindgebonden_budget`, `voorlopige_teruggaaf`, `toeslag`),
+null for salaries and configured allowances; `person` is the partner or the joint
+account's name. `amount` is what's expected next, by the bank's *Expected amount*
+option; it differs from `last_amount` with the median, or after a back payment.
+
+```json
+[
+  {"person": "Person A", "kind": "salary", "last_date": "2026-11-25", "last_amount": 2600.0,
+   "next_date": "2026-12-18", "amount": 2600.0, "late": false, "name": null},
+  {"person": "Joint", "kind": "allowance", "last_date": "2026-11-19", "last_amount": 98.0,
+   "next_date": "2026-12-18", "amount": 98.0, "late": false, "name": "zorgtoeslag"}
+]
+```
+
+**Fixed costs.** `fixed_costs_due`, `fixed_costs_summary`, the day budget and
+money health all read one schedule: every expected payment of every fixed cost
+in the pay period. Use `fixed_costs_summary` for "N still to pay" and "keep X
+aside"; don't add up `fixed_costs`.
+
+```json
+{
+  "fixed_costs_due": [
+    {"name": "Example Telecom", "owner": "Person A", "due_date": "2026-12-19", "amount": 25.0,
+     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false, "due_month": "2026-12", "group": null, "rent": false},
+    {"name": "Example Shop", "owner": null, "due_date": "2027-01-02", "amount": 10.0,
+     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false, "due_month": "2027-01", "group": null, "rent": false}
+  ],
+  "fixed_costs_summary": {
+    "paid": {"count": 1, "total": 25.0},
+    "open": {"count": 1, "total": 10.0},
+    "late": {"count": 0, "total": 0.0},
+    "to_keep": 10.0
+  }
+}
+```
+
+- `status` is `paid`, `open` or `late` (more than 3 days past the expected day
+  without a payment; `days_late` counts the days). A debit of the same
+  counterparty up to 20 days off, for up to 30% more or less, pays it, with
+  `amount_changed: true` and `amount` what was paid.
+- `owner` is the person whose account pays it, null for the joint account.
+- `due_month` is the month a payment is for.
+- `group` says which bills belong together, by the category they are paid in: `rent`
+  (`wonen`), `bank_fees` (`bankkosten`) or null.
+- `rent` is true for the fixed costs in the `rent` line of `calculation`.
+- `to_keep` is open plus late.
+- `fixed_costs` has one row per cost: `{name, owner, day, amount, status,
+  due_date, paid_on, days_late, last_paid, due_month}`. Its status and dates are
+  its first unpaid payment's this period, else its last paid one's; `due_month`
+  is the month `last_paid` was for.
+
+#### Savings
+
+`sensor.household_savings`: the state is the savings balance.
+
+| Attribute | |
+| --- | --- |
+| `goal`, `goal_date`, `progress_pct` | the goal; null without one |
+| `needed_this_period` | still to save before the next payday; the day budget keeps it aside (`period_flow.to_savings`) |
+| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date (`next_period.to_savings`) |
+| `projected_at_goal_date`, `shortfall` | where the average of the last six months ends on the goal date, and how far that is from the goal |
+| `avg_per_payday` | net (in − out) of the last six complete months / 6 |
+| `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
+| `total_in`, `total_out` | everything into and out of savings, as far as the history reaches |
+| `withdrawn_this_month` | out of savings this calendar month |
+| `first_deposit_date`, `last_withdrawal` | or null |
+| `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
+| `plan` | `[{date, amount, done, after}]`: what this period saved (one `done` entry with the net, when not 0), what it still saves, then each payday. `after` is the savings then; the last one is the goal. Empty without one |
+
+These hold, up to a cent per payday:
+
+```text
+projected_at_goal_date = state + paydays_left × avg_per_payday
+shortfall              = max(0, goal − projected_at_goal_date)
+max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payday
+```
+
+```json
+{
+  "goal": 25000, "goal_date": "2027-05-25", "progress_pct": 49.6,
+  "needed_this_period": 100.0, "needed_per_payday": 2500.0, "paydays_left": 5,
+  "projected_at_goal_date": 18983.35, "shortfall": 6016.65, "avg_per_payday": 1316.67,
+  "paydays_remaining": [{"date": "2027-01-25", "person": "Person A"}, {"date": "2027-02-25", "person": "Person A"}],
+  "total_in": 14650.0, "total_out": 2250.0, "withdrawn_this_month": 150.0,
+  "first_deposit_date": "2026-02-25", "last_withdrawal": "2026-12-04",
+  "months": [{"month": "2026-12", "in": 1300.0, "out": 150.0, "net": 1150.0, "balance": 12400.0}]
+}
+```
+
+#### Keys and params
+
+The bridge sends keys and params, never sentences: the card owns the text and
+its language.
+
+**`explanation_key`** (day budget). The first that applies wins. Every key but
+`no_income_known` has the base params `per_day` (today's budget), `days` (days
+at that budget, today included), `date` (the income that raises it, else the
+period's last day) and, with an income, `person`.
+
+| Key | When | Extra params |
+| --- | --- | --- |
+| `no_income_known` | no salary seen yet | none, no base either |
+| `over_budget` | spent today is more than today's budget | `over`, `per_day_from_tomorrow` |
+| `carried_over` | yesterday's leftover (+) or overspend (−) moves the budget per day by at least a tenth | `amount`, `per_day_change` |
+| `holiday` | today is a public holiday | `name` |
+| `tight` | today's budget is below *Tight below* | `threshold` |
+| `until_income` | the money now has to last until an income | none |
+| `until_period_end` | the same budget until the period ends, whatever comes in | none |
+
+```json
+{"explanation_key": "over_budget",
+ "explanation_params": {"per_day": 16.1, "days": 2, "date": "2026-12-03", "person": "Person B",
+                        "over": 4.75, "per_day_from_tomorrow": 11.35}}
+```
+
+**`note_key`** (each day in `tomorrow`, `week_from_tomorrow.days`, `this_week.days`):
+
+| Key | Params |
+| --- | --- |
+| `income_expected` | `person` |
+| `tight` | none |
+| `holiday` | `name` |
+| `normal` | none |
+
+Holiday names come from the holidays package in Home Assistant's language when
+the country has it, else in the country's own.
+
+**Signals** (money health `signals`, each `{level, key, params}`, level `ok`,
+`warn` or `bad`):
+
+| Key | Params | Level |
+| --- | --- | --- |
+| `last_week_under` | `amount`, `days_compared` | ok |
+| `last_week_over` | `amount`, `days`, `days_compared` | warn; bad over by more than a quarter of the budget |
+| `today_over` | `amount` | warn |
+| `savings_on_track` | none | ok |
+| `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
+| `saving_too_much` | `amount` (chosen to save), `shortfall` | bad: the current accounts can't miss it |
+| `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
+| `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
+| `budget_below_usual` | `per_day` (today's budget), `usual_per_day`, `date` (`lasts_until`) | warn |
+| `income_late` | `person`, `days` | warn; bad after a week |
+
+The week signal, and the advice that follows from it, only look at days whose budget
+was kept: `days_compared` is `last_week.days_kept`, `amount` the difference over
+those days and `days` how many of them went over. Without such days there's no
+signal. It differs from `last_week.left` while that week has reconstructed days.
+
+**Advice** (money health `advice`, two or three `{key, params}`, the largest
+amount at stake first):
+
+| Key | Params |
+| --- | --- |
+| `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
+| `max_per_day` | `amount`, `date` |
+| `save_this_period` | `amount` (`needed_this_period`), `date` (when the first income of this period is in, or today when none is coming) |
+| `save_on_payday` | `amount` (`needed_per_payday`), `date` |
+| `stop_savings_withdrawals` | `amount` |
+
+**Labels.** Category keys and allowance names are translated by the cards from
+the integration's backend translations:
+
+```js
+await hass.loadBackendTranslation("selector", "fibbers_bridge");
+hass.localize("component.fibbers_bridge.selector.category.options.boodschappen");     // "Groceries"
+hass.localize("component.fibbers_bridge.selector.allowance.options.zorgtoeslag");     // "Healthcare allowance"
+```
+
+A category the household made itself has no translation: use its label from
+`fibbers_bridge/categories` (or `category_label` on a transaction), which is the
+category's name as the household has it.
+
+### Services and websocket commands
+
+| Service | Websocket | Who | Returns |
+| --- | --- | --- | --- |
+| `bank_refresh` | `bank_refresh` | admin | `{results}` (optional for the service) |
+| `bank_transactions` | `bank_transactions` | admin | `{transactions, has_more}` |
+| `bank_accounts` | `bank_accounts` | admin | `{banks}` |
+| `bank_query` | `bank_query` | admin | the query result |
+| `bank_periods` | `bank_periods` | admin | `{periods, comparison}` |
+| `bank_day_budget` | `bank_day_budget` | admin | the day budget for a date |
+| `bank_savings` | `bank_savings` | admin | `{balance, months, withdrawals}` |
+| `bank_budget` | `bank_budget` | admin | `{period, goal, what_if}` |
+| `bank_preview` | `bank_preview` | any user | the pay period before and after an amount |
+| `bank_set_category` | `set_category` | admin | `{id, category}` (optional for the service) |
+| `bank_rename_savings_account` | `rename_savings_account` | admin | `{account, name}` (optional for the service) |
+| `bank_set_savings_account` | — | admin | nothing |
+| `bank_add_rule` | — | admin | nothing |
+| `bank_account_questions` | `account_questions` | admin | `{questions}` |
+| `bank_answer_account_question` | `answer_account_question` | admin | `{question, own}` (optional for the service) |
+| — | `transactions` | any user | `{transactions, has_more}` |
+| — | `categories` | any user | `{categories}` |
+| — | `spending_table` | any user | the table |
+| — | `savings_accounts` | any user | `{accounts}` |
+
+Websocket commands are `fibbers_bridge/<name>`, with the service's fields plus the
+standard `id`. They read the stored transactions and never call the bank, except
+`bank_refresh`. Writes change the household's options or subentries, or the
+stored overrides, and apply without a reload.
+
+`entry_id` (a bank's config entry) is optional where it's accepted: without it
+every bank counts; with it only that bank's accounts. The household's period,
+goal and day budget are the same either way.
+
+#### Errors
+
+- Services raise `ServiceValidationError` with a translated message (the
+  `exceptions` in `strings.json`). Their websocket twins send error code
+  `fibbers_bridge_error` with the same message.
+- An admin-only service called by another user raises `Unauthorized`; the
+  websocket command answers `unauthorized`.
+- A field out of range is a schema error (`invalid_format` over the websocket).
+- `fibbers_bridge/transactions` answers `not_found` for an entity that isn't a
+  bridge balance sensor of a loaded bank, or a `before` id that isn't there.
+
+| Key | When |
+| --- | --- |
+| `no_bank` | no bank entry is loaded (or not the one `entry_id` names) |
+| `no_household` | no Household entry, or it has worked nothing out yet |
+| `no_account` | `account` isn't a savings account or choice of any bank |
+| `no_category` | `category` isn't one of the household's |
+| `no_transaction` | no transaction with that id (`set_category`, `before`) |
+| `no_question` | no open question with that id |
+| `bad_query` | a period that isn't known, or a range that ends before it starts |
+| `end_before_start` | `end_date` before `start_date` |
+| `spend_or_save` | `bank_preview` without `spend` or `save` |
+| `no_goal` | `bank_preview` with `save` and no savings goal or balance |
+| `goal_date_past` | `goal_date` isn't after today |
+| `date_out_of_range` | `date` more than 400 days back or 62 ahead |
+
+#### `bank_refresh`
+
+`{entry_id?}`. Read every bank (or one) now, outside the schedule. Counts against
+the bank's PSD2 limit of about 4 automatic reads a day, so a bank read less than
+an hour ago is skipped.
+
+```js
+const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });
+// [{ entry_id: "…", title: "Bank A", status: "skipped_hourly_limit", retry_in_min: 30,
+//    message: "Bank A was read less than an hour ago …", reads_today: { "Current account ···0001": 2 } }]
+```
+
+`status` is `read` (`message` is a warning for a partial read, or null),
+`skipped_hourly_limit` (with `retry_in_min`), `refused` (the bank or Enable
+Banking said no: rate limit, consent or key) or `error`. `reads_today` counts
+each account's reads today, by account name; it resets at midnight.
+
+#### `bank_transactions`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `entry_id` | string | every bank |
+| `start_date` | date | the pay period's start; all history with a `limit`, `line` or `question` |
+| `end_date` | date | today |
+| `account` | string | all; an account key, uid or the last digits (at least 4) of its IBAN |
+| `limit` | int 1–2000 | every row of the range |
+| `before` | date or id | only rows before that date, or after the row with that `id` |
+| `search` | string | all; in the shop or the category's label, any case, or an amount |
+| `category` | string | all; a category key |
+| `kind` | `expense`, `income`, `transfer`, `reimbursement` | all |
+| `question` | an `id` from `account_questions` | all; else the payments behind it, over all history |
+| `line` | a `key` of `calculation.lines`, with that line's `person` and `name` | all; else exactly the payments in it |
+
+→ `{ transactions: [item, …], has_more }`, newest first, items as
+[above](#transaction-item). Page back by passing the last row's `id` as `before`.
+Each transaction comes back once, also on a joint account that two banks link.
+
+Every filter counts, together with the others. A `search` for `11` finds amounts of
+11 and some cents, `11.36` or `11,36` that amount, whatever the sign.
+
+The amounts of the rows of a `line` add up to its `done`: `spent` without paid bills
+and without today, `fixed_costs` with a bill at a changed amount. `opening` has no
+payments. Leave the dates out, or a line can miss some.
+
+```js
+const { transactions } = await hass.callWS({ type: "fibbers_bridge/bank_transactions",
+                                             line: "salary", person: "Person A" });
+```
+
+```js
+const first = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100 });
+const next = await hass.callWS({ type: "fibbers_bridge/bank_transactions", limit: 100,
+                                 before: first.transactions.at(-1).id });
+```
+
+#### `fibbers_bridge/transactions`
+
+One balance sensor's transactions, a page at a time, newest first. Any logged-in
+user.
+
+| Field | | |
+| --- | --- | --- |
+| `entity_id` | required | a bridge balance sensor |
+| `limit` | default 50 | 1–500 |
+| `before` | optional | a date (everything before that day) or an item `id` (everything after that item) |
+| `kind` | optional | `expense`, `income`, `transfer` or `reimbursement` |
+| `search`, `category` | optional | as in `bank_transactions` |
+
+```js
+const page = await hass.callWS({
+  type: "fibbers_bridge/transactions",
+  entity_id: "sensor.bank_a_current_account_0001_balance",
+  limit: 50,
+});
+// → { transactions: [item, …], has_more: true }
+```
+
+History reaches as far back as the bank gave (up to 400 days on the first read).
+
+#### `bank_accounts`
+
+`{entry_id?}` → `{ banks: [{ entry_id, bank, last_sync, accounts: [{ key, name, number, type, balance, currency, linked, savings_goal, role, person }] }] }`.
+Includes own savings accounts that transfers name but that aren't linked
+(`linked: false`, no balance). `savings_goal` marks the savings account of the
+goal. `role` is `person`, `joint` or `savings`; `person` names whose a personal
+account is.
+
+#### `bank_query`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `entry_id` | string | every bank |
+| `range` | `{period: 0…-12}` \| `{days: 1…400}` \| `{months: 1…13}` \| `{start, end?}` | `{period: 0}` |
+| `kinds` | list of `spend`, `refund`, `reimbursement`, `own`, `savings`, `salary`, `extra_income` | `[spend, refund]` |
+| `categories` | list | all |
+| `exclude_categories` | list | none |
+| `accounts` | list of account keys, uids or IBAN tails | all |
+| `search` | string, in the counterparty or description, any case | — |
+| `group_by` | 0–2 of `day`, `week`, `month`, `period`, `category`, `shop`, `store`, `account`, `kind` | none |
+| `order` | `total` (largest first) \| `key` | `total` |
+| `month_basis` | `paid` \| `due` | `paid` |
+| `sign` | `flow` \| `saved` | `flow` |
+| `fill` | boolean | false |
+| `limit` | int 1–1000 | all rows |
+
+→ `{ range: {start, end}, total, count, rows: [{ key: {<dim>: value}, total, count }] }`.
+
+- `period: 0` is the household's running period (up to today), `-1` the one
+  before. `months: 13` starts on the first of the month 12 months back. `end`
+  defaults to today; both ends count.
+- Spending counts positive and refunds negative; other kinds keep their booked
+  sign (income positive, money to savings negative). With `sign: saved`, transfers
+  into savings count positive and withdrawals negative.
+- `fill: true` adds a zero row (`total: 0, count: 0`) for every day, week, month
+  or period of the range without transactions, for each value of the other
+  dimension that appears.
+- `month_basis: due` puts each fixed-cost payment under the month it was for in
+  the `month` dimension (rent due on the 1st and paid on the 30th counts for the
+  next month). The range still selects by booking date.
+- `total` and `count` cover every matched transaction, also those past `limit`.
+- Key values: `day` an ISO date, `week` the Monday's date, `month` `YYYY-MM`,
+  `period` the period's start date (null before the first known period), `shop`
+  the cleaned name, `store` the store brand (else the cleaned name), `account`
+  `Current account ···1234`, `category` the key, `kind` the internal kind.
+- Without `group_by` there is one row with `key: {}`, or none when nothing matched.
+
+```json
+{"type": "fibbers_bridge/bank_query", "range": {"days": 7}, "group_by": ["day"], "order": "key"}
+```
+```json
+{"range": {"start": "2026-12-14", "end": "2026-12-20"}, "total": 30.0, "count": 3,
+ "rows": [{"key": {"day": "2026-12-14"}, "total": 10.0, "count": 1},
+          {"key": {"day": "2026-12-19"}, "total": 20.0, "count": 2}]}
+```
+
+Savings per month, every month present:
+
+```js
+await hass.callWS({
+  type: "fibbers_bridge/bank_query",
+  range: { months: 6 }, kinds: ["savings"], group_by: ["month"], order: "key",
+  sign: "saved", fill: true,
+});
+// rows: [{key: {month: "2026-07"}, total: 100.0, count: 1}, {key: {month: "2026-08"}, total: 0, count: 0}, …]
+```
+
+#### `fibbers_bridge/spending_table`
+
+Spending per category per month or pay period, ready to render. Any logged-in
+user.
+
+| Field | | |
+| --- | --- | --- |
+| `months` | default 6, 1–13 | the last N calendar months, the running one last |
+| `periods` | 1–13, instead of `months` | the last N household pay periods |
+| `month_basis` | `paid` (default) or `due` | with `due`, a fixed cost's payment counts in the month it was for (months only) |
+
+```json
+{
+  "basis": "month", "month_basis": "paid",
+  "columns": [
+    {"key": "2026-10", "start": "2026-10-01", "end": "2026-10-31", "partial": false},
+    {"key": "2026-11", "start": "2026-11-01", "end": "2026-11-30", "partial": false},
+    {"key": "2026-12", "start": "2026-12-01", "end": "2026-12-20", "partial": true}
+  ],
+  "rows": [
+    {"category": "hobby", "label": "Hobby", "icon": "mdi:palette",
+     "values": [10.0, 40.0, 5.0], "flags": ["below", "above", null],
+     "total": 50.0, "total_with_partial": 55.0, "average": 25.0}
+  ],
+  "total": {"values": [10.0, 40.0, 5.0], "flags": ["below", "above", null],
+            "total": 50.0, "total_with_partial": 55.0, "average": 25.0},
+  "income": {"values": [3000.0, 3150.0, 0.0], "flags": ["normal", "normal", null],
+             "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
+  "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
+              "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
+  "left": {"values": [2690.0, 3160.0, -5.0]},
+  "threshold": {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
+}
+```
+
+- One row per category in the household's order, plus any category only an
+  override uses; `label` and `icon` from the category. Every column has a value,
+  zero when nothing was spent. Spending positive, refunds negative;
+  reimbursements and own or savings transfers are left out.
+- `total` and `average` cover the complete columns; `total_with_partial` includes
+  the running one.
+- A cell is `above` or `below` when it's further from its usual, the average of
+  the row's other complete columns, than both `threshold.pct` percent of that
+  usual (`threshold.total_pct` for the total row) and `threshold.min`, else `normal`; one heavy month doesn't raise its own
+  usual. The partial column is always `null`. The thresholds are household
+  options.
+- The income row is salary and extra income per column.
+- The savings row is net into savings (positive is saved), with `in` and `out`.
+- `left` is what each column kept: income minus the total minus net savings.
+
+#### `bank_periods`
+
+`{entry_id?, count?}` (`count` 1–13, default 6).
+
+→ `{ periods: [{ start, end, days, income, fixed, variable, per_day, savings_net, categories: {<category>: amount}, to_date? }], comparison }`,
+oldest first, over the household's periods. The running period ends today.
+Before the main earner's salary is seen the periods follow the payday number.
+`fixed` is what the fixed costs took; the rest of the spending is `variable`.
+
+Every finished period has `to_date: {days, end, fixed, variable, total,
+categories}`: its first N days, N being the days the running period has had.
+`comparison` sets the running period against the previous one over as many days
+(`previous_to_date`) and in full (`previous_full`); `difference` is current minus
+`previous_to_date`, so negative is less. It's null with fewer than two periods.
+For "less than the previous period" use `comparison.difference.variable` (or
+`.total`).
+
+```json
+{
+  "periods": [
+    {"start": "2026-11-25", "end": "2026-12-17", "days": 23, "income": 3000.0, "fixed": 1455.0,
+     "variable": 640.0, "per_day": 27.83, "savings_net": 200.0, "categories": {"hobby": 40.0},
+     "to_date": {"days": 3, "end": "2026-11-27", "fixed": 0.0, "variable": 70.0, "total": 70.0,
+                 "categories": {"hobby": 30.0}}},
+    {"start": "2026-12-18", "end": "2026-12-20", "days": 3, "income": 3000.0, "fixed": 25.0,
+     "variable": 25.0, "per_day": 8.33, "savings_net": 100.0, "categories": {"hobby": 15.0}}
+  ],
+  "comparison": {
+    "days": 3,
+    "current": {"start": "2026-12-18", "end": "2026-12-20", "fixed": 25.0, "variable": 25.0,
+                "total": 50.0, "categories": {"hobby": 15.0}},
+    "previous_to_date": {"start": "2026-11-25", "end": "2026-11-27", "fixed": 0.0, "variable": 70.0,
+                         "total": 70.0, "categories": {"hobby": 30.0}},
+    "previous_full": {"start": "2026-11-25", "end": "2026-12-17", "fixed": 1455.0, "variable": 640.0,
+                      "total": 2095.0, "categories": {"hobby": 40.0}},
+    "difference": {"variable": -45.0, "total": -20.0, "categories": {"hobby": -15.0}}
+  }
+}
+```
+
+#### `bank_day_budget`
+
+`{date?}`: up to 400 days back and 62 ahead, default today.
+
+→ the day budget's attributes as that date sees them, plus `currency` (without
+`incomes`, `calculation` and the fixed-cost lists): `today` is that date, `tomorrow` and
+`week_from_tomorrow` follow it, `this_week` and `last_week` are its week and the
+one before. Days before today have the budget they had (null when none was kept);
+later days are forecast. `period`, `next_income` and the explanation are today's.
+
+#### `bank_savings`
+
+`{months?}` (1–13, default 12).
+
+```json
+{
+  "balance": 5000.0,
+  "months": [{"month": "2026-12", "in": 300.0, "out": 200.0, "net": 100.0, "balance": 5000.0}],
+  "withdrawals": [{"date": "2026-12-19", "amount": 200.0,
+                   "probably_for": {"name": "Example Shop", "amount": 180.0, "date": "2026-12-20"}}]
+}
+```
+
+`withdrawals` covers the same months, newest first. `probably_for` is the largest
+spending in the three days after the withdrawal, or null; a guess, only here.
+
+#### `bank_budget`
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `goal_amount` | number ≥ 0; 0 means no goal | the household's goal |
+| `goal_date` | date after today | the household's date |
+| `per_day` | up to 10 numbers | none |
+
+```json
+{
+  "period": {"start": "2026-12-18", "next_payday": "2027-01-25", "days": 38, "day": 3,
+             "days_left": 36, "late": false, "override": false, "from_salary": true},
+  "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
+           "needed_this_period": 342.86, "needed_per_payday": 442.86, "paydays_left": 6, "projected_at_goal_date": 5900.0,
+           "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 29842.86},
+  "what_if": [{"per_day": 30.0, "projected": 24232.86, "difference": 16232.86}]
+}
+```
+
+`base_at_goal` is the savings on the goal date if nothing more were spent from
+today: the savings, what the plan still saves, and what the day budget leaves free
+to spend on the days before it. It uses the day budget's own incomes, fixed costs
+and savings (for this goal), so spending exactly the day budget ends on the goal. A
+pay period the goal date falls in counts for its days before that date; on a payday
+only that payday's savings do. A what-if's `projected` is `base_at_goal − per_day ×
+days_left`, and `difference` is `projected − goal`. `goal` is null without a goal
+(or a savings balance), and `what_if` empty. The fields only change this answer,
+not the options.
+
+#### `bank_preview`
+
+What an amount would do to this pay period. Changes nothing.
+
+| Field | |
+| --- | --- |
+| `spend` | number ≥ 0: buying something for this amount today |
+| `save` | number ≥ 0: still saving this amount this period |
+
+One of the two. It's the day budget itself with that amount in it, so the preview is
+what the sensors say once it's done.
+
+```js
+await hass.callWS({ type: "fibbers_bridge/bank_preview", spend: 850 });
+```
+
+```json
+{
+  "before": {"left_to_spend": 756.9, "left_today": 42.05, "shortfall": 0.0, "per_day": 42.05,
+             "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 42.05}],
+             "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "from_savings": null},
+  "after": {"left_to_spend": -93.1, "left_today": 0.0, "shortfall": 93.1, "per_day": 0.0,
+            "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 0.0}],
+            "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0,
+            "from_savings": {"amount": 93.1, "per_payday": 613.3}},
+  "period": {"until": "2031-03-20", "payday": "2031-03-21", "days": 18},
+  "bills": 1098.99, "usual_per_day": 90.0, "calculated": 350.0, "most": 1106.9, "paydays_left": 7, "goal_date": "2031-09-30"
+}
+```
+
+- `parts` are the days that share one budget, from tomorrow for a spend and from today
+  for a save; empty when no days are left. `per_day` is the first one's, or 0.
+- `shortfall` is how far the bills and savings take the current accounts below zero
+  before an income makes up for it. It can be there while `left_to_spend` is above 0.
+- `from_savings` is for a spend that is short: what each later payday needs when the
+  shortfall comes out of savings. Null when the savings don't have it.
+- `saved`, `per_payday`, `calculated`, `most`, `paydays_left` and `goal_date` are null
+  without a goal.
+
+#### `fibbers_bridge/categories`
+
+Any logged-in user. The household's categories in order; build menus, legends
+and pickers from it.
+
+```js
+const { categories } = await hass.callWS({ type: "fibbers_bridge/categories" });
+// [{ key: "hobby", label: "Hobby", icon: "mdi:palette", order: 0, builtin: false },
+//  { key: "boodschappen", label: "Groceries", icon: "mdi:cart-outline", order: 1, builtin: true },
+//  { key: "overig", label: "Other", icon: "mdi:dots-horizontal-circle-outline", order: 2, builtin: true }]
+```
+
+`key` is what `category` holds on transactions and in `sensor.bank_<key>_periode`.
+`label` and `icon` are the category subentry's name and icon. `order` is the
+position. `builtin` is true for the keys a new household starts with.
+
+#### `set_category` / `bank_set_category`
+
+`{transaction_id, category?}` → `{id, category}`. Sets one transaction's category
+by its item `id`; without `category` (or null or empty) the rules decide again.
+Kept in the database by the transaction's key, so it survives a re-sync, and it
+wins over the rules: money out becomes spending in that category, money in a
+refund to it. The item shows `category_source: "override"`.
+
+```js
+await hass.callWS({ type: "fibbers_bridge/set_category", transaction_id: "3f9c2a71d04be815", category: "hobby" });
+// → { id: "3f9c2a71d04be815", category: "hobby" }
+```
+
+#### `fibbers_bridge/savings_accounts`
+
+Any logged-in user. Every own savings account: linked ones and those only
+transfers name. Numbers are masked.
+
+```js
+const { accounts } = await hass.callWS({ type: "fibbers_bridge/savings_accounts" });
+// [{ id: "cp:4f1c0a9e2b7d6e33", name: "Savings X", number: "X ···· 2222", linked: false, renamed: false },
+//  { id: "a1b2c3d4", name: "Savings account ···0004", number: "NL..0004", linked: true, renamed: false }]
+```
+
+#### `account_questions` / `bank_account_questions`
+
+`{}` → `{questions: [{id, name, total, count}]}`. Accounts that got money in at least
+three different months and look like savings, by their name or category, but aren't
+the household's own yet. Most money first; `total` is net to the account, `count` its
+payments. `id` is a hash: neither it nor `name` holds an account number.
+
+#### `answer_account_question` / `bank_answer_account_question`
+
+`{question, own}` → `{question, own}`, with the question's `id`. `own: true` adds the
+account to the household's *own accounts elsewhere*, so its transfers are no longer
+spending; `own: false` is remembered.
+
+#### `rename_savings_account` / `bank_rename_savings_account`
+
+`{account, name?}` → `{account, name}`. `account` is an `id` from
+`savings_accounts`. Adds, changes or (without a name) removes the household's
+*savings account name* subentry. The name shows up everywhere a savings account
+is named: `transfer_account`, `counterparty` and `account` on transactions.
+
+#### `bank_set_savings_account`
+
+`{account}`: a `key` from `bank_accounts`, or `none`. Sets the household's
+*savings account of the goal*.
+
+#### `bank_add_rule`
+
+`{category, keyword}`: adds the keyword to that category subentry. Every bank
+sorts its transactions again.
+
+---
+
 ## Discovery / feature detection
 
 Check before you offer the feature, so your card degrades cleanly when the bridge

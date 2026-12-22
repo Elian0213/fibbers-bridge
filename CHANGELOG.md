@@ -3,6 +3,69 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] — 2026-12-22
+
+Your bank and your household's money, for the four finance pages of Fibbers. Import
+your accounts, and the bridge works out what can be spent, what is saved and where it
+went. The guide is [docs/BANKING.md](docs/BANKING.md), the contract
+[docs/API.md](docs/API.md).
+
+### Added
+
+- **Bank import through [Enable Banking](https://enablebanking.com)** (PSD2,
+  read-only, free for your own accounts in restricted mode). *Add integration →
+  Fibbers Bridge → Bank*: upload the application's `.pem` key, pick the bank and
+  approve there. Reads stay inside PSD2's four a day. A week before the consent ends,
+  a Repairs entry asks to renew it.
+- **Household entry**, added by the first bank: the goal, the main earner, and lists
+  for categories, amount rules, brands, own accounts, savings accounts and fixed
+  costs, each with add, edit and delete.
+- **Pay periods from the salary**, with the next payday predicted from the payday,
+  weekends, holidays and December. Income is per person; Dutch allowances are found
+  without configuring them.
+- **Fixed costs** found in the transactions, with one schedule per period: `paid`,
+  `open` or `late`. Bills that belong together have a `group`: `rent` or `bank_fees`.
+- **`sensor.household_day_budget`**: what is left today, the days ahead, this week and
+  the last, what a day usually costs, and `calculation`: the budget as one sum, from
+  what comes in to the amount per day. `insights` says how it is going.
+- **`sensor.household_savings`**: the savings per month, the pace to the goal, and
+  `plan`: every move up to the goal date.
+- **`sensor.household_money_health`**: `good`, `almost` or `attention`, with signals
+  and advice as keys with params.
+- **Choose what to save this period** — `number.household_save_this_period` replaces
+  the calculated amount everywhere, until the next pay period or
+  `button.household_use_the_calculated_amount`.
+- **`bank_preview`** — what spending an amount today, or saving one this period, does
+  to the days until payday. Any user; nothing changes.
+- **Payments for cards** — `transactions` (one account, any user) and
+  `bank_transactions` (every account, admin), paged, with a search and filters.
+  `line` returns the payments behind a line of the calculation.
+- **`spending_table`** — spending per category per month or pay period, with what came
+  in, was saved and is left, and flags for above and below usual.
+- **Queries and writes** — `bank_query`, `bank_periods`, `bank_budget`,
+  `bank_savings`, `bank_day_budget`, `bank_accounts`, `bank_refresh`,
+  `bank_set_category`, `bank_add_rule`, `bank_rename_savings_account`,
+  `bank_set_savings_account`.
+- **Account questions** — `account_questions` lists accounts that look like your own
+  savings but count as spending; `answer_account_question` answers one.
+- **Dutch translations** of the bank and household, and translated errors.
+
+### Changed
+
+- The code is one package per area: `appletv`, `philips`, `probe`, `bank`,
+  `household` and `finance`.
+- `manifest.json` requires `holidays` and depends on `file_upload`.
+
+### Security
+
+- The bank key must be an unencrypted RSA key of 2048–4096 bits. Only the key is
+  stored, never logged, shown or in diagnostics.
+- The bank's redirect must be HTTPS and carries Home Assistant's signed OAuth state
+  plus a per-flow nonce.
+- Account numbers are masked everywhere the frontend reads, and never in a log, an
+  error or a question. Transactions stay out of the recorder. Removing the bank
+  deletes its data and closes the consent.
+
 ## [0.8.1] — 2026-12-20
 
 The 0.8.0 follow-ups and a cleanup pass: less code, fewer requests to the TV, and a
