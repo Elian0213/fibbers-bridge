@@ -333,7 +333,8 @@ For the pay period the household makes one list of every expected payment:
 - `late` once the expected day is more than 3 days past without a payment.
 - `open` otherwise.
 
-A payment expected just before the period belongs to it while unpaid. The day
+A payment expected just before the period belongs to it while unpaid. A cost that
+wasn't paid for months is overdue once, for its newest payment. The day
 budget, money health and the `fixed_costs_due` / `fixed_costs_summary`
 attributes all read that list. Spending on a fixed cost is `fixed` in
 `bank_periods`; the rest is variable. Correct what's found with

@@ -58,22 +58,6 @@ class FixedCost:
     last_paid: date | None = None
     keys: frozenset[str] = field(default_factory=frozenset)  # the debits that paid it
 
-    def due(self, start: date, end: date, today: date) -> list[date]:
-        """When it falls due in [start, end], from the first time after it was last
-        paid. One that's overdue counts today."""
-        if self.last_paid is None:
-            day = clamped(today.year, today.month, self.day)
-            if day < today:
-                day = clamped(today.year, today.month + 1, self.day)
-        else:
-            day = clamped(self.last_paid.year, self.last_paid.month + 1, self.day)
-        out = []
-        while day <= end:
-            if (when := max(day, today)) >= start:
-                out.append(when)
-            day = clamped(day.year, day.month + 1, self.day)
-        return out
-
 
 def _close(amount: float, typical: float) -> bool:
     return abs(amount - typical) <= max(MIN_TOLERANCE, TOLERANCE * typical)
@@ -227,7 +211,8 @@ def schedule(
 
     Unpaid, it may still be paid by the same counterparty within
     `WIDE_WINDOW_DAYS` for an amount up to `CHANGED_AMOUNT` off; else, more than
-    `LATE_GRACE_DAYS` past `today`, it's late."""
+    `LATE_GRACE_DAYS` past `today`, it's late. A cost is overdue once, however many
+    months it wasn't paid."""
     debits = list(debits)
     by_key = {d.key: d for d in debits}
     costs = list(costs)
@@ -245,6 +230,7 @@ def schedule(
             and (d.group in groups or name in d.name.lower())
             and abs(d.amount - cost.amount) <= CHANGED_AMOUNT * cost.amount
         ]
+        overdue: Due | None = None
         for day in expected_days(cost, start - timedelta(days=WINDOW_DAYS), end):
             changed = False
             match = _nearest(paid, day, WINDOW_DAYS, used)
@@ -258,10 +244,13 @@ def schedule(
                 if day < start and match.day < start:
                     continue
                 out.append(Due(cost, day, "paid", match.day, match.amount, amount_changed=changed))
-            elif today is not None and (late := (today - day).days) > LATE_GRACE_DAYS:
-                out.append(Due(cost, day, "late", days_late=late))
+            elif today is not None and day < today:
+                late = (today - day).days
+                overdue = Due(cost, day, "late", days_late=late) if late > LATE_GRACE_DAYS else Due(cost, day, "open")
             else:
                 out.append(Due(cost, day, "open"))
+        if overdue is not None:
+            out.append(overdue)
     return sorted(out, key=lambda d: (d.day, d.cost.name.lower()))
 
 

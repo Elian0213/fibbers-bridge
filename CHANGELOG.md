@@ -11,6 +11,8 @@ All notable changes to this project are documented here. This project adheres to
   period, and counted all income of a payday on the goal date as savings. It now
   comes from the day budget's own incomes, fixed costs and savings: spending
   exactly the day budget ends on the goal.
+- **Fixed costs** — one that wasn't paid for months is overdue once, not once per
+  missed month, in the day budget and in what-ifs.
 
 ## [0.11.0] — 2026-12-22
 
