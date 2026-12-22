@@ -43,14 +43,12 @@ from ..const import (
     SUB_SAVINGS_ACCOUNT,
     SUB_STORE,
 )
-from ..finance import fixed_costs, merchants, savings
+from ..finance import fixed_costs, merchants, savings, table
 from ..finance.rules import DEFAULT_ICON, AmountRule, Category, Rules, default_rules
 
 _LOGGER = logging.getLogger(__name__)
 
 _IBAN_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$")
-DEFAULT_TABLE_PCT = 25.0
-DEFAULT_TABLE_MIN = 10.0
 
 
 def is_iban(text: str) -> bool:
@@ -69,8 +67,8 @@ class HouseholdConfig:
     savings_prefix: str = DEFAULT_SAVINGS_NAME
     anchor: savings.Anchor | None = None
     savings_pattern: re.Pattern[str] = merchants.SAVINGS_RE
-    table_pct: float = DEFAULT_TABLE_PCT
-    table_min: float = DEFAULT_TABLE_MIN
+    table_pct: float = table.DEFAULT_PCT
+    table_min: float = table.DEFAULT_MIN
     rules: Rules = field(default_factory=default_rules)
     brands: merchants.Brands = merchants.STORE_BRANDS
     own_ibans: str = ""  # newline separated
@@ -166,8 +164,8 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
         savings_prefix=str(options.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
         anchor=None if anchor_day is None else savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), anchor_day),
         savings_pattern=_pattern(options.get(OPT_SAVINGS_PATTERN)),
-        table_pct=float(options.get(OPT_TABLE_PCT, DEFAULT_TABLE_PCT)),
-        table_min=float(options.get(OPT_TABLE_MIN, DEFAULT_TABLE_MIN)),
+        table_pct=float(options.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
+        table_min=float(options.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
         rules=_rules(_of(entry, SUB_CATEGORY), _of(entry, SUB_AMOUNT_RULE)),
         brands=merchants.brands((needle, s.title) for s in stores for needle in s.data.get("needles") or ())
         if stores

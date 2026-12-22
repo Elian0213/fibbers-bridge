@@ -86,6 +86,7 @@ from .store import Rows
 
 _LOGGER = logging.getLogger(__name__)
 
+
 def issue_id(kind: str, entry: ConfigEntry) -> str:
     return f"{kind}_{entry.entry_id}"
 
@@ -164,8 +165,6 @@ def income_rules(
             )
         )
     return tuple(rules)
-
-
 
 
 class BankCoordinator(DataUpdateCoordinator[BankData]):
@@ -270,7 +269,6 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [payday_entity], self._payday_changed)
             )
-
 
     @callback
     def async_shutdown_listeners(self) -> None:

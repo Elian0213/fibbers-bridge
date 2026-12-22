@@ -336,7 +336,6 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             period_start=period.start,
             period_end=end,
             incomes=tuple(expected),
-            fixed_costs=tuple(costs),
             dues=tuple(dues),
             savings_needed=saved["needed_this_period"] or 0.0,
             next_period=next_period,

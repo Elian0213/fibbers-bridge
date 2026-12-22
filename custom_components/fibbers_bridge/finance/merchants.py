@@ -201,8 +201,6 @@ def parse_time(text: str | None, raw: dict[str, Any] | None = None) -> str | Non
 # B1234567" as counterparty or in the description. The capture groups together
 # are the account number, the text before them its name.
 DEFAULT_SAVINGS_PATTERN = r"(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b"
-# The default until 0.12 (ING's only); a stored copy of it becomes the new default.
-SAVINGS_PATTERN_V1 = r"oranje spaarrekening\s+([a-z])\s?(\d{5,10})\b"
 SAVINGS_PREFIX = "cp:"
 
 

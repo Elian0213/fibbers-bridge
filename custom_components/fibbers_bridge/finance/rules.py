@@ -10,7 +10,7 @@ without spaces. Amount rules go first; then the longest matching keyword wins, s
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 import re
 from typing import Any
@@ -171,7 +171,3 @@ def default_rules(labels: Mapping[str, str] | None = None) -> Rules:
 def split(text: str) -> tuple[str, ...]:
     """A typed list: one per line or comma separated."""
     return tuple(k.strip().lower() for k in re.split(r"[,\n]", text or "") if k.strip())
-
-
-def amounts(values: Sequence[float | str]) -> tuple[float, ...]:
-    return tuple(round(float(v), 2) for v in values)

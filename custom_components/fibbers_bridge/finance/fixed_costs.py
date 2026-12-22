@@ -3,14 +3,10 @@
 Spending is grouped by counterparty (its IBAN, else its cleaned name). A group is
 a fixed cost when its last three debits are 26–35 days apart, within 10 % (at
 least 2) of their median, and the last is at most 45 days old. It falls due on
-the day of the month it was last paid, for the median amount, and is `paid`
-when that happened this period, else `open`.
+the day of the month it was last paid, for the median amount.
 
-The household corrects what's found with a text option, one edit per line:
-
-    - Streaming service        leave it out
-    Landlord = Rent            show it under another name
-    + Gym, 5, 30, Person A     add one: name, day, amount and optionally whose
+The household corrects what's found with `Edits`: leave one out, rename it, or add
+one. `schedule` lists every payment expected in a pay period and how it stands.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -62,9 +58,6 @@ class FixedCost:
     last_paid: date | None = None
     keys: frozenset[str] = field(default_factory=frozenset)  # the debits that paid it
 
-    def status(self, period_start: date) -> str:
-        return "paid" if self.last_paid and self.last_paid >= period_start else "open"
-
     def due(self, start: date, end: date, today: date) -> list[date]:
         """When it falls due in [start, end], from the first time after it was last
         paid. One that's overdue counts today."""
@@ -80,15 +73,6 @@ class FixedCost:
                 out.append(when)
             day = clamped(day.year, day.month + 1, self.day)
         return out
-
-    def as_dict(self, period_start: date) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "owner": self.owner,
-            "day": self.day,
-            "amount": money(self.amount),
-            "status": self.status(period_start),
-        }
 
 
 def _close(amount: float, typical: float) -> bool:
@@ -129,50 +113,11 @@ def detect(debits: Iterable[Debit], today: date) -> list[FixedCost]:
 # --- the household's edits ----------------------------------------------------------
 
 
-class EditsError(ValueError):
-    """A fixed-cost line that can't be read; the message names the line."""
-
-
 @dataclass(slots=True, frozen=True)
 class Edits:
     ignore: frozenset[str] = frozenset()  # lower-case names
     rename: Mapping[str, str] = field(default_factory=dict)  # lower-case name → new name
     added: tuple[FixedCost, ...] = ()
-
-
-def parse_edits(text: str) -> Edits:
-    ignore: set[str] = set()
-    rename: dict[str, str] = {}
-    added: list[FixedCost] = []
-    for number, raw in enumerate((text or "").splitlines(), 1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("-"):
-            if not (name := line[1:].strip()):
-                raise EditsError(f"line {number}: a name after -")
-            ignore.add(name.lower())
-        elif line.startswith("+"):
-            added.append(_added(line[1:], number))
-        elif "=" in line:
-            old, _, new = (part.strip() for part in line.partition("="))
-            if not old or not new:
-                raise EditsError(f"line {number}: expected `name = new name`")
-            rename[old.lower()] = new
-        else:
-            raise EditsError(f"line {number}: start with - or +, or use `name = new name`")
-    return Edits(frozenset(ignore), rename, tuple(added))
-
-
-def _added(text: str, number: int) -> FixedCost:
-    parts = [p.strip() for p in text.split(",")]
-    try:
-        name, day, amount = parts[0], int(parts[1]), float(parts[2])
-    except (IndexError, ValueError):
-        raise EditsError(f"line {number}: expected `+ name, day, amount, owner`") from None
-    if not name or not 1 <= day <= 31 or amount <= 0:
-        raise EditsError(f"line {number}: a name, a day from 1 to 31 and an amount above 0")
-    return FixedCost(name=name, owner=(parts[3] if len(parts) > 3 else "") or None, day=day, amount=amount)
 
 
 def apply(costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit]) -> list[FixedCost]:
@@ -362,11 +307,6 @@ def rows(costs: Iterable[FixedCost], dues: Iterable[Due]) -> list[dict[str, Any]
             }
         )
     return out
-
-
-def open_total(costs: Iterable[FixedCost], start: date, end: date, today: date) -> float:
-    """What the costs still ask in [start, end], stepping on from the last payment."""
-    return money(sum(c.amount * len(c.due(start, end, today)) for c in costs))
 
 
 def per_month(costs: Iterable[FixedCost]) -> float:

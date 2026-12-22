@@ -10,7 +10,6 @@ from custom_components.fibbers_bridge.finance.rules import (
     AmountRule,
     Category,
     Rules,
-    amounts,
     default_rules,
     matches_any,
     slug,
@@ -86,7 +85,7 @@ def test_ampersand_with_or_without_spaces() -> None:
 
 def test_amount_rules_go_first() -> None:
     fuel = AmountRule("hobby", ("example station",), low=40, high=80)
-    exact = AmountRule("hobby", ("example shop",), amounts=amounts(["12.50", 13]))
+    exact = AmountRule("hobby", ("example shop",), amounts=(12.5, 13.0))
     rules = _rules(("vervoer", ("example station", "example shop")), amount_rules=(fuel, exact))
     assert rules.categorize(_tx("Example Shop", -12.5)) == "hobby"
     assert rules.categorize(_tx("Example Shop", 13.0)) == "hobby"  # either direction

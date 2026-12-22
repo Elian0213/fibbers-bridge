@@ -124,10 +124,6 @@ FALLBACK_COUNTRIES = (
 
 # Account fields worth keeping in the entry. The holder's name and address that
 # some banks return are left out: nothing here needs them.
-MONEY = NumberSelectorConfig(
-    min=0, max=10_000_000, step=1, unit_of_measurement="€", mode=NumberSelectorMode.BOX
-)
-
 _ACCOUNT_FIELDS = (
     "uid",
     "identification_hash",

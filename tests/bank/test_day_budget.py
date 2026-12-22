@@ -9,10 +9,10 @@ import pytest
 from custom_components.fibbers_bridge.finance import day_budget as db, fixed_costs as fc
 
 from . import household_data as data
-from .test_fixed_costs import debits
+from .test_fixed_costs import PERIOD, debits
 
 CHRISTMAS = {date(2026, 12, 25): "Christmas Day", date(2026, 12, 26): "Boxing Day"}
-COSTS = tuple(fc.detect(debits(), data.TODAY))
+DUES = tuple(fc.schedule(fc.detect(debits(), data.TODAY), debits(), *PERIOD, data.TODAY))
 INCOMES = (
     db.Expected(date(2026, 12, 31), "Person B", 2000),
     db.Expected(date(2027, 1, 15), "Person A", 300),
@@ -30,7 +30,7 @@ INPUTS = db.Inputs(
     period_start=date(2026, 12, 18),
     period_end=date(2027, 1, 24),
     incomes=INCOMES,
-    fixed_costs=COSTS,
+    dues=DUES,
     savings_needed=342.86,
     next_period=db.NextPeriod(date(2027, 1, 25), date(2027, 2, 24), 5300, 1480, 500),
     tight_below=20,

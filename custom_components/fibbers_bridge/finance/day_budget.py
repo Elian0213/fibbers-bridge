@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from .fixed_costs import Due, FixedCost, open_total, unpaid_total
+from .fixed_costs import Due, unpaid_total
 from .kinds import money
 
 WEEK = 7
@@ -75,8 +75,7 @@ class Inputs:
     period_start: date
     period_end: date  # the day before the main earner's next salary
     incomes: tuple[Expected, ...]  # expected after today, soonest first
-    fixed_costs: tuple[FixedCost, ...] = ()
-    dues: tuple[Due, ...] | None = None  # this period's fixed-cost list; wins over fixed_costs
+    dues: tuple[Due, ...] = ()  # this period's fixed-cost list
     savings_needed: float = 0.0  # still to save this period
     next_period: NextPeriod | None = None
     tight_below: float = 0.0
@@ -161,7 +160,7 @@ def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
     for stop in [*(day - timedelta(days=1) for day in paydays), end]:
         received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
         saved = savings if not paydays or stop >= paydays[0] else 0.0
-        cash.append((stop, inputs.available + received - _due(inputs, today, stop) - saved))
+        cash.append((stop, inputs.available + received - unpaid_total(inputs.dues, today, stop, today) - saved))
     return cash
 
 
@@ -185,13 +184,6 @@ def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:
         spent += max(0.0, share) * segments[-1].days
         start = stop + timedelta(days=1)
     return segments
-
-
-def _due(inputs: Inputs, start: date, stop: date) -> float:
-    """The fixed costs still to pay in [start, stop]."""
-    if inputs.dues is not None:
-        return unpaid_total(inputs.dues, start, stop, inputs.today)
-    return open_total(inputs.fixed_costs, start, stop, inputs.today)
 
 
 # --- the attributes -----------------------------------------------------------------
@@ -332,7 +324,7 @@ def flow(plan: Plan) -> dict[str, Any]:
     return {
         "until": end.isoformat(),
         "days": days,
-        "bills": money(_due(inputs, today, end)),
+        "bills": unpaid_total(inputs.dues, today, end, today),
         "to_savings": money(inputs.savings_needed),
         "free": money(left + after),
     }
