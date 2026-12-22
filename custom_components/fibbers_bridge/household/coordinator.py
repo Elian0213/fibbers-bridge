@@ -244,6 +244,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         data.lines, found = self._calculation(data)
         data.day_budget = {**day_budget.view(data.plan, today, data.spent), "calculation": found, "saving": self._saving(data)}
         data.savings["plan"] = self._savings_moves(data)
+        data.savings["outlook"] = self._outlook(data)
         data.health = self._health(data)
         data.categories = self._categories(data)
         data.questions = questions.own_accounts((item for _, item in data.pairs), self._not_own)
@@ -626,6 +627,50 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             return preview.spend(inputs, now, spend or 0.0)
         return None if now is None else preview.save(inputs, now, save)
 
+    def _outlook(self, data: HouseholdData) -> dict[str, Any] | None:
+        """Where the savings end at the pace of the spending; None without a goal."""
+        if (now := data.standing) is None:
+            return None
+        inputs = data.plan.inputs
+        rule = self._payday_rule(data)
+        reached = savings.reached_on(
+            now,
+            data.savings["avg_per_payday"],
+            data.period.next_payday,
+            lambda day: payday.next_payday_after(day, rule, self._is_holiday),
+        )
+        return {
+            **savings.outlook(
+                self._base(data, now.goal, data.savings),
+                now,
+                inputs.savings_needed,
+                (now.goal.day - data.today).days,
+                periods.pace(data.spent, data.bounds, self._reported(data.today), data.since),
+                inputs.usual_per_day,
+            ),
+            "six_months": {
+                "per_payday": data.savings["avg_per_payday"],
+                "projected": data.savings["projected_at_goal_date"],
+                "reached_on": reached.isoformat() if reached else None,
+            },
+        }
+
+    def _payday_rule(self, data: HouseholdData) -> payday.PaydayRule:
+        return data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
+
+    def _base(self, data: HouseholdData, goal: savings.Goal, pace: dict[str, Any]) -> float:
+        """The savings on the goal date when nothing more is spent; `pace` is that goal's."""
+        inputs, rule = data.plan.inputs, self._payday_rule(data)
+        paydays = self._paydays(data.period, goal, rule)
+        normal = inputs.next_period and replace(inputs.next_period, to_savings=pace["needed_per_payday"])
+        return day_budget.projection(
+            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
+            data.savings["balance"],
+            goal.day,
+            paydays,
+            payday.next_payday_after(paydays[-1] if paydays else data.period.next_payday, rule, self._is_holiday),
+        )
+
     def _paydays(self, period: Period, goal: savings.Goal | None, rule: payday.PaydayRule) -> list[date]:
         """The household's paydays from the next one up to and including the goal date."""
         if goal is None:
@@ -642,18 +687,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         balance = data.savings["balance"]
         if goal is None or balance is None:
             return result
-        rule = data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
-        paydays = self._paydays(period, goal, rule)
+        paydays = self._paydays(period, goal, self._payday_rule(data))
         pace = savings.pace(goal, balance, data.flows, paydays, period.start, today, data.choice)
-        inputs = data.plan.inputs
-        normal = inputs.next_period and replace(inputs.next_period, to_savings=pace["needed_per_payday"])
-        base = day_budget.projection(
-            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
-            balance,
-            goal.day,
-            paydays,
-            payday.next_payday_after(paydays[-1] if paydays else period.next_payday, rule, self._is_holiday),
-        )
+        base = self._base(data, goal, pace)
         days_left = (goal.day - today).days
         result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": base}
         result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)

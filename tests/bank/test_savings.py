@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 
 import pytest
 
 from custom_components.fibbers_bridge.finance import savings as sv
+from custom_components.fibbers_bridge.finance.payday import next_payday_after
+from custom_components.fibbers_bridge.finance.periods import Pace, pace as spending_pace
 
 from . import household_data as data
 
@@ -29,10 +32,10 @@ def test_months_end_on_the_balance_now() -> None:
     months = sv.months(FLOWS, 5000, data.TODAY)
     assert len(months) == 12 and months[0]["month"] == "2026-01"
     assert months[-4:] == [
-        {"month": "2026-09", "in": 300, "out": 0, "net": 300, "balance": 4300},
-        {"month": "2026-10", "in": 300, "out": 0, "net": 300, "balance": 4600},
-        {"month": "2026-11", "in": 300, "out": 0, "net": 300, "balance": 4900},
-        {"month": "2026-12", "in": 300, "out": 200, "net": 100, "balance": 5000},
+        {"month": "2026-09", "in": 300, "out": 0, "times_out": 0, "net": 300, "balance": 4300},
+        {"month": "2026-10", "in": 300, "out": 0, "times_out": 0, "net": 300, "balance": 4600},
+        {"month": "2026-11", "in": 300, "out": 0, "times_out": 0, "net": 300, "balance": 4900},
+        {"month": "2026-12", "in": 300, "out": 200, "times_out": 1, "net": 100, "balance": 5000},
     ]
     assert months[0]["balance"] == 4000
     assert sv.last_withdrawal(FLOWS) == date(2026, 12, 19)
@@ -121,3 +124,103 @@ def test_the_projection_adds_the_average_once_per_payday() -> None:
     assert (pace["projected_at_goal_date"], pace["shortfall"]) == (18983.35, 6016.65)
     _check(pace, 12400)
     _check(sv.pace(GOAL, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY), 5000)
+
+
+# --- where the spending ends ---------------------------------------------------------
+
+# 1,000 to go in 100 days; without spending anything it would end 4,450 above the goal.
+NOW = sv.Standing(sv.Goal(10_000, date(2027, 3, 30)), 9000, 0, paydays=3)
+BASE = 14_450.0
+
+
+def _outlook(per_day: float | None, usual: float | None = None, base: float = BASE) -> dict:
+    return sv.outlook(base, NOW, 250, 100, per_day and Pace(1, per_day, "payday"), usual)
+
+
+def test_the_most_a_day_can_cost() -> None:
+    found = _outlook(60, usual=90)
+    assert found == {
+        "status": "almost",
+        "max_per_day": 44,  # 44.50 rounded down
+        "pace": {"per_day": 60, "projected": 8450, "difference": -1550, "since": "payday"},
+        "usual": {"per_day": 90, "projected": 5450, "difference": -4550},
+        "plan": {"per_day": 44.5, "projected": 10_000, "difference": 0},
+    }
+
+
+@pytest.mark.parametrize(
+    ("per_day", "usual", "status"),
+    [
+        (44, 90, "on_track"),
+        (44.5, 90, "on_track"),  # exactly on the goal
+        (45, 20, "almost"),
+        (66, 20, "almost"),  # half more than 44
+        (66.01, 20, "behind"),
+        (None, 90, "behind"),
+        (None, None, "on_track"),  # nothing known but the plan
+    ],
+)
+def test_the_status_is_the_paces(per_day: float | None, usual: float | None, status: str) -> None:
+    assert _outlook(per_day, usual)["status"] == status
+
+
+@pytest.mark.parametrize("per_day", [0.01, 30, None])
+def test_a_goal_out_of_reach_is_behind_whatever_is_spent(per_day: float | None) -> None:
+    found = _outlook(per_day, base=9500)
+    assert (found["status"], found["max_per_day"]) == ("behind", 0)
+    assert found["plan"] == {"per_day": 0, "projected": 9500, "difference": -500}
+
+
+def test_the_plan_can_end_above_the_goal() -> None:
+    """Choosing to save more than is missing."""
+    assert sv.outlook(BASE, NOW, 1500, 100, None, None)["plan"]["difference"] == 500
+    # Without a payday left only this period saves.
+    assert replace(NOW, paydays=0).planned(250) == 9250
+
+
+def test_when_the_goal_is_reached_at_the_old_pace() -> None:
+    first = date(2026, 12, 25)
+
+    def reached(per_payday: float, now: sv.Standing = NOW) -> date | None:
+        return sv.reached_on(now, per_payday, first, next_payday_after)
+
+    assert reached(1000) == reached(1200) == first
+    assert reached(300) == date(2027, 3, 25)  # the fourth one
+    assert reached(999.99) == date(2027, 1, 25)
+    assert reached(0) is reached(-50) is reached(0.01) is None
+    assert reached(300, replace(NOW, balance=10_000)) is None
+
+
+def test_the_pace_is_the_last_periods_until_three_full_days() -> None:
+    bounds = [(date(2026, 11, 25), date(2026, 12, 17)), (date(2026, 12, 18), data.TODAY)]
+    spent = {date(2026, 11, 25) + timedelta(days=n): 40.0 for n in range(23)}
+    spent |= {date(2026, 12, 18): 10.0, date(2026, 12, 19): 20.0, date(2026, 12, 20): 60.0}
+    since = date(2026, 9, 1)
+
+    def found(reported: date, known: date = since) -> tuple[float, str] | None:
+        pace = spending_pace(spent, bounds, reported, known)
+        return pace and (pace.per_day, pace.since)
+
+    assert found(date(2026, 12, 17)) == found(date(2026, 12, 19)) == (40, "last_period")
+    assert found(date(2026, 12, 20)) == (30, "payday")
+    # A period known only in part says nothing.
+    assert found(date(2026, 12, 19), known=date(2026, 11, 26)) is None
+    assert spending_pace(spent, bounds[1:], date(2026, 12, 19), since) is None
+
+
+def test_what_this_period_put_in_is_one_line() -> None:
+    start = date(2026, 12, 18)
+
+    def done(*flows: tuple[int, float]) -> list[dict]:
+        moved = [(date(2026, 12, day), amount) for day, amount in flows]
+        now = replace(NOW, saved=sum(amount for _, amount in flows))
+        return [move for move in sv.moves(now, 0, start, [(date(2026, 12, 1), 900.0), *moved], [], start) if move["done"]]
+
+    row = {"date": "2026-12-19", "amount": 350, "done": True, "after": 9000, "taken_out": 0}
+    assert done((18, 100), (19, 250)) == [row]
+    assert done((18, 100), (19, 250), (20, -80), (21, -20)) == [{**row, "taken_out": 100}]
+    # Everything taken out again still shows what was put in.
+    assert done((19, 350), (20, -350)) == [{**row, "taken_out": 350}]
+    # Only taken out: the net amount, as it was.
+    assert done((19, -80), (20, -20)) == [{**row, "date": "2026-12-20", "amount": -100}]
+    assert done() == []

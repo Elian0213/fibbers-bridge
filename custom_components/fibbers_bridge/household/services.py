@@ -69,7 +69,7 @@ _QUERY_FIELDS = {
 _BUDGET_FIELDS = {
     vol.Optional("goal_amount"): _MONEY,
     vol.Optional("goal_date"): cv.date,
-    vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=10)),
+    vol.Optional("per_day"): vol.All(cv.ensure_list, [_MONEY], vol.Length(max=200)),
 }
 _PREVIEW_FIELDS = {
     vol.Exclusive("spend", "amount"): _MONEY,

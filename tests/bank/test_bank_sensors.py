@@ -73,6 +73,7 @@ async def test_sensors_follow_the_fibbers_contract(
         "month": "2026-12",
         "in": 600.0,
         "out": 100.0,
+        "times_out": 1,
         "net": 500.0,
         "balance": 8450.0,
     }

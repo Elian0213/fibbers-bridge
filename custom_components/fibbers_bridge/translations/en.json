@@ -635,7 +635,7 @@
         },
         "per_day": {
           "name": "What-if per day",
-          "description": "Daily spending amounts to project to the goal date (up to 10)."
+          "description": "Daily spending amounts to project to the goal date (up to 200)."
         }
       }
     },

@@ -9,28 +9,36 @@ day) plus the flows after it.
 The plan to the goal: what this period still has to save (its even share, less what
 it saved already) and what each payday after it adds. Together they are what's
 missing. The household can choose another amount for this period: it's kept as the
-`Choice` of a net total, so what was moved comes off it, and it ends with the period. The pace compares the goal with where the average month of the last six ends
-on the goal date: `avg_per_payday` is the net saved in the last six complete
+`Choice` of a net total, so what was moved comes off it, and it ends with the period.
+The pace compares the goal with where the average month of the last six ends on the
+goal date: `avg_per_payday` is the net saved in the last six complete
 calendar months divided by six (months before the first deposit count as zero,
 this month doesn't count), added once per payday left. A withdrawal is "probably for" the largest spending in the
 three days after it; that guess is for the service, never for entity state.
+
+The `outlook` asks the same of the spending: where the goal ends when a day keeps
+costing what it does, and what it can cost at most.
 
 No Home Assistant imports; unit-tested directly.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from math import ceil, floor
 from typing import Any
 
 from .kinds import money
 from .payday import clamped
+from .periods import Pace
 
 Flow = tuple[date, float]
 AVERAGE_MONTHS = 6
 PROBABLY_FOR_DAYS = 3
+ALMOST = 1.5  # spending up to this many times what the goal allows is almost on track
+REACH_YEARS = 50  # a goal further away than this isn't reached
 
 
 @dataclass(slots=True, frozen=True)
@@ -79,6 +87,12 @@ class Standing:
         """What each later payday adds when this period still saves `this_period`."""
         return money(max(0.0, self.missing - this_period) / max(1, self.paydays))
 
+    def planned(self, this_period: float) -> float:
+        """The savings on the goal date when the plan is kept: the goal, unless this
+        period saves more than is missing or there is no payday left to save the rest."""
+        saved = self.balance + this_period
+        return max(self.goal.amount, saved) if self.paydays else saved
+
 
 def standing(
     goal: Goal | None,
@@ -108,13 +122,15 @@ def _month(day: date) -> str:
 
 
 def months(flows: Sequence[Flow], now: float, today: date, count: int = 12) -> list[dict[str, Any]]:
-    """`count` months up to this one, oldest first: in, out, net and the balance at
-    the end of each (this month's is the balance now)."""
+    """`count` months up to this one, oldest first: in, out (and in how many times),
+    net and the balance at the end of each (this month's is the balance now)."""
     keys = [_month(clamped(today.year, today.month - back, 1)) for back in range(count - 1, -1, -1)]
     totals = {key: [0.0, 0.0] for key in keys}
+    times_out = dict.fromkeys(keys, 0)
     for day, amount in flows:
         if (bucket := totals.get(_month(day))) is not None:
             bucket[0 if amount > 0 else 1] += abs(amount)
+            times_out[_month(day)] += amount < 0
     out = []
     after = sum(a for d, a in flows if _month(d) > keys[-1])
     for key in reversed(keys):
@@ -124,6 +140,7 @@ def months(flows: Sequence[Flow], now: float, today: date, count: int = 12) -> l
                 "month": key,
                 "in": money(money_in),
                 "out": money(money_out),
+                "times_out": times_out[key],
                 "net": money(money_in - money_out),
                 "balance": money(now - after),
             }
@@ -210,15 +227,23 @@ def moves(
     now: Standing, to_save: float, save_on: date, flows: Iterable[Flow], paydays: Iterable[date], period_start: date
 ) -> list[dict[str, Any]]:
     """The plan as a list: what this period moved, what it still moves and what each
-    payday adds, with the savings after it. The last one ends on the goal."""
-    out = []
+    payday adds, with the savings after it. The last one ends on the goal.
+
+    What is done is everything put in, on the day of the largest deposit, with what was
+    taken out again next to it; without a deposit it's the net amount."""
+    out: list[dict[str, Any]] = []
     after = now.balance
 
-    def add(day: date, amount: float, *, done: bool = False) -> None:
-        out.append({"date": day.isoformat(), "amount": money(amount), "done": done, "after": money(after)})
+    def add(day: date, amount: float, *, done: bool = False, **more: float) -> None:
+        out.append({"date": day.isoformat(), "amount": money(amount), "done": done, "after": money(after), **more})
 
-    if now.saved:
-        add(max(day for day, _ in flows if day >= period_start), now.saved, done=True)
+    moved = [flow for flow in flows if flow[0] >= period_start]
+    if deposits := [flow for flow in moved if flow[1] > 0]:
+        largest = max(deposits, key=lambda flow: (flow[1], flow[0]))
+        taken_out = money(-sum(amount for _, amount in moved if amount < 0))
+        add(largest[0], sum(amount for _, amount in deposits), done=True, taken_out=taken_out)
+    elif now.saved:
+        add(max(day for day, _ in moved), now.saved, done=True, taken_out=0.0)
     if to_save:
         after += to_save
         add(save_on, to_save)
@@ -246,6 +271,51 @@ def what_if(
             }
         )
     return out
+
+
+def outlook(
+    base: float, now: Standing, this_period: float, days_left: int, pace: Pace | None, usual: float | None
+) -> dict[str, Any]:
+    """Where the savings end on the goal date at three amounts a day, with `base` as in
+    `what_if`: the `pace` since payday, the `usual` day and the plan. `max_per_day` is
+    the amount that ends on the goal, in whole euros. The status is the pace's, else
+    the usual day's, else the plan's."""
+    goal = now.goal.amount
+
+    def at(per_day: float) -> dict[str, float]:
+        return what_if(base, goal, days_left, [per_day])[0]
+
+    max_per_day = max(0, floor(money(base - goal) / days_left))
+    plan = at(max(0.0, (base - now.planned(this_period)) / days_left))
+    at_pace, at_usual = at(pace.per_day) if pace else None, at(usual) if usual else None
+    now_at = at_pace or at_usual or plan
+    status = "behind"
+    if now_at["difference"] >= 0:
+        status = "on_track"
+    elif 0 < now_at["per_day"] <= ALMOST * max_per_day:
+        status = "almost"
+    return {
+        "status": status,
+        "max_per_day": max_per_day,
+        "pace": {**at_pace, "since": pace.since} if at_pace and pace else None,
+        "usual": at_usual,
+        "plan": plan,
+    }
+
+
+def reached_on(now: Standing, per_payday: float, first: date, following: Callable[[date], date]) -> date | None:
+    """The payday the goal is reached on when each adds `per_payday`, from the `first`
+    one on and past the goal date; None when it already is or never will be.
+    `following` gives the payday after one."""
+    if per_payday <= 0 or not now.missing:
+        return None
+    paydays = ceil(round(now.missing * 100) / round(per_payday * 100))  # in cents
+    if paydays > REACH_YEARS * 12:
+        return None
+    day = first
+    for _ in range(paydays - 1):
+        day = following(day)
+    return day
 
 
 def withdrawals(

@@ -68,7 +68,7 @@ class SavingsSensor(_MoneySensor):
 
     _attr_translation_key = "household_savings"
     _attr_state_class = SensorStateClass.TOTAL
-    _unrecorded_attributes = frozenset({"months", "paydays_remaining", "plan"})
+    _unrecorded_attributes = frozenset({"months", "paydays_remaining", "plan", "outlook"})
 
     def __init__(self, coordinator: HouseholdCoordinator) -> None:
         super().__init__(coordinator, "savings")

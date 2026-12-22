@@ -61,7 +61,7 @@ async def test_the_household_as_it_starts(hass: HomeAssistant, household) -> Non
     plan = savings(hass)["plan"]
     assert [move["after"] for move in plan] == [7450, 7800, 8400, 9000, 9600, 10200, 10800, 11400, 12000]
     assert plan[:2] == [
-        {"date": "2031-02-26", "amount": 250, "done": True, "after": 7450},
+        {"date": "2031-02-26", "amount": 250, "done": True, "after": 7450, "taken_out": 0},
         {"date": "2031-03-07", "amount": 350, "done": False, "after": 7800},
     ]
 
@@ -149,6 +149,32 @@ async def test_what_if_ends_on_the_goal_with_a_chosen_amount(hass: HomeAssistant
     # Spending what is free: this period, six whole ones and the 11 of 32 days before the goal.
     spent = left + (6 + 11 / 32) * normal["free"]
     assert goal["base_at_goal"] - spent == pytest.approx(12_000, abs=1)
+
+
+async def test_the_outlook_is_the_what_if(hass: HomeAssistant, household) -> None:
+    outlook = savings(hass)["outlook"]
+    # What the plan leaves to spend up to the goal, over the 211 days before it.
+    free = budget(hass)["period_flow"]["free"] + (6 + 11 / 32) * budget(hass)["next_period"]["free"]
+    assert outlook["max_per_day"] == int(free / 211) == 67
+    assert outlook["plan"] == {"per_day": round(free / 211, 2), "projected": 12_000, "difference": 0}
+    # 927.96 in the ten days since payday.
+    assert (outlook["pace"]["per_day"], outlook["pace"]["since"], outlook["status"]) == (92.8, "payday", "almost")
+    assert outlook["usual"]["per_day"] == 90
+    # 1,000 in February is 166.67 a month over six; 4,550 takes 28 of those.
+    assert outlook["six_months"] == {"per_payday": 166.67, "projected": 8616.69, "reached_on": "2033-06-21"}
+    per_day = [outlook[key]["per_day"] for key in ("pace", "usual")] + [outlook["max_per_day"], outlook["max_per_day"] + 1]
+    asked = await hass.services.async_call(DOMAIN, "bank_budget", {"per_day": per_day}, blocking=True, return_response=True)
+    pace, usual, most, over = asked["what_if"]
+    assert {**pace, "since": "payday"} == outlook["pace"] and usual == outlook["usual"]
+    assert most["difference"] >= 0 > over["difference"]
+    slider = list(range(200))
+    many = await hass.services.async_call(DOMAIN, "bank_budget", {"per_day": slider}, blocking=True, return_response=True)
+    assert len(many["what_if"]) == 200
+
+
+async def test_without_a_goal_there_is_no_outlook(hass: HomeAssistant, household) -> None:
+    await set_household(hass, goal_amount=0)
+    assert savings(hass)["outlook"] is None
 
 
 async def test_the_amount_is_what_is_still_to_move(

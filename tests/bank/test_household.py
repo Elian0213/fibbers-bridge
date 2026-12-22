@@ -361,6 +361,7 @@ async def test_household_savings_sensor_and_service(
         "month": "2026-12",
         "in": 300,
         "out": 200,
+        "times_out": 1,
         "net": 100,
         "balance": 5000,
     }

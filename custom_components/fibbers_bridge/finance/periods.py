@@ -23,6 +23,7 @@ from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
 
 USUAL_PERIODS = 4  # the full periods "usual" looks at
 MIN_USUAL_PERIODS = 2
+PACE_DAYS = 3  # full days since payday before they say something
 WEEK = 7
 
 
@@ -63,6 +64,19 @@ def since_start(spent: Mapping[date, float], start: date, reported: date) -> Pac
     """Over the full days since the period started that every bank `reported`."""
     days = (reported - start).days + 1
     return Pace(days, spent_between(spent, start, reported), "payday") if days > 0 else None
+
+
+def pace(
+    spent: Mapping[date, float], bounds: list[tuple[date, date]], reported: date, since: date | None
+) -> Pace | None:
+    """What a day costs lately: since payday once that is `PACE_DAYS` full days, before
+    that in the last pay period, when all of it is known."""
+    if (now := since_start(spent, bounds[-1][0], reported)) and now.days >= PACE_DAYS:
+        return now
+    if len(bounds) < 2 or since is None or bounds[-2][0] < since:
+        return None
+    start, end = bounds[-2]
+    return Pace((end - start).days + 1, spent_between(spent, start, end), "last_period")
 
 
 def _day(item: Classified) -> date:

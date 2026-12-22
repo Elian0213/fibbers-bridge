@@ -364,7 +364,7 @@
         },
         "per_day": {
           "name": "Wat als per dag",
-          "description": "Bedragen per dag om door te rekenen tot de doeldatum (tot 10)."
+          "description": "Bedragen per dag om door te rekenen tot de doeldatum (tot 200)."
         }
       }
     },
