@@ -4,7 +4,7 @@ Each rule looks at one thing and gives a signal, `{level, key, params}` with
 level `ok`, `warn` or `bad`. The verdict is `attention` with any bad signal,
 `almost` with any warning, else `good`. Advice, `{key, params}`, is what would
 put the most money right (covering the fixed costs, keeping to a daily amount,
-saving on payday, leaving savings alone), two or three, the largest amount
+saving this period and on payday, leaving savings alone), two or three, the largest amount
 first; when little is wrong, keeping to the day budget and saving on payday
 fill up.
 
@@ -46,6 +46,8 @@ class Inputs:
     until: date  # the last day that budget lasts
     goal: float | None
     shortfall: float | None
+    needed_this_period: float | None  # still to save before the next payday
+    save_by: date  # when that can be saved
     needed_per_payday: float | None
     next_payday: date
     fixed_open: float  # fixed costs still due this period
@@ -126,7 +128,8 @@ def verdict(found: Sequence[Signal]) -> str:
 
 
 def advice(i: Inputs) -> list[dict[str, Any]]:
-    """Two or three, the largest amount at stake first."""
+    """Two or three, the largest amount at stake first. Saving this period ranks
+    with the goal's shortfall, ahead of the payday after it."""
     keep_to: dict[str, Any] = {"amount": i.per_day, "date": i.until.isoformat()}
     save: dict[str, Any] = {"amount": i.needed_per_payday, "date": i.next_payday.isoformat()}
     overspent = max(-(i.last_week_left or 0.0), -(i.today_left or 0.0))
@@ -136,7 +139,10 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
         candidates.append((i.fixed_short, "cover_fixed_costs", cover))
     if overspent > 0:
         candidates.append((overspent, "max_per_day", keep_to))
-    if i.goal is not None and i.shortfall:
+    if i.needed_this_period:
+        now = {"amount": i.needed_this_period, "date": i.save_by.isoformat()}
+        candidates.append((max(i.needed_this_period, i.shortfall or 0.0), "save_this_period", now))
+    if i.goal is not None and i.shortfall and i.needed_per_payday:
         candidates.append((i.shortfall, "save_on_payday", save))
     if i.withdrawn > 0:
         candidates.append((i.withdrawn, "stop_savings_withdrawals", {"amount": money(i.withdrawn)}))

@@ -87,6 +87,16 @@ class Inputs:
         """The period's last day; today when that has passed."""
         return max(self.period_end, self.today)
 
+    @property
+    def paydays(self) -> list[date]:
+        """The days an income still comes in this period."""
+        return sorted({i.day for i in self.incomes if self.today < i.day <= self.last_day})
+
+    @property
+    def savings_day(self) -> date:
+        """When `savings_needed` can go to savings: the first income's day, else today."""
+        return next(iter(self.paydays), self.today)
+
 
 @dataclass(slots=True, frozen=True)
 class Segment:
@@ -155,11 +165,10 @@ def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
     day before each income in the period and the period's last: its low points, as
     only bills change it in between. `savings` come off from the first income on."""
     today, end = inputs.today, inputs.last_day
-    paydays = sorted({i.day for i in inputs.incomes if today < i.day <= end})
     cash = []
-    for stop in [*(day - timedelta(days=1) for day in paydays), end]:
+    for stop in [*(day - timedelta(days=1) for day in inputs.paydays), end]:
         received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
-        saved = savings if not paydays or stop >= paydays[0] else 0.0
+        saved = savings if stop >= inputs.savings_day else 0.0
         cash.append((stop, inputs.available + received - unpaid_total(inputs.dues, today, stop, today) - saved))
     return cash
 

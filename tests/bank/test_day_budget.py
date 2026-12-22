@@ -349,6 +349,13 @@ def test_the_daily_budgets_add_up_to_what_is_free(
     assert after == sorted(after)
 
 
+def test_savings_can_go_when_the_first_income_is_in() -> None:
+    assert _until_18_jan(300, (SALARY, ALLOWANCE)).savings_day == SALARY.day
+    assert _until_18_jan(300).savings_day == data.TODAY
+    after = db.Expected(date(2027, 1, 25), "Person A", 3000)
+    assert _until_18_jan(300, (after,)).savings_day == data.TODAY
+
+
 def test_bills_are_short_only_when_the_money_comes_too_late() -> None:
     bills = (_bill("2026-12-18", 10, "late"), _bill("2027-01-10", 700))
     assert db.shortfall(_until_18_jan(200, (SALARY,), dues=bills)) == 0

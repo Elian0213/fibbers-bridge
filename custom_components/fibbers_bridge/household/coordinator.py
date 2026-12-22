@@ -256,6 +256,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 until=plan.segment(tomorrow).end,
                 goal=data.savings["goal"],
                 shortfall=data.savings["shortfall"],
+                needed_this_period=data.savings["needed_this_period"],
+                save_by=plan.inputs.savings_day,
                 needed_per_payday=data.savings["needed_per_payday"],
                 next_payday=max(data.period.next_payday, tomorrow),
                 fixed_open=fixed_costs.summary(data.fixed_due)["to_keep"],
@@ -372,7 +374,6 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         rule = data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
         paydays = self._paydays(period, goal, rule)
         pace = savings.pace(goal, balance, data.flows, paydays, period.start, today)
-        pace.pop("needed_this_period")
         # Nothing more spent from today: the savings, what the current accounts
         # hold, each payday's income, less the fixed costs due until then.
         per_payday = sum(i.amount or 0.0 for i in data.incomes)

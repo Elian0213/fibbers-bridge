@@ -354,7 +354,7 @@ async def test_household_savings_sensor_and_service(
         "2027-06-25",
         6,
     )
-    assert attributes["needed_per_payday"] == 500
+    assert (attributes["needed_this_period"], attributes["needed_per_payday"]) == (342.86, 442.86)
     assert (attributes["projected_at_goal_date"], attributes["shortfall"]) == (5900, 2100)
     assert attributes["last_withdrawal"] == "2026-12-19"
     assert attributes["months"][-1] == {
@@ -364,7 +364,6 @@ async def test_household_savings_sensor_and_service(
         "net": 100,
         "balance": 5000,
     }
-    assert "needed_this_period" not in attributes
     assert attributes["avg_per_payday"] == 150
     assert (attributes["total_in"], attributes["total_out"]) == (1200, 200)
     assert (attributes["withdrawn_this_month"], attributes["first_deposit_date"]) == (200, "2026-09-25")
@@ -623,9 +622,9 @@ async def test_money_health_sensor(
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
     ]
     assert state.attributes["advice"] == [
-        {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}},
+        {"key": "save_this_period", "params": {"amount": 342.86, "date": "2026-12-31"}},
+        {"key": "save_on_payday", "params": {"amount": 442.86, "date": "2027-01-25"}},
         {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
-        {"key": "max_per_day", "params": {"amount": 136.49, "date": "2027-01-24"}},
     ]
 
 

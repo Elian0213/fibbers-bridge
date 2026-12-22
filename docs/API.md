@@ -539,7 +539,8 @@ aside"; don't add up `fixed_costs`.
 | Attribute | |
 | --- | --- |
 | `goal`, `goal_date`, `progress_pct` | the goal; null without one |
-| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays until the goal date must add |
+| `needed_this_period` | still to save before the next payday; the day budget keeps it aside (`period_flow.to_savings`) |
+| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date (`next_period.to_savings`) |
 | `projected_at_goal_date`, `shortfall` | where the average of the last six months ends on the goal date, and how far that is from the goal |
 | `avg_per_payday` | net (in − out) of the last six complete months / 6 |
 | `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
@@ -548,18 +549,18 @@ aside"; don't add up `fixed_costs`.
 | `first_deposit_date`, `last_withdrawal` | or null |
 | `months` | `[{month, in, out, net, balance}]`, twelve, oldest first |
 
-These hold to the cent:
+These hold, up to a cent per payday:
 
 ```text
 projected_at_goal_date = state + paydays_left × avg_per_payday
 shortfall              = max(0, goal − projected_at_goal_date)
-needed_per_payday      = max(0, goal − state) / paydays_left
+max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payday
 ```
 
 ```json
 {
   "goal": 25000, "goal_date": "2027-05-25", "progress_pct": 49.6,
-  "needed_per_payday": 2520.0, "paydays_left": 5,
+  "needed_this_period": 100.0, "needed_per_payday": 2500.0, "paydays_left": 5,
   "projected_at_goal_date": 18983.35, "shortfall": 6016.65, "avg_per_payday": 1316.67,
   "paydays_remaining": [{"date": "2027-01-25", "person": "Person A"}, {"date": "2027-02-25", "person": "Person A"}],
   "total_in": 14650.0, "total_out": 2250.0, "withdrawn_this_month": 150.0,
@@ -631,7 +632,8 @@ amount at stake first):
 | --- | --- |
 | `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
 | `max_per_day` | `amount`, `date` |
-| `save_on_payday` | `amount`, `date` |
+| `save_this_period` | `amount` (`needed_this_period`), `date` (when the first income of this period is in, or today when none is coming) |
+| `save_on_payday` | `amount` (`needed_per_payday`), `date` |
 | `stop_savings_withdrawals` | `amount` |
 
 **Labels.** Category keys and allowance names are translated by the cards from
@@ -955,7 +957,7 @@ spending in the three days after the withdrawal, or null; a guess, only here.
   "period": {"start": "2026-12-18", "next_payday": "2027-01-25", "days": 38, "day": 3,
              "days_left": 36, "late": false, "override": false, "from_salary": true},
   "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
-           "needed_per_payday": 500.0, "paydays_left": 6, "projected_at_goal_date": 5900.0,
+           "needed_this_period": 342.86, "needed_per_payday": 442.86, "paydays_left": 6, "projected_at_goal_date": 5900.0,
            "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 32400.0},
   "what_if": [{"per_day": 30.0, "projected": 26790.0, "difference": 18790.0}]
 }

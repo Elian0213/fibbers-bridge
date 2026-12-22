@@ -16,6 +16,10 @@ All notable changes to this project are documented here. This project adheres to
   days that had a budget are compared, so a text can say when that isn't the whole
   week. `spent` stays the whole week's spending.
 
+- **Savings plan** — `needed_this_period` on the savings sensor and in `bank_budget`,
+  and the advice `save_this_period` (`amount`, `date`): the money the day budget
+  already keeps aside.
+
 ### Changed
 
 - **`spending_table`** — a cell is flagged against the average of the row's
@@ -24,6 +28,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Fixed
 
+- **Savings plan** — `needed_per_payday` left out that this period saves too, so the
+  plan asked for more than was missing. `needed_this_period` plus `paydays_left`
+  times `needed_per_payday` is now what's missing; the next period's budget
+  follows.
 - **Day budget** — an income no longer lowers the budget of the days after it.
   Every stretch between two incomes had its own budget, so a small allowance late
   in the period left the days after it with less than the days before. The

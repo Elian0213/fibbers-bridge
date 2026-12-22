@@ -386,8 +386,8 @@ each income on its day and each fixed cost on its due date (a late one today). O
 when that drops below zero is there a shortfall, and it's the amount to cover.
 
 Advice is two or three items, the largest amount at stake first: cover the fixed
-costs, keep to a daily amount until a date, save on payday, stop taking money
-out of savings.
+costs, keep to a daily amount until a date, save this period, save on payday, stop
+taking money out of savings.
 
 ## Savings and the goal
 
@@ -402,7 +402,9 @@ the goal date must add, and where the pace of the last six months ends:
 avg_per_payday         = (net in − out of the last six complete months) / 6
 projected_at_goal_date = savings + paydays_left × avg_per_payday
 shortfall              = max(0, goal − projected_at_goal_date)
-needed_per_payday      = max(0, goal − savings) / paydays_left
+needed_this_period     = what was missing when the period began / (paydays_left + 1),
+                         less what this period saved already (at least 0)
+needed_per_payday      = (max(0, goal − savings) − needed_this_period) / paydays_left
 ```
 
 Months before the first deposit count as zero and the current month doesn't

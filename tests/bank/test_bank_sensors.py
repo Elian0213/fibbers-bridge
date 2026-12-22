@@ -174,7 +174,8 @@ async def test_salary_period_and_an_unlinked_savings_account(
     # the goal date on 25 May.
     goal = hass.states.get("sensor.household_savings")
     assert float(goal.state) == 8_450
-    assert (goal.attributes["paydays_left"], goal.attributes["needed_per_payday"]) == (5, 2_310)
+    assert (goal.attributes["paydays_left"], goal.attributes["needed_per_payday"]) == (5, 1_975)
+    assert goal.attributes["needed_this_period"] == 1_675  # the same share, 300 of it saved
 
 
 REMOVED_SENSORS = (
