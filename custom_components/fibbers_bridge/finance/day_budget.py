@@ -253,25 +253,29 @@ def explanation(
 
 
 def last_week(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
-    """Monday to Sunday of the week before `day`'s, against the budgets then."""
+    """Monday to Sunday of the week before `day`'s. Only the days that had a budget
+    are compared with it: `left` is what those days kept of it."""
     monday = day - timedelta(days=day.weekday() + WEEK)
     days = [monday + timedelta(days=n) for n in range(WEEK)]
     amounts = [money(spent.get(d, 0.0)) for d in days]
     budgets = [plan.history.get(d) for d in days]
     known = [b for b in budgets if b is not None]
-    budgeted = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
+    compared = [(a, b) for a, b in zip(amounts, budgets) if b is not None and b > 0]
     total = money(sum(amounts))
-    with_budget = money(sum(a for a, _ in budgeted))
+    budget = money(sum(b for _, b in compared))
+    spent_compared = money(sum(a for a, _ in compared))
     return {
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "spent": total,
-        "budget": money(sum(b for _, b in budgeted)) if known else None,
+        "budget": budget if known else None,
+        "left": money(budget - spent_compared) if compared else None,
         "avg_per_day": money(total / WEEK),
-        "days_over": sum(1 for a, b in budgeted if a > b),
-        "spent_budgeted": with_budget,
-        "days_without_budget": WEEK - len(budgeted),
-        "spent_without_budget": money(total - with_budget),
+        "days_over": sum(1 for a, b in compared if a > b),
+        "days_compared": len(compared),
+        "spent_budgeted": spent_compared,
+        "days_without_budget": WEEK - len(compared),
+        "spent_without_budget": money(total - spent_compared),
         "days": [
             {
                 "date": d.isoformat(),

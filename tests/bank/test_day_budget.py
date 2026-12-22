@@ -357,3 +357,18 @@ def test_bills_are_short_only_when_the_money_comes_too_late() -> None:
     assert db.shortfall(_until_18_jan(200, (SALARY,), dues=early, spent_today=50)) == 560
     # On payday itself the salary pays it.
     assert db.shortfall(_until_18_jan(200, (SALARY,), dues=(_bill("2027-01-09", 700),))) == 0
+
+
+def test_last_week_compares_only_the_days_with_a_budget() -> None:
+    """Nothing known for two days, no money on the third: four days compared."""
+    history = {d("2026-12-09"): 0.0, **{d(f"2026-12-{n}"): 50.0 for n in range(10, 14)}}
+    spent = {d("2026-12-07"): 60.0, d("2026-12-09"): 30.0, d("2026-12-10"): 70.0, d("2026-12-12"): 40.0}
+    last = db.last_week(db.plan(INPUTS, history), data.TODAY, spent)
+    assert [day["budget"] for day in last["days"]] == [None, None, 0, 50, 50, 50, 50]
+    assert (last["days_compared"], last["days_without_budget"]) == (4, 3)
+    assert (last["spent"], last["spent_budgeted"], last["budget"], last["left"]) == (200, 110, 200, 90)
+
+
+def test_last_week_without_any_budget_has_nothing_to_compare() -> None:
+    last = db.last_week(db.plan(INPUTS), data.TODAY, {d("2026-12-07"): 60.0})
+    assert (last["days_compared"], last["budget"], last["left"], last["spent"]) == (0, None, None, 60)

@@ -270,12 +270,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     def _health(self, plan: day_budget.Plan, view: dict[str, Any], d: _Derived) -> dict[str, Any]:
         today = plan.inputs.today
         tomorrow = today + timedelta(days=1)
+        last_week = view["last_week"]
         return health.evaluate(
             health.Inputs(
-                last_week_spent=view["last_week"]["spent"],
-                last_week_budget=view["last_week"]["budget"],
-                last_week_days_over=view["last_week"]["days_over"],
-                last_week_spent_budgeted=view["last_week"]["spent_budgeted"],
+                last_week_left=last_week["left"],
+                last_week_budget=last_week["budget"],
+                last_week_days_over=last_week["days_over"],
+                last_week_days_compared=last_week["days_compared"],
                 today_left=view["today"]["left"],
                 per_day=plan.budget(tomorrow) or 0.0,
                 until=plan.segment(tomorrow).end,

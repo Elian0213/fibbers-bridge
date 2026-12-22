@@ -11,6 +11,10 @@ All notable changes to this project are documented here. This project adheres to
   period ends) and `next_period` (a normal pay period, line by line), for the
   money-flow and period-math cards.
 - **`spending_table`** — an `income` row: salary and extra income per column.
+- **Last week** — `last_week.left` and `last_week.days_compared` on the day budget,
+  and `days_compared` in the `last_week_under` / `last_week_over` params. Only the
+  days that had a budget are compared, so a text can say when that isn't the whole
+  week. `spent` stays the whole week's spending.
 
 ### Changed
 
@@ -30,8 +34,8 @@ All notable changes to this project are documented here. This project adheres to
   that comes in before a bill is due. They only show when the current accounts
   would drop below zero on a due date, and the advice's `amount` is that shortfall.
 - **Day budget** — the days after today no longer also get what today leaves
-  unspent. Today's `left` plus the budgets until the next income now add up to
-  what is left; spending beyond today's budget still comes off the days after,
+  unspent. Today's `left` plus the budgets until the period ends now add up to
+  `period_flow.free`; spending beyond today's budget still comes off the days after,
   and what today leaves reaches them in tomorrow's plan.
 
 ## [0.10.0] — 2026-12-21

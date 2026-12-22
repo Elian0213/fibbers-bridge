@@ -8,9 +8,10 @@ from datetime import date
 from custom_components.fibbers_bridge.finance import health as h
 
 FINE = h.Inputs(
-    last_week_spent=120,
+    last_week_left=20,
     last_week_budget=140,
     last_week_days_over=1,
+    last_week_days_compared=7,
     today_left=5,
     per_day=20,
     until=date(2026, 12, 30),
@@ -33,7 +34,7 @@ def test_all_good() -> None:
     result = h.evaluate(FINE)
     assert result["verdict"] == "good"
     assert result["signals"] == [
-        {"level": "ok", "key": "last_week_under", "params": {"amount": 20}},
+        {"level": "ok", "key": "last_week_under", "params": {"amount": 20, "days_compared": 7}},
         {"level": "ok", "key": "savings_on_track", "params": {}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
     ]
@@ -45,10 +46,10 @@ def test_all_good() -> None:
 
 
 def test_overspending_last_week_and_today() -> None:
-    a_bit = h.evaluate(replace(FINE, last_week_spent=160, last_week_days_over=3))
+    a_bit = h.evaluate(replace(FINE, last_week_left=-20, last_week_days_over=3))
     assert ("warn", "last_week_over") in keys(a_bit) and a_bit["verdict"] == "almost"
-    assert a_bit["signals"][0]["params"] == {"amount": 20, "days": 3}
-    a_lot = h.evaluate(replace(FINE, last_week_spent=200))
+    assert a_bit["signals"][0]["params"] == {"amount": 20, "days": 3, "days_compared": 7}
+    a_lot = h.evaluate(replace(FINE, last_week_left=-60))
     assert ("bad", "last_week_over") in keys(a_lot) and a_lot["verdict"] == "attention"
     today = h.evaluate(replace(FINE, today_left=-12.5))
     assert today["signals"][1] == {"level": "warn", "key": "today_over", "params": {"amount": 12.5}}
@@ -56,7 +57,7 @@ def test_overspending_last_week_and_today() -> None:
 
 
 def test_no_budget_kept_for_last_week_yet() -> None:
-    result = h.evaluate(replace(FINE, last_week_budget=None))
+    result = h.evaluate(replace(FINE, last_week_left=None, last_week_budget=None, last_week_days_compared=0))
     assert "last_week_under" not in [k for _, k in keys(result)]
 
 
@@ -76,7 +77,7 @@ def test_savings_behind() -> None:
 
 def test_fixed_costs_not_covered_come_first() -> None:
     result = h.evaluate(
-        replace(FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week_spent=180)
+        replace(FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week_left=-40)
     )
     assert result["verdict"] == "attention"
     assert {"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1480, "count": 5}} in result["signals"]
@@ -98,10 +99,6 @@ def test_late_income() -> None:
     assert h.evaluate(replace(FINE, late=[h.Late("Person B", 9)]))["verdict"] == "attention"
 
 
-def test_spending_on_days_without_money_isnt_over_budget() -> None:
-    """The week's budget covers four days; what was spent on the three days
-    without money doesn't count against it."""
-    i = replace(FINE, last_week_spent=90, last_week_budget=80, last_week_spent_budgeted=55, last_week_days_over=1)
-    assert h.last_week(i) == {"level": "ok", "key": "last_week_under", "params": {"amount": 25}}
-    nothing = replace(FINE, last_week_spent=40, last_week_budget=0, last_week_spent_budgeted=0)
-    assert h.last_week(nothing) is None
+def test_a_part_of_last_week_says_so() -> None:
+    signal = h.last_week(replace(FINE, last_week_left=25, last_week_budget=80, last_week_days_compared=3))
+    assert signal == {"level": "ok", "key": "last_week_under", "params": {"amount": 25, "days_compared": 3}}

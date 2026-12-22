@@ -464,8 +464,8 @@ the seven days from tomorrow.
 ```json
 {
   "start": "2026-11-23", "end": "2026-11-29",
-  "spent": 162.4, "budget": 131.6, "avg_per_day": 23.2, "days_over": 3,
-  "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
+  "spent": 162.4, "budget": 131.6, "left": -8.4, "avg_per_day": 23.2, "days_over": 3,
+  "days_compared": 6, "spent_budgeted": 140.0, "days_without_budget": 1, "spent_without_budget": 22.4,
   "days": [
     {"date": "2026-11-23", "spent": 31.8, "budget": 17.9, "budget_source": "reconstructed", "no_money": false},
     {"date": "2026-11-28", "spent": 22.4, "budget": 0.0, "budget_source": "kept", "no_money": true}
@@ -473,11 +473,14 @@ the seven days from tomorrow.
 }
 ```
 
-A day with no money left has budget `0` and `no_money: true`; it has no budget.
-`budget` sums the days that had one, `spent_budgeted` is the spending on those
-days, `days_over` counts only those (in `this_week` too), and
-`days_without_budget` counts the days at 0 plus those with no budget known.
-`spent` is everything spent that week.
+A day with no money left has budget `0` and `no_money: true`; a day whose budget
+isn't known has `null`. Neither is compared. `days_compared` counts the other
+days, `budget` sums their budgets, `spent_budgeted` is the spending on them and
+`left = budget − spent_budgeted` (negative is over; null with no days to compare).
+`days_over` counts only those days (in `this_week` too) and `days_without_budget`
+the rest of the week. `spent` and `avg_per_day` are over all seven days: don't set
+`spent` against `budget`, and only speak of the whole week when `days_compared`
+is 7.
 
 **`incomes`**: every salary and allowance. `kind` is `salary` or `allowance`;
 `name` is the detected allowance's key (`zorgtoeslag`, `huurtoeslag`,
@@ -607,8 +610,8 @@ the country has it, else in the country's own.
 
 | Key | Params | Level |
 | --- | --- | --- |
-| `last_week_under` | `amount` | ok |
-| `last_week_over` | `amount`, `days` | warn; bad over by more than a quarter of the budget |
+| `last_week_under` | `amount`, `days_compared` | ok |
+| `last_week_over` | `amount`, `days`, `days_compared` | warn; bad over by more than a quarter of the budget |
 | `today_over` | `amount` | warn |
 | `savings_on_track` | none | ok |
 | `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
@@ -616,8 +619,9 @@ the country has it, else in the country's own.
 | `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
-The week signal compares `last_week.spent_budgeted` with `last_week.budget`;
-there is none when no day had a budget.
+The week signal's `amount` is `last_week.left`, over the `days_compared` days that
+had a budget (`days` is how many of them went over); there is none when no day had
+a budget.
 
 **Advice** (money health `advice`, two or three `{key, params}`, the largest
 amount at stake first):

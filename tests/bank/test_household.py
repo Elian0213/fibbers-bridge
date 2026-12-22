@@ -507,7 +507,7 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
     await _setup_both(hass, entries)
     attributes = hass.states.get("sensor.household_day_budget").attributes
     last_week = attributes["last_week"]
-    assert last_week["budget"] is not None
+    assert last_week["days_compared"] == 7
     assert {d["budget_source"] for d in last_week["days"]} == {"reconstructed"}
     assert all(d["budget"] is not None for d in last_week["days"])
     week = attributes["this_week"]
@@ -596,7 +596,7 @@ async def test_money_health_sensor(
     assert state.attributes["options"] == ["good", "almost", "attention"]
     # Last week's budgets are rebuilt from the transactions: nothing was kept yet.
     assert state.attributes["signals"] == [
-        {"level": "ok", "key": "last_week_under", "params": {"amount": 1587.61}},
+        {"level": "ok", "key": "last_week_under", "params": {"amount": 1587.61, "days_compared": 7}},
         {"level": "warn", "key": "today_over", "params": {"amount": 42.3}},
         {"level": "bad", "key": "savings_behind", "params": {"shortfall": 2100}},
         {"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}},
