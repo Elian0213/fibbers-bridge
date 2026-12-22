@@ -450,7 +450,7 @@ the same as the day budget's `period`.
 | --- | --- |
 | `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already |
 | `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until every bank reported yesterday |
-| `reported_until` | the last day every bank reported in full: the day before the one read longest ago. Null while a bank isn't loaded or was never read. Card payments can still come in a day later |
+| `reported_until` | the last day every current account reported in full: the day before the one read longest ago. Null while a bank isn't loaded or an account was never read. Card payments can still come in a day later |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |

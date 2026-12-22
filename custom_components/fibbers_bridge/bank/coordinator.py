@@ -121,6 +121,7 @@ class BankData:
     extra_income_total: float
     currency: str
     last_sync: datetime | None
+    read_on: date | None  # the last day every current account was read
     last_error: str | None
     valid_until: datetime | None
     period: payday.Period | None = None
@@ -352,6 +353,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def _last_sync(self) -> datetime | None:
         return self._stamp("last_sync")
+
+    def _read_on(self) -> date | None:
+        """The last day all its current accounts were read. One that keeps failing holds
+        it back, unlike `last_sync`; nobody spends from a savings account."""
+        savings = self._finance.home.keys("savings") | {self._goal_account}
+        keys = {account_key(a) for a in self.accounts if a.get("uid")}
+        accounts = self._cache.get("accounts", {})
+        read = [accounts.get(key, {}).get("last_ok") for key in keys - savings or keys]
+        return date.fromisoformat(min(read)) if read and all(read) else None
 
     def _last_read(self) -> datetime | None:
         """The last time the bank was asked, answered or not."""
@@ -740,6 +750,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             extra_income_total=float(self._cache["extra_income"].get("total", 0.0)),
             currency=currency,
             last_sync=self._last_sync(),
+            read_on=self._read_on(),
             last_error=self.last_error,
             valid_until=self.valid_until,
             period=period,

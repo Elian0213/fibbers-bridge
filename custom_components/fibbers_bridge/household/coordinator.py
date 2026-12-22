@@ -280,13 +280,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
 
     def _reported(self, today: date) -> date:
-        """The last day every bank reported in full: the one before it was last read."""
-        read = [dt_util.as_local(at).date() for member in self._members() if (at := member.data.last_sync)]
+        """The last day every current account reported in full: the one before it was last read."""
+        read = [day for member in self._members() if (day := member.data.read_on)]
         return min(read, default=today) - timedelta(days=1)
 
     def _reported_until(self, today: date) -> date | None:
-        """`_reported`, or None while a bank isn't in or was never read."""
-        known = self._all_banks() and all(member.data.last_sync for member in self._members())
+        """`_reported`, or None while a bank isn't in or an account was never read."""
+        known = self._all_banks() and all(member.data.read_on for member in self._members())
         return self._reported(today) if known else None
 
     @staticmethod

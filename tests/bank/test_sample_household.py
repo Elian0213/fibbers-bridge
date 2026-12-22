@@ -105,6 +105,24 @@ async def test_what_the_banks_have_reported(
     assert (budget(hass)["reported_until"], budget(hass)["yesterday"]) == (None, None)
 
 
+@pytest.mark.parametrize(("failing", "until"), [("uid-joint", "2031-03-02"), ("uid-savings", "2031-03-03")])
+async def test_an_account_that_fails_holds_back_what_was_reported(
+    hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory, monkeypatch, failing: str, until: str
+) -> None:
+    """The rest of its bank was read the next day; no one spends from the savings."""
+    read = fake_client.get_transactions
+
+    async def one_fails(self, uid: str, **kwargs):
+        if uid == failing:
+            raise EnableBankingError("closed for maintenance")
+        return await read(self, uid, **kwargs)
+
+    monkeypatch.setattr(fake_client, "get_transactions", one_fails)
+    await later(hass, freezer, 24)
+    assert budget(hass)["today"]["date"] == "2031-03-04"
+    assert budget(hass)["reported_until"] == until
+
+
 @pytest.mark.parametrize(("december", "june"), [("2030-12-20", "2031-06-20"), ("2030-12-21", "2031-06-21")])
 async def test_a_payday_in_the_weekend_stays_there_when_one_came_in_a_weekend(
     hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory, december: str, june: str
