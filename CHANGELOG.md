@@ -3,7 +3,14 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.12.0] — 2026-12-22
+
+Every number worked out again from the raw payments: the what-ifs follow the day
+budget, a bill taken from several accounts is found, and the day budget says when it
+is far below usual. Fibbers 2.6.0 shows that on the Today card.
+
+No action is needed from 0.11.0. The default keywords of an existing household are
+corrected on the first start.
 
 ### Added
 
