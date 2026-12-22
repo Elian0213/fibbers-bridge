@@ -7,6 +7,7 @@ Dutch. No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 import hashlib
 import re
 from typing import Any
@@ -22,6 +23,7 @@ _LEGAL_FORM_RE = re.compile(r" +b\.? ?v\.?$")
 _SPACES_RE = re.compile(r"\s+")
 
 
+@lru_cache(maxsize=8192)
 def clean_name(name: str | None) -> str:
     """`BCK*Bakkerij Jansen fil 3615` → `Bakkerij Jansen`.
 

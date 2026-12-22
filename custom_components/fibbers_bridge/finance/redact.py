@@ -6,6 +6,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 
 from .merchants import FIELD, SAVINGS_RE, masked_number
@@ -62,6 +63,7 @@ def redact(text: str | None, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
     return _SPACES_RE.sub(" ", text).strip(" ,;")
 
 
+@lru_cache(maxsize=8192)
 def without_numbers(text: str | None) -> str:
     """`redact`, with what it masked gone too: for a name to show on its own."""
     return _SPACES_RE.sub(" ", _MASKED_RE.sub("", redact(text))).strip(" ,;")

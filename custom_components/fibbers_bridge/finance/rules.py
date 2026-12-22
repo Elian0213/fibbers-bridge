@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import lru_cache
 import re
 from typing import Any
 
@@ -83,14 +84,26 @@ def slug(text: str) -> str:
     return _SLUG_RE.sub("_", text.strip().lower()).strip("_")
 
 
-def keyword_pattern(keyword: str) -> re.Pattern[str]:
+def _body(keyword: str) -> str:
+    """The pattern from the start of a word on; empty for a keyword without a word."""
     prefix = keyword.endswith("*")
     keyword = keyword.rstrip("*").strip().lower()
     if not keyword:
-        return re.compile(r"(?!)")
+        return ""
     body = r"\s*&\s*".join(re.escape(part.strip()) for part in keyword.split("&"))
-    tail = r"[a-z0-9]*" if prefix else r"(?![a-z0-9])"
-    return re.compile(r"(?<![a-z0-9])" + body + tail)
+    return body + (r"[a-z0-9]*" if prefix else r"(?![a-z0-9])")
+
+
+@lru_cache(maxsize=512)
+def _any_of(keywords: tuple[str, ...]) -> re.Pattern[str]:
+    """One pattern that finds any of them."""
+    bodies = [body for keyword in keywords if (body := _body(keyword))]
+    return re.compile(rf"(?<![a-z0-9])(?:{'|'.join(bodies)})" if bodies else r"(?!)")
+
+
+@lru_cache(maxsize=4096)
+def keyword_pattern(keyword: str) -> re.Pattern[str]:
+    return _any_of((keyword,))
 
 
 def haystack(tx: Mapping[str, Any]) -> str:
@@ -105,8 +118,7 @@ def longest_match(tx: Mapping[str, Any], keywords: Iterable[str]) -> int:
 
 
 def matches_any(tx: Mapping[str, Any], keywords: Iterable[str]) -> bool:
-    text = haystack(tx)
-    return any(keyword_pattern(k).search(text) for k in keywords)
+    return _any_of(tuple(keywords)).search(haystack(tx)) is not None
 
 
 @dataclass(slots=True, frozen=True)
@@ -141,17 +153,23 @@ class AmountRule:
 class Rules:
     categories: tuple[Category, ...] = ()
     amount_rules: tuple[AmountRule, ...] = ()
-    _patterns: tuple[tuple[int, re.Pattern[str], str], ...] = field(default=(), compare=False)
+    _patterns: tuple[tuple[re.Pattern[str], str], ...] = field(default=(), compare=False)
+    _any: re.Pattern[str] = field(default=_any_of(()), compare=False)  # whether one matches at all
 
     @classmethod
     def build(cls, categories: Iterable[Category], amount_rules: Iterable[AmountRule] = ()) -> Rules:
         ordered = tuple(sorted(categories, key=lambda c: (c.order, c.key)))
         if FALLBACK_CATEGORY not in {c.key for c in ordered}:
             ordered += (Category(FALLBACK_CATEGORY, "Overig", DEFAULT_ICONS[FALLBACK_CATEGORY], order=len(ordered)),)
-        patterns = tuple(
-            (len(k.rstrip("*")), keyword_pattern(k), c.key) for c in ordered for k in c.keywords
+        # The longest keyword wins, and of two as long the first: in that order the first that
+        # matches is the one.
+        patterns = sorted(((k, c.key) for c in ordered for k in c.keywords), key=lambda one: -len(one[0].rstrip("*")))
+        return cls(
+            ordered,
+            tuple(amount_rules),
+            tuple((keyword_pattern(k), key) for k, key in patterns),
+            _any_of(tuple(k for k, _ in patterns)),
         )
-        return cls(ordered, tuple(amount_rules), patterns)
 
     @property
     def keys(self) -> list[str]:
@@ -167,13 +185,8 @@ class Rules:
         for rule in self.amount_rules:
             if rule.matches(text, amount):
                 return rule.category
-        best = max(
-            ((length, key) for length, pattern, key in self._patterns if pattern.search(text)),
-            key=lambda found: found[0],
-            default=None,
-        )
-        if best is not None:
-            return best[1]
+        if self._any.search(text):
+            return next(key for pattern, key in self._patterns if pattern.search(text))
         mcc = MCC_CATEGORIES.get(str(tx.get("mcc") or ""))
         return mcc if mcc and mcc in self.keys else FALLBACK_CATEGORY
 
