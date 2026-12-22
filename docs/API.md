@@ -433,6 +433,9 @@ the same as the day budget's `period`.
 | `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
 | `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what today has left plus the budgets of the days after it. Null while no income is known |
 | `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
+| `usual_per_day` | what a day usually costs: spending without fixed costs and one-offs over the last four full pay periods; null with fewer than two |
+| `lasts_until` | the day `period_flow.free` runs out at that pace; the period's last day when it lasts. Null without `usual_per_day` |
+| `below_usual` | true when today's budget is under 60% of `usual_per_day` |
 | `currency` | the accounts' currency |
 | `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
 | `fixed_costs` | one row per fixed cost, below |
@@ -621,6 +624,7 @@ the country has it, else in the country's own.
 | `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
 | `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
 | `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
+| `budget_below_usual` | `per_day` (today's budget), `usual_per_day`, `date` (`lasts_until`) | warn |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
 The week signal, and the advice that follows from it, only look at days whose budget

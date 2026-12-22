@@ -7,7 +7,7 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import sqlite3
 
 from freezegun.api import FrozenDateTimeFactory
@@ -719,6 +719,38 @@ async def test_money_health_sensor(
         {"key": "save_on_payday", "params": {"amount": 442.86, "date": "2027-01-25"}},
         {"key": "stop_savings_withdrawals", "params": {"amount": 200}},
     ]
+
+
+async def test_a_budget_far_below_what_is_usual(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    """Ordinary spending, a sofa, and a trip marked as one-off by hand."""
+    day = date(2026, 9, 25)
+    while day < date(2026, 12, 18):
+        fake_bank.transactions["uid-b"].append(data.raw(-300, day.isoformat(), "Clothing shop"))
+        day += timedelta(days=10)
+    fake_bank.transactions["uid-b"] += [
+        data.raw(-2500, "2026-11-28", "Furniture shop"),
+        data.raw(-290, "2026-11-29", "Travel agency"),
+    ]
+    for uid in ("uid-a", "uid-joint", "uid-b"):
+        fake_bank.balances[uid][0]["balance_amount"]["amount"] = "100.00"
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    found = await hass.services.async_call(
+        DOMAIN, "bank_transactions", {"start_date": "2026-11-29", "end_date": "2026-11-29"}, blocking=True, return_response=True
+    )
+    trip = next(t["id"] for t in found["transactions"] if t["counterparty"] == "Travel Agency")
+    await hass.services.async_call(DOMAIN, "bank_set_category", {"transaction_id": trip, "category": "eenmalig"}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    budget = hass.states.get("sensor.household_day_budget").attributes
+    # 84 days: nine times 300, the supermarkets (12 × 95, 12 × 40) and the other shops.
+    small = 9 * 300 + 60 + 12.5 + 12 * 95 + 12 * 40 + 25.4
+    assert budget["usual_per_day"] == round(small / 84, 2)
+    assert budget["below_usual"] is True and "2026-12-20" <= budget["lasts_until"] < "2027-01-24"
+    signals = hass.states.get("sensor.household_money_health").attributes["signals"]
+    signal = next(s for s in signals if s["key"] == "budget_below_usual")
+    assert signal["params"]["usual_per_day"] == budget["usual_per_day"]
 
 
 async def test_bills_a_salary_pays_in_time_need_no_advice(

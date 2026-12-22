@@ -4,9 +4,9 @@ Each rule looks at one thing and gives a signal, `{level, key, params}` with
 level `ok`, `warn` or `bad`. The verdict is `attention` with any bad signal,
 `almost` with any warning, else `good`. Advice, `{key, params}`, is what would
 put the most money right (covering the fixed costs, keeping to a daily amount,
-saving this period and on payday, leaving savings alone), two or three, the largest amount
-first; when little is wrong, keeping to the day budget and saving on payday
-fill up.
+saving this period and on payday, leaving savings alone), two or three, the
+largest amount first; when little is wrong, keeping to the day budget and saving
+on payday fill up.
 
 Keys and parameters, never sentences: the cards say them in their own language.
 
@@ -40,6 +40,7 @@ class Late:
 class Inputs:
     last_week: Compared  # on the days whose budget was shown
     today_left: float | None
+    budget: float  # today's
     per_day: float  # the day budget from tomorrow
     until: date  # the last day that budget lasts
     goal: float | None
@@ -52,6 +53,9 @@ class Inputs:
     fixed_open_count: int
     fixed_short: float  # what the current accounts miss for them, with the income due in time
     withdrawn: float  # taken out of savings this period
+    below_usual: bool = False  # the budget is far below what a day usually costs
+    usual_per_day: float | None = None
+    lasts_until: str | None = None  # when the free money runs out at that pace
     late: Sequence[Late] = ()
 
 
@@ -97,6 +101,14 @@ def fixed_costs(i: Inputs) -> Signal:
     return _signal("bad", "fixed_costs_open", amount=money(i.fixed_open), count=i.fixed_open_count)
 
 
+def below_usual(i: Inputs) -> Signal | None:
+    if not i.below_usual:
+        return None
+    return _signal(
+        "warn", "budget_below_usual", per_day=i.budget, usual_per_day=i.usual_per_day, date=i.lasts_until
+    )
+
+
 def income(i: Inputs) -> list[Signal]:
     return [
         _signal(
@@ -110,7 +122,7 @@ def income(i: Inputs) -> list[Signal]:
 
 
 def signals(i: Inputs) -> list[Signal]:
-    found = [s for rule in (last_week, today, savings, fixed_costs) if (s := rule(i)) is not None]
+    found = [s for rule in (last_week, today, savings, fixed_costs, below_usual) if (s := rule(i)) is not None]
     return found + income(i)
 
 

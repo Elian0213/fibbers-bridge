@@ -377,6 +377,13 @@ budget (before the database existed, or while Home Assistant was down) is
 rebuilt: the same sum, from the transactions up to its end and the balances
 rolled back to then, with today's settings.
 
+**Usual spending.** `usual_per_day` is what a day cost over the last four full pay
+periods, without fixed costs and without one-offs, so a sofa doesn't make every day
+look expensive. A one-off is a single payment (or refund) larger than a whole
+average week of that spending, or anything in the category *Eenmalig*. With fewer
+than two full periods it isn't known. `lasts_until` is the day the free money runs
+out at that pace.
+
 **When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
 "over", and its spending shows apart. Last week's budget and days over only look at
 the days that had a budget, and the money-health week signal only at days whose
@@ -393,6 +400,7 @@ any warning, else `good`.
 | Today over | warn |
 | Savings on track / behind the goal | ok / warn, bad when short by more than a quarter of the goal |
 | Fixed costs covered / open | ok / bad when a fixed cost comes before the money for it |
+| Today's budget under 60% of usual spending | warn |
 | An income late | warn, bad after a week |
 
 Whether the fixed costs are covered goes by date: what the current accounts hold,

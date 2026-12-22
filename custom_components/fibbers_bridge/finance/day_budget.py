@@ -30,6 +30,7 @@ from .fixed_costs import Due, unpaid_total
 from .kinds import money
 
 WEEK = 7
+BELOW_USUAL = 0.6  # a budget under this share of usual spending is worth a warning
 CARRY_NOTICE = 0.1  # what yesterday's leftover or overspend moves the budget per day, of it
 HolidayName = Callable[[date], str | None]
 
@@ -78,6 +79,7 @@ class Inputs:
     dues: tuple[Due, ...] = ()  # this period's fixed-cost list
     savings_needed: float = 0.0  # still to save this period
     next_period: NextPeriod | None = None
+    usual_per_day: float | None = None  # what a day usually costs, without fixed costs
     tight_below: float = 0.0
     holiday: HolidayName = _no_holiday
     income_known: bool = True
@@ -396,6 +398,24 @@ def flow(plan: Plan) -> dict[str, Any]:
     }
 
 
+def usual(plan: Plan) -> dict[str, Any]:
+    """The budget next to what a day usually costs: when the period's free money runs
+    out at that pace (the period's last day when it lasts), and whether the budget is
+    far below it."""
+    inputs = plan.inputs
+    pace = inputs.usual_per_day
+    if not pace or not inputs.income_known:
+        return {"usual_per_day": None, "lasts_until": None, "below_usual": False}
+    left = _cash(inputs, inputs.savings_needed)[-1][1] - max(pace, inputs.spent_today)
+    # In cents: 9.0 days as a float can be 8.99….
+    lasts = 0 if left < 0 else 1 + round(left * 100) // round(pace * 100)
+    return {
+        "usual_per_day": pace,
+        "lasts_until": min(inputs.today + timedelta(days=lasts), inputs.last_day).isoformat(),
+        "below_usual": plan.segments[0].per_day < BELOW_USUAL * pace,
+    }
+
+
 def next_period(plan: Plan) -> dict[str, Any] | None:
     """A normal pay period: the next one, line by line."""
     after = plan.inputs.next_period
@@ -452,4 +472,5 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
         "explanation_params": params,
         "period_flow": flow(plan) if inputs.income_known else None,
         "next_period": next_period(plan),
+        **usual(plan),
     }

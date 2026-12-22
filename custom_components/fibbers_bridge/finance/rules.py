@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 FALLBACK_CATEGORY = "overig"
+ONE_OFF_CATEGORY = "eenmalig"
 DEFAULT_ICON = "mdi:tag-outline"
 
 # The default categories and their keywords: national chains and generic words.

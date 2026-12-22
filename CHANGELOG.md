@@ -5,6 +5,13 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Usual spending** — `usual_per_day`, `lasts_until` and `below_usual` on the day
+  budget, and a `budget_below_usual` warning in money health when the budget is
+  under 60% of what a day usually costs. Payments larger than an average week, and
+  the category *Eenmalig*, count as one-offs and are left out.
+
 ### Fixed
 
 - **What if** — `bank_budget`'s `base_at_goal` left out income still to come this
