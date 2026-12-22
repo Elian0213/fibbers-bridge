@@ -9,7 +9,7 @@ this week or last week that wasn't kept is rebuilt from the transactions up to i
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
@@ -20,13 +20,23 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from ..const import BANK_MAX_PERIODS, DOMAIN
-from ..finance import classify, day_budget, fixed_costs, health, income, merchants, payday, savings
+from ..finance import (
+    classify,
+    day_budget,
+    fixed_costs,
+    health,
+    income,
+    merchants,
+    payday,
+    periods,
+    savings,
+)
 from ..finance.classify import Classified
 from ..finance.fixed_costs import Due
 from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
 from ..finance.payday import Period
-from ..finance.rules import matches_any
+from ..finance.rules import ONE_OFF_CATEGORY, matches_any
 from .config import HouseholdConfig
 from .data import FinanceData, account_names
 
@@ -211,11 +221,16 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         saved = self._savings(flows, balances, period, main, pay_rule, today)
         fixed_keys = {key for cost in costs for key in cost.keys}
         spent: dict[date, float] = {}
+        ordinary: list[tuple[date, float]] = []  # what `usual` looks at
         for _, item in pairs.values():
             if item.kind in SPEND_KINDS and item.key not in fixed_keys:
                 day = date.fromisoformat(item.tx["d"])
                 spent[day] = spent.get(day, 0.0) - item.tx["a"]
-        plan = self._plan(today, period, pay_rule, incomes, costs, dues, balances, saved, spent)
+                if item.category != ONE_OFF_CATEGORY:
+                    ordinary.append((day, -item.tx["a"]))
+        since = min((date.fromisoformat(item.tx["d"]) for _, item in pairs.values()), default=today)
+        usual = periods.usual_per_day(ordinary, bounds[:-1], since)
+        plan = self._plan(today, period, pay_rule, incomes, costs, dues, balances, saved, spent, usual)
         return HouseholdData(
             today=today,
             period=period,
@@ -251,6 +266,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             health.Inputs(
                 last_week=day_budget.kept_last_week(plan, today, data.spent),
                 today_left=data.day_budget["today"]["left"],
+                budget=plan.budget(today) or 0.0,
                 per_day=plan.budget(tomorrow) or 0.0,
                 until=plan.segment(tomorrow).end,
                 goal=data.savings["goal"],
@@ -263,6 +279,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 fixed_open_count=sum(1 for due in data.fixed_due if due.unpaid),
                 fixed_short=day_budget.shortfall(plan.inputs),
                 withdrawn=-sum(a for day, a in data.flows if a < 0 and day >= data.period.start),
+                **day_budget.usual(plan),
                 late=[health.Late(i.person, (today - i.next_date).days) for i in data.incomes if i.late],
             )
         )
@@ -278,6 +295,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         balances: dict[str, float],
         saved: dict[str, Any],
         spent: dict[date, float],
+        usual: float | None,
     ) -> day_budget.Plan:
         home = self._finance.home
         end = period.last_day(today)
@@ -306,6 +324,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             dues=tuple(dues),
             savings_needed=saved["needed_this_period"] or 0.0,
             next_period=next_period,
+            usual_per_day=usual,
             tight_below=self.config.tight_threshold,
             holiday=self._finance.holiday,
             income_known=any(i.starts for i in incomes),
@@ -373,13 +392,17 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         rule = data.main.payday if data.main else payday.PaydayRule(day=self._fallback_payday(self._members()))
         paydays = self._paydays(period, goal, rule)
         pace = savings.pace(goal, balance, data.flows, paydays, period.start, today)
-        # Nothing more spent from today: the savings, what the current accounts
-        # hold, each payday's income, less the fixed costs due until then.
-        per_payday = sum(i.amount or 0.0 for i in data.incomes)
-        due = sum(c.amount * len(c.due(today, goal.day, today)) for c in data.fixed_costs)
-        base = balance + data.plan.inputs.available + per_payday * len(paydays) - due
+        inputs = data.plan.inputs
+        normal = inputs.next_period and replace(inputs.next_period, to_savings=pace["needed_per_payday"])
+        base = day_budget.projection(
+            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
+            balance,
+            goal.day,
+            paydays,
+            payday.next_payday_after(paydays[-1] if paydays else period.next_payday, rule, self._is_holiday),
+        )
         days_left = (goal.day - today).days
-        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": money(base)}
+        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": base}
         result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)
         return result
 
@@ -422,6 +445,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                     name=name,
                     group=item.tx.get("iban") or name.lower(),
                     owner=known.person if known else None,
+                    account=account,
                 )
             )
         return out

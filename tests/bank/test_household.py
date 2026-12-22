@@ -7,7 +7,7 @@ entries (Person A at Bank A, Person B at Bank B) with the made-up household of
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import sqlite3
 
 from freezegun.api import FrozenDateTimeFactory
@@ -721,6 +721,38 @@ async def test_money_health_sensor(
     ]
 
 
+async def test_a_budget_far_below_what_is_usual(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    """Ordinary spending, a sofa, and a trip marked as one-off by hand."""
+    day = date(2026, 9, 25)
+    while day < date(2026, 12, 18):
+        fake_bank.transactions["uid-b"].append(data.raw(-300, day.isoformat(), "Clothing shop"))
+        day += timedelta(days=10)
+    fake_bank.transactions["uid-b"] += [
+        data.raw(-2500, "2026-11-28", "Furniture shop"),
+        data.raw(-290, "2026-11-29", "Travel agency"),
+    ]
+    for uid in ("uid-a", "uid-joint", "uid-b"):
+        fake_bank.balances[uid][0]["balance_amount"]["amount"] = "100.00"
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    found = await hass.services.async_call(
+        DOMAIN, "bank_transactions", {"start_date": "2026-11-29", "end_date": "2026-11-29"}, blocking=True, return_response=True
+    )
+    trip = next(t["id"] for t in found["transactions"] if t["counterparty"] == "Travel Agency")
+    await hass.services.async_call(DOMAIN, "bank_set_category", {"transaction_id": trip, "category": "eenmalig"}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    budget = hass.states.get("sensor.household_day_budget").attributes
+    # 84 days: nine times 300, the supermarkets (12 × 95, 12 × 40) and the other shops.
+    small = 9 * 300 + 60 + 12.5 + 12 * 95 + 12 * 40 + 25.4
+    assert budget["usual_per_day"] == round(small / 84, 2)
+    assert budget["below_usual"] is True and "2026-12-20" <= budget["lasts_until"] < "2027-01-24"
+    signals = hass.states.get("sensor.household_money_health").attributes["signals"]
+    signal = next(s for s in signals if s["key"] == "budget_below_usual")
+    assert signal["params"]["usual_per_day"] == budget["usual_per_day"]
+
+
 async def test_bills_a_salary_pays_in_time_need_no_advice(
     hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -783,10 +815,20 @@ async def test_budget_projects_the_household_to_the_goal_date(
     )
     goal = result["goal"]
     assert (goal["days_left"], goal["paydays_left"], goal["shortfall"]) == (187, 6, 2100)
-    # 5,000 saved + 4,480 on the current accounts + 6 × 5,300 income − 6 months of
-    # fixed costs (8,880).
-    assert goal["base_at_goal"] == 32_400
-    assert result["what_if"] == [{"per_day": 30, "projected": 26_790, "difference": 18_790}]
+    # 5,000 saved; this period 4,480 on the current accounts + 2,300 still coming in
+    # − 1,480 fixed costs; five periods of 5,300 − 1,480; on the goal date, a payday,
+    # only what that payday saves.
+    base = 5000 + 5300 + 5 * 3820 + 442.86
+    assert goal["base_at_goal"] == base
+    assert result["what_if"] == [{"per_day": 30, "projected": base - 5610, "difference": base - 5610 - 8000}]
+
+    # Spending exactly the day budget ends on the goal.
+    normal = hass.states.get("sensor.household_day_budget").attributes["next_period"]
+    free = 5300 - goal["needed_this_period"] + 5 * normal["free"]
+    exact = await hass.services.async_call(
+        DOMAIN, "bank_budget", {"per_day": [free / 187]}, blocking=True, return_response=True
+    )
+    assert exact["what_if"][0]["difference"] == pytest.approx(0, abs=0.05)
 
 
 async def test_own_accounts_elsewhere_are_not_spending(
@@ -809,7 +851,7 @@ async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_clie
     result = reply["result"]
     assert result["basis"] == "month" and len(result["columns"]) == 3
     assert result["columns"][-1]["partial"] is True
-    assert result["threshold"] == {"pct": 25.0, "min": 10.0}
+    assert result["threshold"] == {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
     first = result["rows"][0]
     assert {"category", "label", "icon", "values", "flags", "total", "average"} <= set(first)
     assert all(len(r["values"]) == 3 for r in result["rows"])

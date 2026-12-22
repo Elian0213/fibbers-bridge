@@ -295,9 +295,10 @@ async def test_budget_websocket_overrides_and_what_if(
         5,
         156,
     )
-    # Nothing more spent: the savings, the current account at the start of today
-    # and five salaries (no fixed costs found yet in one month of history).
-    base = 8_450 + 1_234.56 + 100 + 5 * 3_000
+    # Nothing more spent: the savings, the current account at the start of today,
+    # four salaries (no fixed costs found yet in one month of history) and what the
+    # payday on the goal date saves.
+    base = 8_450 + 1_234.56 + 100 + 4 * 3_000 + 1_975
     assert goal["base_at_goal"] == pytest.approx(base)
     assert budget["what_if"] == [
         {"per_day": 30, "projected": pytest.approx(base - 30 * 156), "difference": pytest.approx(base - 30 * 156 - 20_000)},
@@ -311,7 +312,7 @@ async def test_budget_websocket_overrides_and_what_if(
     ))["result"]
     for part in ("needed_this_period", "needed_per_payday"):
         assert bigger["goal"][part] == pytest.approx(goal[part] + 2000 / 6, abs=0.01)
-    assert bigger["goal"]["base_at_goal"] == goal["base_at_goal"]
+    assert bigger["goal"]["base_at_goal"] == pytest.approx(goal["base_at_goal"] + 2000 / 6, abs=0.01)
     sooner = (await ws_call(
         client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2027-02-25"}
     ))["result"]

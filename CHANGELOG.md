@@ -3,6 +3,41 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] — 2026-12-22
+
+Every number worked out again from the raw payments: the what-ifs follow the day
+budget, a bill taken from several accounts is found, and the day budget says when it
+is far below usual. Fibbers 2.6.0 shows that on the Today card.
+
+No action is needed from 0.11.0. The default keywords of an existing household are
+corrected on the first start.
+
+### Added
+
+- **Usual spending** — `usual_per_day`, `lasts_until` and `below_usual` on the day
+  budget, and a `budget_below_usual` warning in money health when the budget is
+  under 60% of what a day usually costs. Payments larger than an average week, and
+  the category *Eenmalig*, count as one-offs and are left out.
+- **Spending table** — the total row has its own option, *flag the total from*
+  (15%), and `threshold.total_pct`. Categories keep theirs (25%).
+
+### Fixed
+
+- **What if** — `bank_budget`'s `base_at_goal` left out income still to come this
+  period, and counted all income of a payday on the goal date as savings. It now
+  comes from the day budget's own incomes, fixed costs and savings: spending
+  exactly the day budget ends on the goal.
+- **Default categories** — a brand's keyword no longer catches other names that
+  start with it: Ziggo Dome, Disneyland, Disney On Ice and the Gemeentemuseum are
+  outings, a Disney Store is shopping, and `essent` and `zara` only match the whole
+  word. An existing household gets these corrections on its first start; keywords
+  you changed yourself stay as they are.
+- **Fixed costs** — a bill the same company takes from several accounts is found,
+  once per account. One that moves to another account stays one fixed cost, and a
+  cost added by hand replaces the ones found in its payments.
+- **Fixed costs** — one that wasn't paid for months is overdue once, not once per
+  missed month, in the day budget and in what-ifs.
+
 ## [0.11.0] — 2026-12-22
 
 The day budget, money health and the savings plan checked against a real month:

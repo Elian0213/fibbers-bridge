@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from custom_components.fibbers_bridge.finance import periods as p
 from custom_components.fibbers_bridge.finance.classify import Classified
@@ -86,3 +86,31 @@ def test_the_running_period_compares_with_as_many_days_of_the_previous() -> None
         "categories": {"boodschappen": -30, "hobby": -15},
     }
     assert p.comparison(classified, bounds[-1:], lambda i: False) is None
+
+
+# Four periods of 30 days; the fifth is running.
+FULL = [(date(2026, 8, 1) + timedelta(days=30 * n), date(2026, 8, 30) + timedelta(days=30 * n)) for n in range(4)]
+
+
+def _daily(amount: float) -> list[tuple[date, float]]:
+    return [(date(2026, 8, 1) + timedelta(days=n), amount) for n in range(120)]
+
+
+def test_usual_leaves_out_payments_larger_than_a_week() -> None:
+    since = date(2026, 8, 1)
+    assert p.usual_per_day(_daily(50), FULL, since) == 50
+    # 1,200 and 900 more make a week 472.50: both are one-offs, a refund of one too.
+    large = [(date(2026, 9, 10), 1200.0), (date(2026, 10, 10), 900.0), (date(2026, 10, 20), -900.0)]
+    assert p.usual_per_day(_daily(50) + large[:2], FULL, since) == 50
+    assert p.usual_per_day(_daily(50) + large, FULL, since) == 50
+    # A normal large shop stays in.
+    assert p.usual_per_day([*_daily(50), (date(2026, 9, 10), 240.0)], FULL, since) == 52
+
+
+def test_usual_needs_two_full_periods_and_looks_at_four() -> None:
+    since = date(2026, 8, 1)
+    assert p.usual_per_day(_daily(50), FULL[:1], since) is None
+    # The history starts in the third period: only the fourth is full.
+    assert p.usual_per_day(_daily(50), FULL, date(2026, 10, 2)) is None
+    older = (date(2026, 7, 2), date(2026, 7, 31))
+    assert p.usual_per_day([*_daily(50), (date(2026, 7, 5), 300.0)], [older, *FULL], older[0]) == 50

@@ -144,3 +144,25 @@ def test_split_and_slug() -> None:
     assert split("") == ()
     assert slug(" Eten & Drinken ") == "eten_drinken"
     assert slug("Hobby") == "hobby"
+
+
+@pytest.mark.parametrize(
+    ("shop", "category"),
+    [
+        ("Ziggo Services BV", "vaste_lasten"),
+        ("Ziggo Dome", "uitjes"),
+        ("ZIGGODOME AMSTERDAM", "uitjes"),
+        ("Disney Plus", "vaste_lasten"),
+        ("Disneyland Paris", "uitjes"),
+        ("Disney On Ice", "uitjes"),
+        ("Disney Store 0042", "winkelen"),
+        ("Gemeente Example", "vaste_lasten"),
+        ("Gemeentemuseum", "uitjes"),
+        ("Essent Retail Energie", "vaste_lasten"),
+        ("Essentials Store", "overig"),
+        ("ZARA 0042", "kleding"),
+        ("Hotel Zaragoza", "overig"),
+    ],
+)
+def test_a_brand_doesnt_claim_what_only_starts_like_it(shop: str, category: str) -> None:
+    assert DEFAULTS.categorize(_tx(shop)) == category

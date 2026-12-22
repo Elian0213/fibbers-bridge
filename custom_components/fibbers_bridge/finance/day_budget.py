@@ -22,7 +22,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -30,6 +30,7 @@ from .fixed_costs import Due, unpaid_total
 from .kinds import money
 
 WEEK = 7
+BELOW_USUAL = 0.6  # a budget under this share of usual spending is worth a warning
 CARRY_NOTICE = 0.1  # what yesterday's leftover or overspend moves the budget per day, of it
 HolidayName = Callable[[date], str | None]
 
@@ -78,6 +79,7 @@ class Inputs:
     dues: tuple[Due, ...] = ()  # this period's fixed-cost list
     savings_needed: float = 0.0  # still to save this period
     next_period: NextPeriod | None = None
+    usual_per_day: float | None = None  # what a day usually costs, without fixed costs
     tight_below: float = 0.0
     holiday: HolidayName = _no_holiday
     income_known: bool = True
@@ -178,6 +180,30 @@ def shortfall(inputs: Inputs) -> float:
     pays them is in, with nothing more spent; 0 when they're covered."""
     lowest = min(cash for _, cash in _cash(inputs))
     return money(max(0.0, inputs.spent_today - lowest))
+
+
+def projection(inputs: Inputs, balance: float, goal_day: date, paydays: list[date], following: date) -> float:
+    """The savings on `goal_day` when nothing is spent from today: the balance, what
+    the plan saves and what the day budget leaves free on the days before it, so
+    spending exactly that ends on the plan. `paydays` are the household's through
+    `goal_day`, `following` the one after them. Each starts a normal period, and only
+    its days before `goal_day` count: money that has to last longer isn't savings."""
+    fresh = replace(inputs, spent_today=0.0)  # what-ifs spend from the start of today
+    free = _cash(fresh, inputs.savings_needed)[-1][1]
+    if not paydays:
+        days = (goal_day - inputs.today).days
+        spread = plan(fresh)
+        free = min(0.0, free) + sum(
+            spread.budget(inputs.today + timedelta(days=n)) or 0.0 for n in range(days)
+        )
+    saved = inputs.savings_needed
+    if (normal := inputs.next_period) is not None and paydays:
+        saved += len(paydays) * normal.to_savings
+        # A late salary moves its period's start past the payday.
+        starts = [normal.start, *(day for day in [*paydays[1:], following] if day > normal.start)]
+        for start, end in zip(starts, starts[1:]):
+            free += normal.money * max(0, (min(goal_day, end) - start).days) / (end - start).days
+    return money(balance + saved + free)
 
 
 def _spread(limits: list[tuple[date, float]], start: date) -> list[Segment]:
@@ -372,6 +398,24 @@ def flow(plan: Plan) -> dict[str, Any]:
     }
 
 
+def usual(plan: Plan) -> dict[str, Any]:
+    """The budget next to what a day usually costs: when the period's free money runs
+    out at that pace (the period's last day when it lasts), and whether the budget is
+    far below it."""
+    inputs = plan.inputs
+    pace = inputs.usual_per_day
+    if not pace or not inputs.income_known:
+        return {"usual_per_day": None, "lasts_until": None, "below_usual": False}
+    left = _cash(inputs, inputs.savings_needed)[-1][1] - max(pace, inputs.spent_today)
+    # In cents: 9.0 days as a float can be 8.99….
+    lasts = 0 if left < 0 else 1 + round(left * 100) // round(pace * 100)
+    return {
+        "usual_per_day": pace,
+        "lasts_until": min(inputs.today + timedelta(days=lasts), inputs.last_day).isoformat(),
+        "below_usual": plan.segments[0].per_day < BELOW_USUAL * pace,
+    }
+
+
 def next_period(plan: Plan) -> dict[str, Any] | None:
     """A normal pay period: the next one, line by line."""
     after = plan.inputs.next_period
@@ -428,4 +472,5 @@ def view(plan: Plan, day: date, spent: Mapping[date, float]) -> dict[str, Any]:
         "explanation_params": params,
         "period_flow": flow(plan) if inputs.income_known else None,
         "next_period": next_period(plan),
+        **usual(plan),
     }

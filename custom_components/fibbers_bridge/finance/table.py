@@ -24,6 +24,7 @@ from .rules import FALLBACK_CATEGORY
 
 DEFAULT_PCT = 25.0
 DEFAULT_MIN = 10.0
+DEFAULT_TOTAL_PCT = 15.0  # categories even out in the total, so less is unusual
 
 
 @dataclass(slots=True, frozen=True)
@@ -100,9 +101,11 @@ def spending_table(
     due_months: Mapping[str, str] | None = None,
     pct: float = DEFAULT_PCT,
     minimum: float = DEFAULT_MIN,
+    total_pct: float = DEFAULT_TOTAL_PCT,
 ) -> dict[str, Any]:
     """The table over `columns`. With `due_months` (month columns only), a fixed
-    cost's payment counts in the month it was for."""
+    cost's payment counts in the month it was for. The total row is flagged from
+    `total_pct`, the others from `pct`."""
     pairs = list(pairs)
     due_months = due_months or {}
     index = {c.key: i for i, c in enumerate(columns)}
@@ -148,8 +151,8 @@ def spending_table(
     return {
         "columns": [c.as_dict() for c in columns],
         "rows": [{"category": c, **_row(v, columns, pct, minimum)} for c, v in cells.items()],
-        "total": _row(totals, columns, pct, minimum),
+        "total": _row(totals, columns, total_pct, minimum),
         "income": _row(income, columns, pct, minimum),
         "savings": savings,
-        "threshold": {"pct": pct, "min": minimum},
+        "threshold": {"pct": pct, "min": minimum, "total_pct": total_pct},
     }

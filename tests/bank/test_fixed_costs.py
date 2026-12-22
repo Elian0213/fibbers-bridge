@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from custom_components.fibbers_bridge.finance import fixed_costs as fc
 from custom_components.fibbers_bridge.finance.merchants import clean_name
 
@@ -47,18 +49,24 @@ def test_monthly_debits_are_found_and_weekly_shopping_is_not() -> None:
     assert len(landlord.keys) == 3
 
 
-def test_what_falls_due_before_the_period_ends() -> None:
-    costs = {c.name: c for c in fc.detect(debits(), data.TODAY)}
-    start, end = data.TODAY, PERIOD[1]
-    assert costs["Insurer"].due(start, end, start) == [date(2026, 12, 26)]
-    # Paid on the 19th, so the next one is January's.
-    assert costs["Phone Company"].due(start, end, start) == [date(2027, 1, 19)]
-    assert costs["Landlord"].due(start, date(2026, 12, 31), start) == []
-    # Overdue counts today, and not again later.
-    late = date(2026, 12, 30)
-    assert costs["Insurer"].due(late, end, late) == [late]
-    assert costs["Insurer"].due(date(2027, 1, 2), end, late) == []
-    assert fc.per_month(costs.values()) == 1480
+def test_a_normal_month_asks_each_cost_once() -> None:
+    assert fc.per_month(fc.detect(debits(), data.TODAY)) == 1480
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 12, 30), [(date(2026, 12, 10), "late"), (date(2027, 1, 10), "open")]),
+        # Two months overdue in one long period: only the newest is asked.
+        (date(2027, 1, 12), [(date(2027, 1, 10), "open")]),
+        (date(2027, 1, 20), [(date(2027, 1, 10), "late")]),
+    ],
+)
+def test_a_cost_not_paid_for_months_is_overdue_once(today: date, expected: list) -> None:
+    paid = [fc.Debit("k", date(2026, 9, 10), 30.0, "Gym", "gym", None)]
+    (gym,) = fc.apply([], fc.Edits(added=(fc.FixedCost("Gym", None, 10, 30.0),)), paid)
+    dues = fc.schedule([gym], paid, *PERIOD, today)
+    assert [(due.day, due.status) for due in dues] == expected
 
 
 def test_a_stopped_or_irregular_debit_is_not_fixed() -> None:
@@ -82,9 +90,10 @@ def test_edits_leave_out_rename_and_add() -> None:
     assert names == ["Club", "Energy Company", "Gym", "Insurer", "Phone Company", "Rent"]
     gym = next(c for c in costs if c.name == "Gym")
     assert (gym.owner, gym.day, gym.amount, gym.last_paid) == ("Person A", 5, 30, None)
-    assert gym.due(data.TODAY, PERIOD[1], data.TODAY) == [date(2027, 1, 5)]
     club = next(c for c in costs if c.name == "Club")
-    assert club.owner is None and club.due(data.TODAY, PERIOD[1], data.TODAY) == [date(2026, 12, 31)]
+    assert club.owner is None
+    dues = fc.schedule([gym, club], [], data.TODAY, PERIOD[1], data.TODAY)
+    assert [(due.cost.name, due.day) for due in dues] == [("Club", date(2026, 12, 31)), ("Gym", date(2027, 1, 5))]
 
 
 def test_an_added_cost_is_paid_by_debits_that_name_it() -> None:
@@ -185,3 +194,53 @@ def test_a_payment_belongs_to_the_month_it_was_for() -> None:
     cost = fc.FixedCost("Example Shop", None, 1, 10.0, date(2026, 11, 30), frozenset({"oct", "nov", "dec"}))
     assert fc.due_months([cost], found) == {"oct": "2026-10", "nov": "2026-11", "dec": "2026-12"}
     assert fc.rows([cost], [])[0]["due_month"] == "2026-12"
+
+
+def _fee(account: str, *days: str, amount: float = 4.0) -> list[fc.Debit]:
+    return [
+        fc.Debit(f"{account}:{day}", date.fromisoformat(day), amount, "Bank Fee", "bank fee", account, account)
+        for day in days
+    ]
+
+
+def _status(found: list[fc.Debit], today: date) -> list[tuple[str | None, date, str]]:
+    costs = fc.detect(found, today)
+    dues = fc.schedule(costs, found, date(2026, 11, 25), date(2026, 12, 24), today)
+    return [(due.cost.owner, due.day, due.status) for due in dues]
+
+
+THREE = [
+    *_fee("A", "2026-09-11", "2026-10-11", "2026-11-11"),
+    *_fee("B", "2026-09-12", "2026-10-12", "2026-11-12", "2026-12-12"),
+    *_fee("C", "2026-09-14", "2026-10-14", "2026-11-14", "2026-12-14"),
+]
+
+
+def test_one_company_takes_a_bill_from_each_account() -> None:
+    found = [*THREE, *_fee("A", "2026-12-11")]
+    assert [(c.owner, c.day, c.amount) for c in fc.detect(found, data.TODAY)] == [("A", 11, 4), ("B", 12, 4), ("C", 14, 4)]
+    assert [status for _, _, status in _status(found, data.TODAY)] == ["paid"] * 3
+
+
+def test_a_bill_that_moves_to_another_account_stays_one_bill() -> None:
+    # The first payment from the new account, next to two bills that stay.
+    moved = [*THREE, *_fee("D", "2026-12-11")]
+    assert _status(moved, data.TODAY) == [
+        ("D", date(2026, 12, 11), "paid"),
+        ("B", date(2026, 12, 12), "paid"),
+        ("C", date(2026, 12, 14), "paid"),
+    ]
+    # On its own, and before the payment: late where it was, not gone.
+    alone = _fee("A", "2026-09-11", "2026-10-11", "2026-11-11")
+    assert _status(alone, data.TODAY) == [("A", date(2026, 12, 11), "late")]
+    assert _status([*alone, *_fee("D", "2026-12-13")], data.TODAY) == [("D", date(2026, 12, 13), "paid")]
+    # Another amount from another account is another payment.
+    other = [*alone, *_fee("D", "2026-12-13", amount=60.0)]
+    assert _status(other, data.TODAY) == [("A", date(2026, 12, 11), "late")]
+
+
+def test_an_added_cost_replaces_the_ones_its_payments_were_found_as() -> None:
+    found = [*THREE, *_fee("A", "2026-12-11")]
+    edits = fc.Edits(added=(fc.FixedCost("Bank fee", None, 12, 12.0),))
+    (cost,) = fc.apply(fc.detect(found, data.TODAY), edits, found)
+    assert (cost.amount, cost.last_paid, len(cost.keys)) == (12, date(2026, 12, 14), 12)

@@ -63,7 +63,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    return entry.version <= 1  # refuse a newer version's entry
+    if entry.version > 1:
+        return False  # from a newer version
+    if entry.minor_version < 3:
+        if entry.data.get(CONF_KIND) == KIND_HOUSEHOLD:
+            from .household.entry import async_correct_keywords  # noqa: PLC0415
+
+            async_correct_keywords(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=3)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

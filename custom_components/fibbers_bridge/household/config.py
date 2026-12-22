@@ -35,6 +35,7 @@ from ..const import (
     OPT_SAVINGS_PATTERN,
     OPT_TABLE_MIN,
     OPT_TABLE_PCT,
+    OPT_TABLE_TOTAL_PCT,
     OPT_TIGHT_THRESHOLD,
     SUB_AMOUNT_RULE,
     SUB_CATEGORY,
@@ -69,6 +70,7 @@ class HouseholdConfig:
     savings_pattern: re.Pattern[str] = merchants.SAVINGS_RE
     table_pct: float = table.DEFAULT_PCT
     table_min: float = table.DEFAULT_MIN
+    table_total_pct: float = table.DEFAULT_TOTAL_PCT
     rules: Rules = field(default_factory=default_rules)
     brands: merchants.Brands = merchants.STORE_BRANDS
     own_ibans: str = ""  # newline separated
@@ -166,6 +168,7 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
         savings_pattern=_pattern(options.get(OPT_SAVINGS_PATTERN)),
         table_pct=float(options.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
         table_min=float(options.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
+        table_total_pct=float(options.get(OPT_TABLE_TOTAL_PCT, table.DEFAULT_TOTAL_PCT)),
         rules=_rules(_of(entry, SUB_CATEGORY), _of(entry, SUB_AMOUNT_RULE)),
         brands=merchants.brands((needle, s.title) for s in stores for needle in s.data.get("needles") or ())
         if stores

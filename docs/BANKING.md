@@ -125,7 +125,8 @@ household recomputes, without a reload and without a bank read.
 | Joint account name | Joint | What transactions and incomes call the joint account. |
 | Savings account name | Savings | Put before a savings account's letter: `Savings X`. |
 | Savings account pattern | see [savings accounts](#savings-accounts-that-arent-linked) | Finds own savings accounts in transfers. |
-| Spending table: flag from / and at least | 25 % / 10 | A cell of the spending table further than both from its row's average is flagged. |
+| Spending table: flag a category from / and at least | 25 % / 10 | A cell of the spending table further than both from the average of its row's other months is flagged. |
+| Spending table: flag the total from | 15 % | The same for a month's total, which varies less than one category. |
 
 ## Household lists
 
@@ -325,6 +326,12 @@ last is at most 45 days old. It falls due on the day of the month it was last
 paid, for the median amount. The weekly supermarket isn't one; rent, insurance
 and subscriptions are.
 
+A company that takes money from several accounts has a fixed cost per account, each
+with its own day and owner. When a bill moves to another account it stays the same
+fixed cost: a first payment from an account, a month after another account's last
+one and for about the same amount, continues that one. A cost you add yourself is
+paid from any account, and replaces the ones found in its payments.
+
 For the pay period the household makes one list of every expected payment:
 
 - `paid` when a debit came within 10 days of the expected day. Failing that, a
@@ -333,7 +340,8 @@ For the pay period the household makes one list of every expected payment:
 - `late` once the expected day is more than 3 days past without a payment.
 - `open` otherwise.
 
-A payment expected just before the period belongs to it while unpaid. The day
+A payment expected just before the period belongs to it while unpaid. A cost that
+wasn't paid for months is overdue once, for its newest payment. The day
 budget, money health and the `fixed_costs_due` / `fixed_costs_summary`
 attributes all read that list. Spending on a fixed cost is `fixed` in
 `bank_periods`; the rest is variable. Correct what's found with
@@ -370,6 +378,13 @@ budget (before the database existed, or while Home Assistant was down) is
 rebuilt: the same sum, from the transactions up to its end and the balances
 rolled back to then, with today's settings.
 
+**Usual spending.** `usual_per_day` is what a day cost over the last four full pay
+periods, without fixed costs and without one-offs, so a sofa doesn't make every day
+look expensive. A one-off is a single payment (or refund) larger than a whole
+average week of that spending, or anything in the category *Eenmalig*. With fewer
+than two full periods it isn't known. `lasts_until` is the day the free money runs
+out at that pace.
+
 **When the money runs out**, a day gets a budget of 0 and has no budget: it isn't
 "over", and its spending shows apart. Last week's budget and days over only look at
 the days that had a budget, and the money-health week signal only at days whose
@@ -386,6 +401,7 @@ any warning, else `good`.
 | Today over | warn |
 | Savings on track / behind the goal | ok / warn, bad when short by more than a quarter of the goal |
 | Fixed costs covered / open | ok / bad when a fixed cost comes before the money for it |
+| Today's budget under 60% of usual spending | warn |
 | An income late | warn, bad after a week |
 
 Whether the fixed costs are covered goes by date: what the current accounts hold,

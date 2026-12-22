@@ -165,7 +165,8 @@
           "joint_account_name": "Naam gezamenlijke rekening",
           "savings_account_name": "Naam spaarrekening",
           "savings_pattern": "Patroon voor spaarrekeningen",
-          "table_threshold_pct": "Uitgaventabel: markeren vanaf",
+          "table_threshold_pct": "Uitgaventabel: categorie markeren vanaf",
+          "table_threshold_total_pct": "Uitgaventabel: totaal markeren vanaf",
           "table_threshold_min": "Uitgaventabel: en minstens"
         },
         "data_description": {
@@ -181,6 +182,7 @@
           "savings_account_name": "Komt voor de letter van een spaarrekening: Sparen X.",
           "savings_pattern": "Reguliere expressie die eigen spaarrekeningen in overboekingen vindt; de capture groups zijn het rekeningnummer.",
           "table_threshold_pct": "Een maand die zoveel procent van het gemiddelde van de categorie afwijkt, wordt gemarkeerd.",
+          "table_threshold_total_pct": "Hetzelfde voor het totaal van een maand. Categorieën middelen daarin uit, dus het kan lager.",
           "table_threshold_min": "…en minstens dit bedrag, zodat kleine categorieën niet oplichten."
         }
       }

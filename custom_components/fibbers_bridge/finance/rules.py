@@ -16,25 +16,34 @@ import re
 from typing import Any
 
 FALLBACK_CATEGORY = "overig"
+ONE_OFF_CATEGORY = "eenmalig"
 DEFAULT_ICON = "mdi:tag-outline"
 
 # The default categories and their keywords: national chains and generic words.
 DEFAULT_CATEGORIES: dict[str, tuple[str, ...]] = {
     "betaalverzoek": ("tikkie", "betaalverzoek*", "bunq.me", "payment request*"),
     "wonen": ("huur", "hypotheek*", "vve", "woonstichting*", "woningstichting*", "woningcorporatie*", "servicekosten"),
-    "vaste_lasten": ("vattenfall*", "eneco*", "essent*", "greenchoice*", "vandebron*", "budget energie", "energiedirect*", "oxxio*", "ziggo*", "kpn*", "odido*", "t-mobile", "vodafone*", "simyo*", "lebara*", "youfone*", "netflix*", "spotify*", "disney*", "videoland*", "hbo", "apple.com/bill", "google one", "zilveren kruis", "cz", "vgz", "menzis*", "ditzo*", "ohra*", "interpolis*", "centraal beheer", "fbto*", "univé", "unive", "anwb*", "drinkwater*", "waterbedrijf*", "waterschap*", "gemeente*", "belastingen", "duo", "dienst uitvoering onderwijs", "het cak", "infomedics*"),
+    "vaste_lasten": ("vattenfall*", "eneco*", "essent", "greenchoice*", "vandebron*", "budget energie", "energiedirect*", "oxxio*", "ziggo*", "kpn*", "odido*", "t-mobile", "vodafone*", "simyo*", "lebara*", "youfone*", "netflix*", "spotify*", "disney*", "videoland*", "hbo", "apple.com/bill", "google one", "zilveren kruis", "cz", "vgz", "menzis*", "ditzo*", "ohra*", "interpolis*", "centraal beheer", "fbto*", "univé", "unive", "anwb*", "drinkwater*", "waterbedrijf*", "waterschap*", "gemeente*", "belastingen", "duo", "dienst uitvoering onderwijs", "het cak", "infomedics*"),
     "boodschappen": ("albert heijn*", "ah to go", "jumbo*", "lidl*", "aldi*", "plus", "dirk", "dekamarkt*", "nettorama*", "coop", "spar", "vomar*", "hoogvliet*", "picnic*", "ekoplaza*", "crisp", "poiesz*", "jan linders", "makro*", "sligro*", "flink", "kaufland*", "supermarkt*"),
     "bezorgd": ("thuisbezorgd*", "takeaway*", "uber eats", "deliveroo*", "just eat", "domino*", "new york pizza"),
     "eten_buiten": ("mcdonald*", "burger king", "kfc", "starbucks*", "subway*", "febo*", "restaurant*", "eetcafe*", "café", "cafe", "brasserie*", "pizzeria*", "sushi*", "lunchroom*", "bakkerij*", "catering*", "snackbar*", "cafetaria*"),
     "drogist_apotheek": ("kruidvat*", "etos*", "trekpleister*", "da drogist", "holland & barrett", "apotheek*", "pharmacy", "drogist*"),
-    "kleding": ("zara*", "h&m", "primark*", "c&a", "uniqlo*", "zalando*", "about you", "we fashion", "jack & jones", "scotch & soda", "shoeby*", "nike*", "adidas*", "vans", "van haren", "omoda*", "the sting"),
-    "winkelen": ("bol.com", "amazon*", "coolblue*", "mediamarkt*", "action", "hema", "ikea*", "blokker*", "gamma*", "praxis*", "karwei*", "hornbach*", "wehkamp*", "aliexpress*", "temu", "shein*", "kwantum*", "xenos*", "flying tiger", "intertoys*", "bruna*", "ako", "bouwmarkt*", "intratuin*", "rituals*"),
-    "uitjes": ("pathe*", "pathé", "vue", "kinepolis*", "efteling*", "walibi*", "ticketmaster*", "eventim*", "paylogic*", "ticketswap*", "see tickets", "museum*", "dierentuin*", "bowling*", "escape room*"),
+    "kleding": ("zara", "h&m", "primark*", "c&a", "uniqlo*", "zalando*", "about you", "we fashion", "jack & jones", "scotch & soda", "shoeby*", "nike*", "adidas*", "vans", "van haren", "omoda*", "the sting"),
+    "winkelen": ("bol.com", "amazon*", "coolblue*", "mediamarkt*", "action", "hema", "ikea*", "blokker*", "gamma*", "praxis*", "karwei*", "hornbach*", "wehkamp*", "aliexpress*", "temu", "shein*", "kwantum*", "xenos*", "flying tiger", "intertoys*", "bruna*", "ako", "bouwmarkt*", "intratuin*", "rituals*", "disney store*"),
+    "uitjes": ("pathe*", "pathé", "vue", "kinepolis*", "efteling*", "walibi*", "ticketmaster*", "eventim*", "paylogic*", "ticketswap*", "see tickets", "museum*", "dierentuin*", "bowling*", "escape room*", "ziggo dome*", "ziggodome*", "disneyland*", "disney on ice", "gemeentemuseum*"),
     "vervoer": ("ns", "ns*", "ns groep", "ov-chipkaart", "ovpay", "ov-pay", "translink*", "arriva*", "connexxion*", "qbuzz*", "keolis*", "shell*", "bp", "esso*", "tango", "tinq*", "texaco*", "totalenergies*", "avia", "gulf", "q-park*", "parkmobile*", "yellowbrick*", "easypark*", "parkeren*", "swapfiets*", "uber", "bolt", "felyx*", "greenwheels*", "mywheels*", "snappcar*"),
     "bankkosten": ("bankkosten", "betaalpakket*", "kosten rekening", "kosten betaalrekening", "debetrente", "rente", "bank fee*", "account fee*", "interest"),
     "eenmalig": (),
     "overig": (),
 }
+
+# What 0.12.0 corrected in the defaults, for households that already have them: a
+# brand's keyword also caught other names that start with it.
+ADDED_IN_0_12: dict[str, tuple[str, ...]] = {
+    "uitjes": ("ziggo dome*", "ziggodome*", "disneyland*", "disney on ice", "gemeentemuseum*"),
+    "winkelen": ("disney store*",),
+}
+WHOLE_WORD_SINCE_0_12 = {"essent*": "essent", "zara*": "zara"}
 
 DEFAULT_ICONS: dict[str, str] = {
     "betaalverzoek": "mdi:account-cash-outline",

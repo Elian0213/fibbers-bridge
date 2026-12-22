@@ -433,6 +433,9 @@ the same as the day budget's `period`.
 | `explanation_key`, `explanation_params` | how today's budget is worked out, see [keys](#keys-and-params) |
 | `period_flow` | until the period ends: `{until, days, bills, to_savings, free}`. `bills` is still to pay, `to_savings` still to save this period, `free` what today has left plus the budgets of the days after it. Null while no income is known |
 | `next_period` | a normal pay period, the next one: `{start, end, days, income, bills, to_savings, free, per_day}`, with a month of fixed costs and a payday's savings; null when it isn't known |
+| `usual_per_day` | what a day usually costs: spending without fixed costs and one-offs over the last four full pay periods; null with fewer than two |
+| `lasts_until` | the day `period_flow.free` runs out at that pace; the period's last day when it lasts. Null without `usual_per_day` |
+| `below_usual` | true when today's budget is under 60% of `usual_per_day` |
 | `currency` | the accounts' currency |
 | `incomes` | `[{person, kind, last_date, last_amount, next_date, amount, late, name}]` |
 | `fixed_costs` | one row per fixed cost, below |
@@ -621,6 +624,7 @@ the country has it, else in the country's own.
 | `savings_behind` | `shortfall` | warn; bad short by more than a quarter of the goal |
 | `fixed_costs_covered` | `amount` (`to_keep`) | ok: every bill can be paid on its day, with the income due by then |
 | `fixed_costs_open` | `amount` (`to_keep`), `count` (open plus late payments) | bad: a bill comes before the money for it |
+| `budget_below_usual` | `per_day` (today's budget), `usual_per_day`, `date` (`lasts_until`) | warn |
 | `income_late` | `person`, `days` | warn; bad after a week |
 
 The week signal, and the advice that follows from it, only look at days whose budget
@@ -863,7 +867,7 @@ user.
              "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
-  "threshold": {"pct": 25.0, "min": 10.0}
+  "threshold": {"pct": 25.0, "min": 10.0, "total_pct": 15.0}
 }
 ```
 
@@ -875,7 +879,7 @@ user.
   the running one.
 - A cell is `above` or `below` when it's further from its usual, the average of
   the row's other complete columns, than both `threshold.pct` percent of that
-  usual and `threshold.min`, else `normal`; one heavy month doesn't raise its own
+  usual (`threshold.total_pct` for the total row) and `threshold.min`, else `normal`; one heavy month doesn't raise its own
   usual. The partial column is always `null`. The thresholds are household
   options.
 - The income row is salary and extra income per column.
@@ -961,14 +965,17 @@ spending in the three days after the withdrawal, or null; a guess, only here.
              "days_left": 36, "late": false, "override": false, "from_salary": true},
   "goal": {"balance": 5000.0, "goal": 8000.0, "goal_date": "2027-06-25", "progress_pct": 62.5,
            "needed_this_period": 342.86, "needed_per_payday": 442.86, "paydays_left": 6, "projected_at_goal_date": 5900.0,
-           "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 32400.0},
-  "what_if": [{"per_day": 30.0, "projected": 26790.0, "difference": 18790.0}]
+           "shortfall": 2100.0, "avg_per_payday": 150.0, "days_left": 187, "base_at_goal": 29842.86},
+  "what_if": [{"per_day": 30.0, "projected": 24232.86, "difference": 16232.86}]
 }
 ```
 
 `base_at_goal` is the savings on the goal date if nothing more were spent from
-today: the savings, what the current accounts hold, each payday's income, less the
-fixed costs due until then. A what-if's `projected` is `base_at_goal − per_day ×
+today: the savings, what the plan still saves, and what the day budget leaves free
+to spend on the days before it. It uses the day budget's own incomes, fixed costs
+and savings (for this goal), so spending exactly the day budget ends on the goal. A
+pay period the goal date falls in counts for its days before that date; on a payday
+only that payday's savings do. A what-if's `projected` is `base_at_goal − per_day ×
 days_left`, and `difference` is `projected − goal`. `goal` is null without a goal
 (or a savings balance), and `what_if` empty. The fields only change this answer,
 not the options.

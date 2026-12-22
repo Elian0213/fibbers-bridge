@@ -11,6 +11,7 @@ from custom_components.fibbers_bridge.finance.day_budget import Compared
 FINE = h.Inputs(
     last_week=Compared(days=7, days_over=1, budget=140, spent=120),
     today_left=5,
+    budget=20,
     per_day=20,
     until=date(2026, 12, 30),
     goal=8000,
@@ -119,3 +120,13 @@ def test_late_income() -> None:
 def test_a_part_of_last_week_says_so() -> None:
     signal = h.last_week(replace(FINE, last_week=Compared(3, 0, 80, 55)))
     assert signal == {"level": "ok", "key": "last_week_under", "params": {"amount": 25, "days_compared": 3}}
+
+
+def test_a_budget_far_below_usual_is_a_warning() -> None:
+    result = h.evaluate(replace(FINE, below_usual=True, usual_per_day=100, lasts_until="2026-12-30"))
+    assert result["verdict"] == "almost"
+    assert result["signals"][-1] == {
+        "level": "warn",
+        "key": "budget_below_usual",
+        "params": {"per_day": 20, "usual_per_day": 100, "date": "2026-12-30"},
+    }

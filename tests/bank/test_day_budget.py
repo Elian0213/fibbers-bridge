@@ -395,3 +395,64 @@ def test_only_budgets_that_were_shown_count_for_money_health() -> None:
 def test_last_week_without_any_budget_has_nothing_to_compare() -> None:
     last = db.last_week(db.plan(INPUTS), data.TODAY, {d("2026-12-07"): 60.0})
     assert (last["days_compared"], last["budget"], last["left"], last["spent"]) == (0, None, None, 60)
+
+
+# Three normal periods after the running one, from the 19th of each month.
+PAYDAYS = [date(2027, 1, 19), date(2027, 2, 19), date(2027, 3, 19)]
+
+
+@pytest.mark.parametrize("goal_day", [date(2027, 1, 10), date(2027, 3, 18), date(2027, 3, 19), date(2027, 3, 20)])
+def test_spending_the_day_budget_ends_on_the_plan(goal_day: date) -> None:
+    """Before any payday, the day before one, on it and the day after."""
+    paydays = [day for day in PAYDAYS if day <= goal_day]
+    normal = db.NextPeriod(PAYDAYS[0], date(2027, 2, 18), income=3000, bills=1000, to_savings=140)
+    dues = (_bill("2027-01-05", 100),)
+    inputs = _until_18_jan(900, (ALLOWANCE,), dues=dues, savings_needed=50, spent_today=30, next_period=normal)
+    base = db.projection(inputs, 5000, goal_day, paydays, date(2027, 4, 19))
+
+    budgets = dict(zip((data.TODAY + timedelta(days=n) for n in range(30)), _budgets(db.plan(db.Inputs(**{**_fields(inputs), "spent_today": 0})))))
+    for start, end in zip(paydays, [*paydays[1:], date(2027, 4, 19)]):
+        days = (end - start).days
+        budgets |= {start + timedelta(days=n): (3000 - 1000 - 140) / days for n in range(days)}
+    spent = sum(budget for day, budget in budgets.items() if day < goal_day)
+    assert base - spent == pytest.approx(5000 + 50 + 140 * len(paydays), abs=0.2)
+
+
+def test_the_projection_says_when_the_money_isnt_there() -> None:
+    """600 of bills on 100, and normal periods 200 short of what they should save."""
+    normal = db.NextPeriod(PAYDAYS[0], date(2027, 2, 18), income=1000, bills=900, to_savings=300)
+    inputs = _until_18_jan(100, dues=(_bill("2027-01-05", 600),), next_period=normal)
+    assert db.projection(inputs, 5000, date(2027, 1, 10), [], PAYDAYS[0]) == 4500
+    # The payday on the goal date only saves; the period before it came 200 short.
+    assert db.projection(inputs, 5000, PAYDAYS[1], PAYDAYS[:2], PAYDAYS[2]) == 5000 - 500 + 2 * 300 - 200
+
+
+def test_the_projection_with_a_salary_that_is_months_late() -> None:
+    normal = db.NextPeriod(date(2026, 12, 21), date(2027, 1, 24), income=1000, bills=300, to_savings=0)
+    late = db.Inputs(data.TODAY, 100, 0, date(2026, 9, 25), data.TODAY, (), next_period=normal)
+    paydays = [date(2026, 10, 25), date(2026, 11, 25), date(2027, 1, 25)]
+    # The running period's 100 and the 35 days from tomorrow to 25 January.
+    assert db.projection(late, 5000, date(2027, 1, 25), paydays, date(2027, 2, 25)) == 5000 + 100 + 700
+
+
+@pytest.mark.parametrize(
+    ("available", "spent", "runs_out", "below"),
+    [
+        (1000, 0, date(2026, 12, 30), True),  # ten days of 100
+        (1050, 0, date(2026, 12, 30), True),
+        (1000, 300, date(2026, 12, 28), True),  # 700 left after today
+        (50, 0, data.TODAY, True),
+        (1790, 0, date(2027, 1, 6), True),  # 59.67 a day
+        (1800, 0, date(2027, 1, 7), False),  # 60 a day is 60% of usual
+        (9000, 0, date(2027, 1, 18), False),  # longer than the period
+    ],
+)
+def test_how_long_the_money_lasts_at_the_usual_pace(available: float, spent: float, runs_out: date, below: bool) -> None:
+    plan = db.plan(_until_18_jan(available, spent_today=spent, usual_per_day=100))
+    assert db.usual(plan) == {"usual_per_day": 100, "lasts_until": runs_out.isoformat(), "below_usual": below}
+
+
+def test_nothing_usual_known_yet() -> None:
+    nothing = {"usual_per_day": None, "lasts_until": None, "below_usual": False}
+    assert db.usual(db.plan(_until_18_jan(1000))) == nothing
+    assert db.usual(db.plan(_until_18_jan(1000, usual_per_day=100, income_known=False))) == nothing

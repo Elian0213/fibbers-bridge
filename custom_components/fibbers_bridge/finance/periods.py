@@ -4,7 +4,8 @@ One row per salary-to-salary period, with what came in, what the fixed costs
 took, what was spent besides, what went into savings, and the spending per
 category. Refunds count against the category they came back to. Earlier periods
 also show the same figures for the first days only, as many as the running
-period has had, so the running period compares like with like.
+period has had, so the running period compares like with like. `usual_per_day` is
+what an ordinary day of the last full periods cost.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -19,6 +20,27 @@ from typing import Any
 
 from .classify import Classified
 from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
+
+USUAL_PERIODS = 4  # the full periods "usual" looks at
+MIN_USUAL_PERIODS = 2
+WEEK = 7
+
+
+def usual_per_day(
+    payments: Iterable[tuple[date, float]], full: list[tuple[date, date]], since: date
+) -> float | None:
+    """Spending per day over the last full periods, without one-offs: a payment (or
+    refund) larger than a whole average week. `payments` are `(day, amount)` without
+    fixed costs, spending positive; None with fewer than two periods since the
+    history starts."""
+    recent = [bounds for bounds in full if bounds[0] >= since][-USUAL_PERIODS:]
+    if len(recent) < MIN_USUAL_PERIODS:
+        return None
+    start, end = recent[0][0], recent[-1][1]
+    days = (end - start).days + 1
+    amounts = [amount for day, amount in payments if start <= day <= end]
+    week = WEEK * sum(amounts) / days
+    return money(sum(amount for amount in amounts if abs(amount) <= week) / days)
 
 
 def _day(item: Classified) -> date:

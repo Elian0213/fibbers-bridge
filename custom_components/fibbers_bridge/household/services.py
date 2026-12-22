@@ -162,6 +162,7 @@ async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Co
         due_months=home.due_months if by_month and data["month_basis"] == "due" else None,
         pct=settings.table_pct,
         minimum=settings.table_min,
+        total_pct=settings.table_total_pct,
     )
     for row in result["rows"]:
         category = settings.rules.category(row["category"])
