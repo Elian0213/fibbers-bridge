@@ -307,7 +307,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | Entity | State | Attributes |
 | --- | --- | --- |
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
-| `sensor.bank_extra_inkomen` | extra income since setup (only goes up) | — |
+| `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
 | `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error` |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |

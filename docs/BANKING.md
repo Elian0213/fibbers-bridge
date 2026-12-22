@@ -295,6 +295,12 @@ an allowance. For each, the bridge finds the payments, the last date and amount,
 and the next expected date and amount (the last one or the median of the last
 six). An income whose expected day passed without it is *late*.
 
+A payment counts for one person. On a joint account that two banks link, one that
+both persons' keywords match goes to the longest keyword, then to the person who
+has no salary on an account of their own, then to the first bank. When both
+salaries come in there, use the employers' names. Extra income on such an account
+counts at the bank that was added first.
+
 Allowances nobody configured are found by themselves: monthly payments from the
 Belastingdienst into a personal or the joint current account (zorgtoeslag,
 huurtoeslag, kinderopvangtoeslag, kindgebonden budget, voorlopige teruggaaf; any

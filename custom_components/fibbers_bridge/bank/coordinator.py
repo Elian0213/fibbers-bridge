@@ -72,7 +72,7 @@ from ..finance.household import Member, account_key, account_label, account_tail
 from ..finance.kinds import DEFAULT_CURRENCY
 from ..finance.rules import matches_any, split
 from ..household.config import HouseholdConfig
-from ..household.data import FinanceData, account_names
+from ..household.data import FinanceData, account_names, counting_bank
 from .api import (
     MAX_TRANSACTION_PAGES,
     EnableBankingAuthError,
@@ -488,17 +488,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return complete
 
     def _count_extra_income(self) -> None:
-        """Add newly seen extra income to the running total; take back cancelled ones."""
+        """Add newly seen extra income to the running total; take back cancelled ones.
+        On an account another bank counts, it's seen for 0: the total stays what it
+        was, and nothing old is added should this bank take the account over."""
         extra = self._cache["extra_income"]
         seen: dict[str, list[Any]] = extra.setdefault("seen", {})
         total = float(extra.get("total", 0))
         for key in self._cancelled & seen.keys():
             total -= seen.pop(key)[1]
-        for _, item in self._classified():
+        counted = {a for a in self._account_keys if counting_bank(self.hass, a) == self.config_entry.entry_id}
+        for account, item in self._classified():
             key = item.key
             if item.kind == "extra_income" and item.tx["d"] >= extra["since"] and key not in seen:
-                seen[key] = [item.tx["d"], item.tx["a"]]
-                total += item.tx["a"]
+                amount = item.tx["a"] if account in counted else 0.0
+                seen[key] = [item.tx["d"], amount]
+                total += amount
         extra["total"] = round(total, 2)
         cutoff = (dt_util.now().date() - timedelta(days=BANK_HISTORY_DAYS)).isoformat()
         extra["seen"] = {k: v for k, v in seen.items() if v[0] >= cutoff}

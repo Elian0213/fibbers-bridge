@@ -164,7 +164,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         last = today.isoformat() if as_of else "9999"
 
         pairs: dict[str, tuple[str, Classified]] = {}
-        incomes: list[income.Income] = []
+        received: list[tuple[income.IncomeRule, dict[str, dict[str, Any]]]] = []
         balances: dict[str, float] = {}
         currency = DEFAULT_CURRENCY
         for member in members:
@@ -178,11 +178,14 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 later = sum(tx["a"] for tx in member.stored(account).values() if tx["d"] > last)
                 balances.setdefault(account, money(amount - later))
                 currency = unit
-            received = [item.tx for _, item in view.pairs if item.kind in INCOME_KINDS and item.tx["d"] <= last]
-            for rule in member.income_rules:
-                if (found := income.expected(rule, received, today, self._is_holiday)) is not None:
-                    incomes.append(found)
+            came_in = {i.key: i.tx for _, i in view.pairs if i.kind in INCOME_KINDS and i.tx["d"] <= last}
+            received += [(rule, came_in) for rule in member.income_rules]
 
+        incomes = [
+            found
+            for (rule, _), payments in zip(received, income.assign(received))
+            if (found := income.expected(rule, payments, today, self._is_holiday)) is not None
+        ]
         home = self._finance.home
         amounts = {
             home.owner(account): bank.income_amount

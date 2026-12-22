@@ -19,8 +19,8 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util.hass_dict import HassKey
 
 from ..bank.store import FILENAME, TransactionStore
-from ..const import CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
-from ..finance.household import Household, build
+from ..const import CONF_ACCOUNTS, CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
+from ..finance.household import Household, account_key, build
 from ..finance.merchants import masked_number
 from ..finance.payday import Period
 from ..finance.redact import mask_iban
@@ -97,6 +97,19 @@ def entries_of(hass: HomeAssistant, kind: str) -> list[ConfigEntry]:
 
 def bank_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     return entries_of(hass, KIND_BANK)
+
+
+def counting_bank(hass: HomeAssistant, account: str) -> str | None:
+    """The entry that counts an account several banks link: the oldest one that has
+    it. Goes by the config entries, so it doesn't depend on which loads first."""
+    return next(
+        (
+            entry.entry_id
+            for entry in bank_entries(hass)
+            if entry.disabled_by is None and account in {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []}
+        ),
+        None,
+    )
 
 
 def household_entry(hass: HomeAssistant) -> ConfigEntry | None:

@@ -82,6 +82,23 @@ def test_allowance_has_its_own_day_without_a_shift() -> None:
     assert allowance.next_date == date(2027, 1, 15)
 
 
+def _salary(day: str, shop: str) -> dict:
+    return {"d": day, "a": 2000.0, "shop": shop, "text": "Salary"}
+
+
+def test_a_payment_two_rules_match_belongs_to_one() -> None:
+    first, second = inc.IncomeRule("Person A", ("salary",)), inc.IncomeRule("Person B", ("salary",))
+    joint = {"joint:1": _salary("2026-11-25", "Employer B"), "joint:2": _salary("2026-12-24", "Employer B")}
+    own = {"a:1": _salary("2026-11-20", "Employer A")}
+    # Equal keywords: the person without a salary of their own, else the first.
+    assert inc.assign([(first, {**own, **joint}), (second, joint)]) == [[*own.values()], [*joint.values()]]
+    assert inc.assign([(first, joint), (second, joint)]) == [[*joint.values()], []]
+    # The longest keyword wins, whoever comes first and whatever they have.
+    named = inc.IncomeRule("Person B", ("salary", "employer b"))
+    other = {"b:1": _salary("2026-12-01", "Employer C")}
+    assert inc.assign([(first, joint), (named, {**other, **joint})]) == [[], [*joint.values(), *other.values()]]
+
+
 def test_not_seen_yet_predicts_from_today() -> None:
     nothing = inc.expected(RULE_A, [], data.TODAY, holiday)
     assert nothing.starts == () and nothing.amount is None

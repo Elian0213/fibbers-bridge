@@ -87,6 +87,12 @@ def haystack(tx: Mapping[str, Any]) -> str:
     return f"{tx.get('shop') or ''} {tx.get('text') or ''}".lower().replace("*", " ")
 
 
+def longest_match(tx: Mapping[str, Any], keywords: Iterable[str]) -> int:
+    """The length of the longest keyword that matches; 0 when none does."""
+    text = haystack(tx)
+    return max((len(k.rstrip("*")) for k in keywords if keyword_pattern(k).search(text)), default=0)
+
+
 def matches_any(tx: Mapping[str, Any], keywords: Iterable[str]) -> bool:
     text = haystack(tx)
     return any(keyword_pattern(k).search(text) for k in keywords)

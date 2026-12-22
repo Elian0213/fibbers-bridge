@@ -12,6 +12,9 @@ payments from the Belastingdienst (zorgtoeslag, huurtoeslag, …), one per accou
 owner and kind, expected on the median day they came on. A back payment (by its
 description) never sets the amount to expect of an allowance.
 
+An account two banks link brings its payments to both: `assign` gives each payment
+to one rule, so it's one income.
+
 The household's pay period runs from the main earner's salary.
 
 No Home Assistant imports; unit-tested directly.
@@ -19,7 +22,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from statistics import median
@@ -38,7 +41,7 @@ from .payday import (
     predicted_payday,
     salary_starts,
 )
-from .rules import matches_any
+from .rules import longest_match, matches_any
 
 KINDS = ("salary", "allowance")
 AMOUNTS = ("last", "median")
@@ -136,6 +139,26 @@ def _next_amount(amounts: list[float], how: str) -> float | None:
     if not amounts:
         return None
     return money(median(amounts[-MEDIAN_OF:]) if how == "median" else amounts[-1])
+
+
+def assign(
+    received: Sequence[tuple[IncomeRule, Mapping[str, Mapping[str, Any]]]],
+) -> list[list[Mapping[str, Any]]]:
+    """The payments each rule gets, from what its bank received by transaction key.
+
+    One that several rules match goes to the longest keyword, then to a rule that
+    has none to itself, then to the first."""
+    matches: dict[str, dict[int, int]] = {}  # transaction key → {rule: match length}
+    for index, (rule, payments) in enumerate(received):
+        for key, tx in payments.items():
+            if tx["a"] > 0 and (length := longest_match(tx, rule.keywords)):
+                matches.setdefault(key, {})[index] = length
+    has_own = {index for found in matches.values() if len(found) == 1 for index in found}
+    out: list[list[Mapping[str, Any]]] = [[] for _ in received]
+    for key, found in matches.items():
+        winner = min(found, key=lambda index: (-found[index], index in has_own, index))
+        out[winner].append(received[winner][1][key])
+    return out
 
 
 def expected(

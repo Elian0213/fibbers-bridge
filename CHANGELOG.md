@@ -52,6 +52,11 @@ All notable changes to this project are documented here. This project adheres to
 - **`bank_transactions`** — without `entry_id`, a joint account linked through two
   banks returned each payment twice. Every `id` now comes back once, and `limit`,
   `before` and `has_more` count it once.
+- **A joint account linked through two banks** no longer makes one salary two expected
+  incomes when both people's keywords match it: it goes to the longest keyword,
+  then to the person without a salary on their own account, then to the first bank.
+- **Extra income** on such an account counts at one bank, the one added first. What
+  was counted twice before stays in the totals; only new payments change.
 - **Actions** — `bank_budget`, `bank_set_savings_account` and `bank_add_rule` offered
   a *Bank* field in Developer Tools that they refuse. It's gone.
 - **Day budget** — the days after today no longer also get what today leaves

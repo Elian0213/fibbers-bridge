@@ -543,6 +543,91 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
     }
 
 
+def _share_joint_account(hass: HomeAssistant, entries) -> None:
+    """Person B's bank links the joint account too."""
+    b = entries[1]
+    hass.config_entries.async_update_entry(b, data={**b.data, "accounts": [data.ACCOUNT_B, data.ACCOUNT_JOINT]})
+
+
+@pytest.mark.parametrize(
+    ("own_salary", "expected"),
+    [(False, [("Person A", 2000), ("Person B", None)]), (True, [("Person A", 3000), ("Person B", 2000)])],
+)
+async def test_a_salary_on_the_shared_account_is_one_income(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory, own_salary: bool, expected: list
+) -> None:
+    """Both rules look for "salary", with one paid into the joint account. It's the
+    one of the person who has none on an account of their own, else the first's."""
+    _share_joint_account(hass, entries)
+    for entry in entries:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "income_match": "salary"})
+    if not own_salary:
+        fake_bank.transactions["uid-a"] = []
+    fake_bank.transactions["uid-b"] = []
+    fake_bank.transactions["uid-joint"] += [data.raw(2000, d, "Employer B", text="Salary") for d in data.SALARY_B]
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    salaries = [(i.person, i.amount) for i in _household(hass).incomes if i.kind == "salary"]
+    assert salaries == expected
+
+
+async def test_extra_income_on_the_shared_account_counts_at_one_bank(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    _share_joint_account(hass, entries)
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+
+    async def read(day: str) -> tuple[float, float]:
+        """Both banks read, the second one first."""
+        freezer.move_to(f"{day}T12:00:00+01:00")
+        for entry in reversed(entries):
+            await entry.runtime_data.async_force_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return tuple(e.runtime_data.data.extra_income_total for e in entries)
+
+    fake_bank.transactions["uid-joint"].append(data.raw(40, "2026-12-21", "Stranger", ref="gift"))
+    fake_bank.transactions["uid-b"].append(data.raw(5, "2026-12-21", "Stranger", ref="own"))
+    assert await read("2026-12-21") == (40, 5)
+    # Also after a restart that loads the second bank first.
+    for entry in entries:
+        await hass.config_entries.async_unload(entry.entry_id)
+    for entry in reversed(entries):
+        await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    fake_bank.transactions["uid-joint"].append(data.raw(30, "2026-12-22", "Stranger", ref="gift 2"))
+    assert await read("2026-12-22") == (70, 5)
+
+    # Without the first bank the second counts what comes in from then on.
+    await hass.config_entries.async_remove("entry-a")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    fake_bank.transactions["uid-joint"].append(data.raw(20, "2026-12-23", "Stranger", ref="gift 3"))
+    freezer.move_to("2026-12-23T12:00:00+01:00")
+    await entries[1].runtime_data.async_force_refresh()
+    assert entries[1].runtime_data.data.extra_income_total == 25
+
+
+async def test_extra_income_counted_twice_before_stays(
+    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
+) -> None:
+    """A total from when both banks counted it doesn't drop; a cancelled payment
+    still comes off where it was counted."""
+    _share_joint_account(hass, entries)
+    gift = data.raw(40, "2026-12-19", "Stranger", ref="gift")
+    fake_bank.transactions["uid-joint"].append(gift)
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    bank = entries[1].runtime_data
+    bank._cache["extra_income"].update(total=40.0, seen={"hash-joint:id:gift": ["2026-12-19", 40.0]})
+    freezer.move_to("2026-12-21T12:00:00+01:00")
+    await bank.async_force_refresh()
+    assert bank.data.extra_income_total == 40
+    gift["status"] = "CNCL"
+    freezer.move_to("2026-12-22T12:00:00+01:00")
+    await bank.async_force_refresh()
+    assert bank.data.extra_income_total == 0
+
+
 def _zorgtoeslag(fake) -> None:
     fake.transactions["uid-joint"] += [
         data.raw(123, d, "Belastingdienst", text="Zorgtoeslag 2026")
