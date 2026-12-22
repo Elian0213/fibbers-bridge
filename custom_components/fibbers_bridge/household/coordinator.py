@@ -35,7 +35,6 @@ from ..finance import (
     payday,
     periods,
     preview,
-    query,
     questions,
     savings,
     table,
@@ -46,7 +45,7 @@ from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
 from ..finance.payday import Period
 from ..finance.questions import Question
-from ..finance.rules import FALLBACK_CATEGORY, ONE_OFF_CATEGORY, matches_any
+from ..finance.rules import ONE_OFF_CATEGORY, matches_any
 from ..finance.savings import Choice, Standing
 from .config import HouseholdConfig
 from .data import FinanceData, account_names, bank_entries
@@ -54,8 +53,7 @@ from .data import FinanceData, account_names, bank_entries
 if TYPE_CHECKING:
     from ..bank.coordinator import BankCoordinator
 
-# What the questions card asks a category for.
-SHOPS_WITHOUT_CATEGORY = {"range": {"months": 3}, "categories": [FALLBACK_CATEGORY], "group_by": ["shop"]}
+QUESTION_MONTHS = 3  # how far back a payment or a shop without a category is asked about
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +88,7 @@ class HouseholdData:
     lines: dict[str, calculation.LineId] = field(default_factory=dict)  # payment key → its line in the calculation
     day_budget: dict[str, Any] = field(default_factory=dict)  # day_budget.view
     health: dict[str, Any] = field(default_factory=dict)
-    questions: list[Question] = field(default_factory=list)  # accounts that may be the household's own
+    questions: list[Question] = field(default_factory=list)  # every open one, the most pressing kind first
     categories: dict[str, dict[str, Any]] = field(default_factory=dict)  # this period, per category
 
     @property
@@ -105,7 +103,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} household", update_interval=None)
         self._finance = data
         self._choice: Choice | None = None  # the last amount chosen to save
-        self._not_own: set[str] = set()  # the accounts someone said aren't the household's
+        self._declined: set[str] = set()  # the questions someone answered with no
         self._history: dict[date, float] = {}  # the day budget as it was
         self._rebuilt: dict[date, float] = {}  # days without one kept, worked out afterwards
         self._rebuilt_for: tuple[Any, ...] = ()
@@ -124,7 +122,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         stored = await self._finance.db.async_budgets()
         self._history = {date.fromisoformat(day): budget for day, budget in stored.items()}
         self._basis = await self._finance.db.async_budget_basis()
-        self._not_own = await self._finance.db.async_not_own()
+        self._declined = await self._finance.db.async_declined()
         if (choice := await self._finance.db.async_savings_choice()) is not None:
             self._choice = Choice(date.fromisoformat(choice[0]), choice[1])
 
@@ -148,10 +146,10 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             await self._finance.db.async_set_savings_choice((start.isoformat(), self._choice.target))
         self.async_recompute()
 
-    async def async_not_own(self, question: str) -> None:
-        """Someone said this account isn't the household's: don't ask again."""
-        self._not_own.add(question)
-        await self._finance.db.async_add_not_own(question)
+    async def async_decline(self, question: str) -> None:
+        """Someone answered this question with no: don't ask again."""
+        self._declined.add(question)
+        await self._finance.db.async_decline(question)
         self.async_recompute()
 
     @callback
@@ -247,7 +245,10 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         data.savings["outlook"] = self._outlook(data)
         data.health = self._health(data)
         data.categories = self._categories(data)
-        data.questions = questions.own_accounts((item for _, item in data.pairs), self._not_own)
+        data.questions = self._questions(data)
+        data.day_budget["income_check"] = next(
+            ({"question": asked.id, "person": asked.person} for asked in data.questions if asked.kind == "salary"), None
+        )
         data.day_budget["insights"] = self._insights(data)
         return data
 
@@ -428,9 +429,26 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             row["icon"] = category.icon if category else None
         return result
 
+    def _questions(self, data: HouseholdData) -> list[Question]:
+        since = table.month_columns(data.today, QUESTION_MONTHS)[0].start
+        salaries = {i.person: i for i in data.incomes if i.kind == "salary"}
+        awaited = [
+            questions.Awaited(member.config_entry.entry_id, salaries[member.person], tuple(i for _, i in member.view.pairs))
+            for member in self._members()
+            if member.view is not None and member.person in salaries
+        ]
+        items = [item for _, item in data.pairs]
+        own = questions.own_accounts(items, self._declined)
+        asked = {key for question in own for key in question.keys}
+        return [
+            *questions.salaries(awaited, self._declined),
+            *own,
+            *questions.one_offs(items, data.fixed_paid, since, self._declined),
+            *questions.shops((item for item in items if item.key not in asked), since),
+        ]
+
     def _insights(self, data: HouseholdData) -> dict[str, Any] | None:
         today, inputs = data.today, data.plan.inputs
-        shops = query.run(data.pairs, SHOPS_WITHOUT_CATEGORY, data.bounds, query.QueryRules(today, self.config.brands))
         return insights.evaluate(
             insights.Inputs(
                 today=today,
@@ -446,7 +464,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 short=day_budget.shortfall(inputs),
                 table=self.spending_table(data, data.months[-2:], by_month=True, due=True),
                 so_far=table.so_far(data.pairs, data.months, data.since, data.fixed_paid),
-                questions=len(data.questions) + len(shops["rows"]),
+                questions=len(data.questions[: questions.MAX_QUESTIONS]),
             )
         )
 

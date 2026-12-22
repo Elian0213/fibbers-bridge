@@ -220,19 +220,19 @@ class TransactionStore:
             if choice is not None:
                 self._db.execute("INSERT INTO savings_choice (period_start, target) VALUES (?, ?)", choice)
 
-    # --- accounts that aren't the household's -------------------------------------------
+    # --- questions answered with no ----------------------------------------------------
 
-    async def async_not_own(self) -> set[str]:
-        """The ids of the questions answered with no."""
-        return await self._run(self._not_own)
+    async def async_declined(self) -> set[str]:
+        """Their ids. The table is named after the first kind there was."""
+        return await self._run(self._declined)
 
-    def _not_own(self) -> set[str]:
+    def _declined(self) -> set[str]:
         return {row["id"] for row in self._db.execute("SELECT id FROM not_own")}
 
-    async def async_add_not_own(self, question: str) -> None:
-        await self._run(self._add_not_own, question)
+    async def async_decline(self, question: str) -> None:
+        await self._run(self._decline, question)
 
-    def _add_not_own(self, question: str) -> None:
+    def _decline(self, question: str) -> None:
         with self._db:
             self._db.execute("INSERT OR REPLACE INTO not_own (id) VALUES (?)", (question,))
 

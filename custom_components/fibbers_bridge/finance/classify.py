@@ -162,7 +162,7 @@ REFUND_DAYS = 120  # a refund comes from a counterparty paid within this many da
 REVERSAL_DAYS = 7  # or reverses a payment of the same amount this recently
 
 
-def _counterparty(tx: Mapping[str, Any]) -> str:
+def counterparty(tx: Mapping[str, Any]) -> str:
     return tx.get("iban") or clean_name(tx.get("shop")).lower()
 
 
@@ -172,7 +172,7 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
     for item in items:
         if item.kind == "spend":
             day = date.fromisoformat(item.tx["d"])
-            paid.setdefault(_counterparty(item.tx), []).append(day)
+            paid.setdefault(counterparty(item.tx), []).append(day)
             amounts.setdefault(money(-item.tx["a"]), []).append(day)
     out = []
     for item in items:
@@ -180,7 +180,7 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
             out.append(item)
             continue
         day = date.fromisoformat(item.tx["d"])
-        same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(_counterparty(item.tx), ()))
+        same_party = any(0 <= (day - d).days <= REFUND_DAYS for d in paid.get(counterparty(item.tx), ()))
         reversal = any(0 <= (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
         out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
     return out

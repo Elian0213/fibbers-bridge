@@ -75,13 +75,10 @@ async def test_how_it_is_going(hass: HomeAssistant, household) -> None:
     assert [day["within"] for day in found["days"]] == [False, False, True, True, True, True, False]
     # Nothing was saved in March yet and more than usual is spent, but February was cheap.
     assert [line["kind"] for line in found["good"]] == ["month_less"]
-    # The shops the questions card asks about; the phone bill of the 1st isn't late yet.
+    # The phone bill of the 1st isn't late yet.
     (asked,) = [line for line in found["watch"] if line["kind"] == "questions"]
-    shops = await hass.services.async_call(
-        DOMAIN, "bank_query", {"range": {"months": 3}, "categories": ["overig"], "group_by": ["shop"]},
-        blocking=True, return_response=True,
-    )  # fmt: skip
-    assert asked["params"]["count"] == len(shops["rows"]) > 0
+    open_ones = await hass.services.async_call(DOMAIN, "bank_questions", {}, blocking=True, return_response=True)
+    assert asked["params"]["count"] == len(open_ones["questions"]) > 0
 
 
 async def test_a_month_is_spent_saved_or_left(hass: HomeAssistant, household, hass_ws_client) -> None:

@@ -381,6 +381,24 @@
           "description": "Hoeveel, tot 13 (standaard 6)."
         }
       }
+    },
+    "bank_questions": {
+      "name": "Vragen",
+      "description": "Wat alleen je huishouden weet, hooguit tien: of een betaling iemands salaris is, of een rekening van jullie is, of een betaling eenmalig is en bij welke categorie een winkel hoort."
+    },
+    "bank_answer_question": {
+      "name": "Vraag beantwoorden",
+      "description": "Ja voegt het trefwoord van het salaris, de eigen rekening of de categorie eenmalig toe. Nee wordt onthouden.",
+      "fields": {
+        "question": {
+          "name": "Vraag",
+          "description": "De id uit bank_questions."
+        },
+        "yes": {
+          "name": "Ja",
+          "description": "Aan: ja. Uit: nee."
+        }
+      }
     }
   },
   "exceptions": {
@@ -491,6 +509,9 @@
     },
     "no_question": {
       "message": "Er is geen open vraag {id}."
+    },
+    "not_yes_or_no": {
+      "message": "Vraag {id} vraagt om een categorie, niet om ja of nee."
     }
   },
   "config_subentries": {

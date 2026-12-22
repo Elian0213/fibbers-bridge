@@ -559,7 +559,7 @@
         },
         "question": {
           "name": "Question",
-          "description": "Only the payments behind this question, by its id from bank_account_questions."
+          "description": "Only the payments behind this question, by its id from bank_questions."
         }
       }
     },
@@ -746,6 +746,24 @@
         "name": {
           "name": "Name",
           "description": "The new name; empty for the default."
+        }
+      }
+    },
+    "bank_questions": {
+      "name": "Questions",
+      "description": "What only your household knows, at most ten: whether a payment is someone's salary, an account is your own, a payment is a one-off, and which category a shop belongs to."
+    },
+    "bank_answer_question": {
+      "name": "Answer a question",
+      "description": "Yes adds the salary's keyword, your own account or the one-off category. No is remembered.",
+      "fields": {
+        "question": {
+          "name": "Question",
+          "description": "Its id from bank_questions."
+        },
+        "yes": {
+          "name": "Yes",
+          "description": "On: yes. Off: no."
         }
       }
     },
@@ -1101,6 +1119,9 @@
     },
     "no_question": {
       "message": "There is no open question {id}."
+    },
+    "not_yes_or_no": {
+      "message": "Question {id} asks for a category, not for yes or no."
     }
   },
   "config_subentries": {

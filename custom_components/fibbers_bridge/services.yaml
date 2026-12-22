@@ -639,6 +639,19 @@ bank_rename_savings_account:
       selector:
         text:
 
+bank_questions:
+
+bank_answer_question:
+  fields:
+    question:
+      required: true
+      selector:
+        text:
+    "yes":
+      required: true
+      selector:
+        boolean:
+
 bank_account_questions:
 
 bank_answer_account_question:

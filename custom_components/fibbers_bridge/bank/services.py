@@ -19,7 +19,7 @@ from ..finance import transactions as txview
 from ..finance.calculation import LINES, LineId
 from ..finance.household import account_key, account_label
 from ..household.data import loaded_banks, loaded_household
-from ..household.services import account_question
+from ..household.services import open_question
 
 _FILTER_FIELDS = {
     vol.Optional("search"): cv.string,
@@ -69,7 +69,7 @@ def _behind(hass: HomeAssistant, data: dict[str, Any]) -> set[str] | None:
     when neither is asked."""
     ids = None
     if "question" in data:
-        ids = {txview.item_id(key) for key in account_question(hass, data["question"]).keys}
+        ids = {txview.item_id(key) for key in open_question(hass, data["question"]).keys}
     if "line" not in data:
         return ids
 

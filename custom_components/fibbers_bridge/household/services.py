@@ -19,16 +19,18 @@ from ..const import (
     BANK_HISTORY_DAYS,
     BANK_MAX_PERIODS,
     DOMAIN,
+    OPT_INCOME_MATCH,
     OPT_SAVINGS_ACCOUNT,
     SUB_CATEGORY,
     SUB_OWN_ACCOUNT,
     SUB_SAVINGS_ACCOUNT,
 )
 from ..finance import query, savings, table
+from ..finance.classify import DEFAULT_SALARY_KEYWORDS
 from ..finance.kinds import KINDS
 from ..finance.periods import comparison, periods_table
-from ..finance.questions import Question
-from ..finance.rules import DEFAULT_CATEGORIES, slug
+from ..finance.questions import MAX_QUESTIONS, Question
+from ..finance.rules import DEFAULT_CATEGORIES, ONE_OFF_CATEGORY, slug
 from .data import (
     async_finance,
     async_rebuild_home,
@@ -87,6 +89,7 @@ _TABLE_FIELDS = {
 }
 _RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
 _ANSWER_FIELDS = {vol.Required("question"): cv.string, vol.Required("own"): cv.boolean}
+_ANSWER_QUESTION_FIELDS = {vol.Required("question"): cv.string, vol.Required("yes"): cv.boolean}
 _SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
 
 
@@ -235,6 +238,11 @@ async def _set_category(hass: HomeAssistant, data: dict[str, Any], context: Cont
     category = slug(data.get("category") or "") or None
     if category is not None and category not in config(hass).rules.keys:
         raise _invalid("no_category", category=category)
+    await _override(hass, key, category)
+    return {"id": data["transaction_id"], "category": category}
+
+
+async def _override(hass: HomeAssistant, key: str, category: str | None) -> None:
     shared = await async_finance(hass)
     await shared.db.async_set_override(key, category)
     if category is None:
@@ -242,14 +250,13 @@ async def _set_category(hass: HomeAssistant, data: dict[str, Any], context: Cont
     else:
         shared.overrides[key] = category
     async_rebuild_home(hass)
-    return {"id": data["transaction_id"], "category": category}
 
 
 async def _savings_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     return {"accounts": savings_accounts(hass)}
 
 
-def account_question(hass: HomeAssistant, question_id: str) -> Question:
+def open_question(hass: HomeAssistant, question_id: str) -> Question:
     """An open question by its id."""
     found = next((q for q in loaded_household(hass).data.questions if q.id == question_id), None)
     if found is None:
@@ -257,24 +264,58 @@ def account_question(hass: HomeAssistant, question_id: str) -> Question:
     return found
 
 
-async def _account_questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Accounts that look like the household's own savings but aren't marked as such."""
-    return {"questions": [question.as_dict() for question in loaded_household(hass).data.questions]}
+async def _questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """What only the household knows, the first ten."""
+    return {"questions": [question.as_dict() for question in loaded_household(hass).data.questions[:MAX_QUESTIONS]]}
 
 
-async def _answer_account_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Yes adds the account to the own accounts; no is remembered."""
-    question = account_question(hass, data["question"])
+async def _answer(hass: HomeAssistant, question: Question, yes: bool) -> None:
+    """Yes adds the salary's keyword, the own account or the one-off category; no is
+    remembered. A shop's category isn't a yes or no."""
     household = loaded_household(hass)
-    if data["own"]:
+    if question.kind == "category":
+        raise _invalid("not_yes_or_no", id=question.id)
+    if not yes:
+        await household.async_decline(question.id)
+    elif question.kind == "salary":
+        _add_salary_keyword(hass, question)
+    elif question.kind == "one_off":
+        for key in question.keys:
+            await _override(hass, key, ONE_OFF_CATEGORY)
+    else:
         hass.config_entries.async_add_subentry(
             household.config_entry,
             ConfigSubentry(
                 data={"match": [question.iban]}, subentry_type=SUB_OWN_ACCOUNT, title=question.name, unique_id=None
             ),
         )
-    else:
-        await household.async_not_own(question.id)
+
+
+def _add_salary_keyword(hass: HomeAssistant, question: Question) -> None:
+    """In the options of that person's bank, which then reloads."""
+    entry = hass.config_entries.async_get_known_entry(question.entry_id)
+    known = entry.options.get(OPT_INCOME_MATCH, DEFAULT_SALARY_KEYWORDS).strip().rstrip(",")
+    keywords = f"{known}, {question.keyword}" if known else question.keyword
+    hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_INCOME_MATCH: keywords})
+
+
+async def _answer_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    question = open_question(hass, data["question"])
+    await _answer(hass, question, data["yes"])
+    return {"question": question.id, "yes": data["yes"]}
+
+
+async def _account_questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Only the questions about accounts, for cards from before there were others."""
+    own = [question for question in loaded_household(hass).data.questions if question.kind == "own_account"]
+    return {"questions": [{"id": q.id, "name": q.name, "total": q.total, "count": len(q.keys)} for q in own]}
+
+
+async def _answer_account_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    question = open_question(hass, data["question"])
+    if question.kind != "own_account":
+        raise _invalid("no_question", id=question.id)
+    await _answer(hass, question, data["own"])
     return {"question": question.id, "own": data["own"]}
 
 
@@ -304,6 +345,8 @@ SERVICES = (
     Service("bank_add_rule", _add_rule, _ADD_RULE_FIELDS, admin=True),
     Service("bank_set_category", _set_category, _SET_CATEGORY_FIELDS, OPTIONAL, admin=True),
     Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
+    Service("bank_questions", _questions, {}, ONLY, admin=True),
+    Service("bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True),
     Service("bank_account_questions", _account_questions, {}, ONLY, admin=True),
     Service("bank_answer_account_question", _answer_account_question, _ANSWER_FIELDS, OPTIONAL, admin=True),
 )
@@ -318,6 +361,8 @@ WS_COMMANDS = (
     ws_twin("savings_accounts", {}, _savings_list),
     ws_twin("set_category", _SET_CATEGORY_FIELDS, _set_category, admin=True),
     ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
+    ws_twin("questions", {}, _questions, admin=True),
+    ws_twin("answer_question", _ANSWER_QUESTION_FIELDS, _answer_question, admin=True),
     ws_twin("account_questions", {}, _account_questions, admin=True),
     ws_twin("answer_account_question", _ANSWER_FIELDS, _answer_account_question, admin=True),
     _ws_categories,
