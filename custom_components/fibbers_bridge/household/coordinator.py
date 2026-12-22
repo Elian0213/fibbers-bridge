@@ -2,15 +2,18 @@
 
 Incomes, the pay period, fixed costs, savings, the day budget, money health and
 spending per category, whenever a bank entry updates or the household's settings
-change. Each day's budget is kept in the database for last week's view; a day of
-this week or last week that wasn't kept is rebuilt from the transactions up to it.
+change. The budget each day starts with is kept in the database for last week's
+view; a day that wasn't kept is rebuilt from the transactions up to it. When the
+period, an income, an account's role or a fixed cost changes, the budgets kept since
+the period started are thrown away: they were worked out from something else.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+import hashlib
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -46,7 +49,7 @@ from ..finance.questions import Question
 from ..finance.rules import FALLBACK_CATEGORY, ONE_OFF_CATEGORY, matches_any
 from ..finance.savings import Choice, Standing
 from .config import HouseholdConfig
-from .data import FinanceData, account_names
+from .data import FinanceData, account_names, bank_entries
 
 if TYPE_CHECKING:
     from ..bank.coordinator import BankCoordinator
@@ -94,9 +97,6 @@ class HouseholdData:
     def months(self) -> list[table.Column]:
         return table.month_columns(self.today, BANK_MAX_PERIODS)
 
-    def day_budget_on(self, day: date) -> dict[str, Any]:
-        return {**day_budget.view(self.plan, day, self.spent), "currency": self.currency}
-
 
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     config_entry: HouseholdConfigEntry
@@ -109,6 +109,8 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         self._history: dict[date, float] = {}  # the day budget as it was
         self._rebuilt: dict[date, float] = {}  # days without one kept, worked out afterwards
         self._rebuilt_for: tuple[Any, ...] = ()
+        self._basis: str | None = None  # what the kept budgets depend on, see _budget_basis
+        self._unsettled: date | None = None  # the day whose budget was kept before the banks were read
 
     @property
     def config(self) -> HouseholdConfig:
@@ -121,6 +123,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     async def _async_setup(self) -> None:
         stored = await self._finance.db.async_budgets()
         self._history = {date.fromisoformat(day): budget for day, budget in stored.items()}
+        self._basis = await self._finance.db.async_budget_basis()
         self._not_own = await self._finance.db.async_not_own()
         if (choice := await self._finance.db.async_savings_choice()) is not None:
             self._choice = Choice(date.fromisoformat(choice[0]), choice[1])
@@ -152,14 +155,69 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         self.async_recompute()
 
     @callback
-    def _remember(self, day: date, budget: float | None) -> None:
-        """Keep today's budget, for the days to come to look back on."""
-        if budget is None or self._history.get(day) == budget:
+    def _remember(self, data: HouseholdData) -> None:
+        """Keep the budget today started with, for the days to come to look back on.
+        It can still change until every bank has reported yesterday, not after."""
+        if not self._all_banks():
             return
-        self._history[day] = budget
-        self.config_entry.async_create_background_task(
-            self.hass, self._finance.db.async_set_budget(day.isoformat(), budget), f"{DOMAIN} day budget history"
+        self._check_basis(data)
+        day, budget = data.today, day_budget.start_of_day(data.plan.inputs)[0].per_day
+        settled = self._reported(day) >= day - timedelta(days=1)
+        if settled and day in self._history and self._unsettled != day:
+            return
+        self._unsettled = None if settled else day
+        if self._history.get(day) != budget:
+            self._history[day] = budget
+            self._store_budgets(self._finance.db.async_set_budget(day.isoformat(), budget))
+
+    def _check_basis(self, data: HouseholdData) -> None:
+        """Throw away the budgets kept since the period started when they were worked
+        out from other settings."""
+        basis, before = self._budget_basis(data), self._basis
+        if basis == before:
+            return
+        self._basis = basis
+        start = data.period.start
+        old = [day for day in self._history if day >= start] if before is not None else []
+        for day in old:
+            del self._history[day]
+        self._store_budgets(self._finance.db.async_set_budget_basis(basis, start.isoformat() if old else None))
+        if old:
+            _LOGGER.info(
+                "The pay period, an income, an account's role or a fixed cost changed: "
+                "the day budgets since %s are worked out again",
+                start,
+            )
+
+    def _budget_basis(self, data: HouseholdData) -> str:
+        """A hash of what every budget of the period depends on. The amount to save
+        isn't in it: choosing another one doesn't change the days before."""
+        edits = self.config.fixed_edits
+        basis = (
+            data.period.start,
+            data.period.next_payday,
+            [member.income_rules for member in self._members()],
+            sorted((account.key, account.role, account.person or "") for account in self.home.accounts),
+            sorted(edits.ignore),
+            sorted(edits.rename.items()),
+            sorted(map(repr, edits.added)),
         )
+        return hashlib.sha256(repr(basis).encode()).hexdigest()
+
+    def _store_budgets(self, write: Coroutine[Any, Any, None]) -> None:
+        self.config_entry.async_create_background_task(self.hass, write, f"{DOMAIN} day budget history")
+
+    def _all_banks(self) -> bool:
+        """Whether every bank is in: during a start or a reload the household is half of itself."""
+        loaded = {member.config_entry.entry_id for member in self._members()}
+        return bool(loaded) and all(
+            entry.entry_id in loaded for entry in bank_entries(self.hass) if entry.disabled_by is None
+        )
+
+    def _reported(self, today: date) -> date:
+        """The last day every bank reported in full: the one before it was last read."""
+        read = [dt_util.as_local(at).date() for member in self._members() if (at := member.data.last_sync)]
+        return min(read, default=today) - timedelta(days=1)
 
     def _members(self) -> list[BankCoordinator]:
         """Bank entries with data, oldest first."""
@@ -180,8 +238,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         today = dt_util.now().date()
         data = self._derive(today)
         self._share_period(data.period)
-        self._remember(today, data.plan.budget(today))
-        data.plan = day_budget.plan(data.plan.inputs, self._history, self._rebuild(today, data))
+        self._remember(data)
+        week_before = today - timedelta(days=today.weekday() + day_budget.WEEK)
+        data.plan = day_budget.plan(data.plan.inputs, self._history, self._rebuild(data, week_before))
         data.lines, found = self._calculation(data)
         data.day_budget = {**day_budget.view(data.plan, today, data.spent), "calculation": found, "saving": self._saving(data)}
         data.savings["plan"] = self._savings_moves(data)
@@ -199,20 +258,35 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         for bank in self._finance.banks.values():
             self.hass.loop.call_soon(bank.rederive)
 
-    def _rebuild(self, today: date, now: HouseholdData) -> dict[date, float]:
-        """This week's and last week's days without a kept budget, as they ended."""
-        key = (today, len(now.pairs), len(now.flows), money(sum(now.balances.values())))
+    def _rebuild(self, now: HouseholdData, since: date) -> dict[date, float]:
+        """The days from `since` on without a kept budget, as they ended."""
+        today = now.today
+        key = (
+            today,
+            self._budget_basis(now),
+            len(now.pairs),
+            len(now.flows),
+            money(sum(now.balances.values())),
+            money(sum(now.spent.values())),
+        )
         if key != self._rebuilt_for:
             self._rebuilt, self._rebuilt_for = {}, key
-        first = min((item.tx["d"] for _, item in now.pairs), default=None)
-        monday = today - timedelta(days=today.weekday() + day_budget.WEEK)
-        for n in range((today - monday).days):
-            day = monday + timedelta(days=n)
-            if day in self._history or day in self._rebuilt or first is None or day.isoformat() < first:
+        for n in range((today - since).days):
+            day = since + timedelta(days=n)
+            if day in self._history or day in self._rebuilt or now.since is None or day < now.since:
                 continue
             if (budget := self._derive(day, as_of=True).plan.budget(day)) is not None:
                 self._rebuilt[day] = budget
         return self._rebuilt
+
+    def day_budget_on(self, day: date) -> dict[str, Any]:
+        """The day budget as `day` sees it. The days of this period without a kept
+        budget are rebuilt, also those from before last week."""
+        data = self.data
+        week_before = day - timedelta(days=day.weekday() + day_budget.WEEK)
+        rebuilt = self._rebuild(data, max(data.period.start, week_before))
+        plan = day_budget.plan(data.plan.inputs, self._history, rebuilt)
+        return {**day_budget.view(plan, day, data.spent), "currency": data.currency}
 
     def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
         """What the household's numbers come from; with `as_of`, as it stood at the
@@ -355,13 +429,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _insights(self, data: HouseholdData) -> dict[str, Any] | None:
         today, inputs = data.today, data.plan.inputs
-        read = [member.data.last_sync for member in self._members()]
         shops = query.run(data.pairs, SHOPS_WITHOUT_CATEGORY, data.bounds, query.QueryRules(today, self.config.brands))
         return insights.evaluate(
             insights.Inputs(
                 today=today,
                 since=data.since,
-                reported=min((dt_util.as_local(at).date() for at in read if at), default=today) - timedelta(days=1),
+                reported=self._reported(today),
                 spent=data.spent,
                 usual_per_day=inputs.usual_per_day,
                 saved=savings.net_between(data.flows, data.period.start, today),

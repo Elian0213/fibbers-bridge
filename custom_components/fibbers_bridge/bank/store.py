@@ -43,6 +43,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     ("CREATE TABLE category_overrides (key TEXT PRIMARY KEY, category TEXT NOT NULL)",),
     ("CREATE TABLE savings_choice (period_start TEXT PRIMARY KEY, target REAL NOT NULL)",),
     ("CREATE TABLE not_own (id TEXT PRIMARY KEY)",),
+    ("CREATE TABLE budget_basis (basis TEXT PRIMARY KEY)",),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -252,3 +253,22 @@ class TransactionStore:
             self._db.execute(
                 "INSERT OR REPLACE INTO budget_history (date, budget) VALUES (?, ?)", (day, budget)
             )
+
+    async def async_budget_basis(self) -> str | None:
+        """The fingerprint of the settings the kept budgets were worked out with."""
+        return await self._run(self._budget_basis)
+
+    def _budget_basis(self) -> str | None:
+        row = self._db.execute("SELECT basis FROM budget_basis").fetchone()
+        return None if row is None else row["basis"]
+
+    async def async_set_budget_basis(self, basis: str, drop_from: str | None = None) -> None:
+        """Replace it, and forget the budgets from `drop_from` on, in one go."""
+        await self._run(self._set_budget_basis, basis, drop_from)
+
+    def _set_budget_basis(self, basis: str, drop_from: str | None) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM budget_basis")
+            self._db.execute("INSERT INTO budget_basis (basis) VALUES (?)", (basis,))
+            if drop_from is not None:
+                self._db.execute("DELETE FROM budget_history WHERE date >= ?", (drop_from,))

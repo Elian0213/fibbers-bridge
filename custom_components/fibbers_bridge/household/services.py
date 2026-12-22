@@ -139,11 +139,12 @@ async def _periods(hass: HomeAssistant, data: dict[str, Any], context: Context) 
 
 async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """The day budget's attributes as that date sees them (default today)."""
-    home = loaded_household(hass).data
+    household = loaded_household(hass)
+    home = household.data
     day = data.get("date") or home.today
     if not home.today - timedelta(days=BANK_HISTORY_DAYS) <= day <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS):
         raise _invalid("date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS))
-    return home.day_budget_on(day)
+    return household.day_budget_on(day)
 
 
 async def _savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
