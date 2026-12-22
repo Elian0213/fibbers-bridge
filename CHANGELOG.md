@@ -3,7 +3,14 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.11.0] — 2026-12-22
+
+The day budget, money health and the savings plan checked against a real month:
+the budget no longer drops when income arrives, bills are judged by date, and the
+plan adds up to the goal. Fibbers 2.5.0 needs this version.
+
+No migration is needed from 0.10.0. This isn't the withdrawn 0.11 pre-release: from
+a 0.11, 0.12 or 0.13 pre-release, pick 0.11.0 under *Redownload* in HACS.
 
 ### Added
 
