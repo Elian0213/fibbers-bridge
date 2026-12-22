@@ -24,8 +24,10 @@ from .conftest import (
     add_subentry,
     household,
     household_form,
+    household_mock,
     set_household,
     setup,
+    sub,
     subentries,
     update_category,
     value,
@@ -312,3 +314,23 @@ async def test_fixed_cost_flow(hass: HomeAssistant, loaded: MockConfigEntry) -> 
     assert gym.data == {"match": "Gym", "ignore": True, "day": None, "amount": None, "owner": None}
     edits = config(hass).fixed_edits
     assert edits.ignore == frozenset({"gym"}) and edits.added == ()
+
+
+async def test_an_existing_household_gets_the_corrected_keywords(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    old = household_mock(
+        hass,
+        subentries=[
+            sub("category", "Bills", "vaste_lasten", key="vaste_lasten", keywords=["ziggo*", "essent*", "my bill"]),
+            sub("category", "Out", "uitjes", key="uitjes", keywords=["cinema"]),
+            sub("category", "Shops", "winkelen", key="winkelen", keywords=["disney store*"]),
+            # Without the default keyword: the household chose otherwise.
+            sub("category", "Clothes", "kleding", key="kleding", keywords=["example clothes"]),
+        ],
+    )
+    await setup(hass, entry)
+    assert old.minor_version == 3
+    keywords = {s.data["key"]: s.data["keywords"] for s in subentries(hass, "category")}
+    assert keywords["vaste_lasten"] == ["ziggo*", "essent", "my bill"]
+    assert keywords["uitjes"] == ["cinema", "ziggo dome*", "ziggodome*", "disneyland*", "disney on ice", "gemeentemuseum*"]
+    assert keywords["winkelen"] == ["disney store*"]
+    assert keywords["kleding"] == ["example clothes"]

@@ -11,6 +11,11 @@ All notable changes to this project are documented here. This project adheres to
   period, and counted all income of a payday on the goal date as savings. It now
   comes from the day budget's own incomes, fixed costs and savings: spending
   exactly the day budget ends on the goal.
+- **Default categories** — a brand's keyword no longer catches other names that
+  start with it: Ziggo Dome, Disneyland, Disney On Ice and the Gemeentemuseum are
+  outings, a Disney Store is shopping, and `essent` and `zara` only match the whole
+  word. An existing household gets these corrections on its first start; keywords
+  you changed yourself stay as they are.
 - **Fixed costs** — a bill the same company takes from several accounts is found,
   once per account. One that moves to another account stays one fixed cost, and a
   cost added by hand replaces the ones found in its payments.

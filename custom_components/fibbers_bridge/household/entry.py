@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from ..const import PLATFORMS
+from ..const import PLATFORMS, SUB_CATEGORY
+from ..finance.rules import ADDED_IN_0_12, WHOLE_WORD_SINCE_0_12
 from .config import from_entry
 from .coordinator import HouseholdConfigEntry, HouseholdCoordinator, holiday_names
 from .data import FinanceData, async_finance, async_rebuild_home, async_release
@@ -26,6 +27,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: HouseholdConfigEntry) ->
     entry.async_on_unload(entry.add_update_listener(_async_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+@callback
+def async_correct_keywords(hass: HomeAssistant, entry: HouseholdConfigEntry) -> None:
+    """The corrections to the default keywords, in the categories made from them.
+    A keyword the household already has somewhere stays where it is."""
+    categories = [s for s in entry.subentries.values() if s.subentry_type == SUB_CATEGORY]
+    known = {keyword for s in categories for keyword in s.data.get("keywords") or ()}
+    for subentry in categories:
+        before = list(subentry.data.get("keywords") or ())
+        after = [WHOLE_WORD_SINCE_0_12.get(keyword, keyword) for keyword in before]
+        after += [k for k in ADDED_IN_0_12.get(subentry.data["key"], ()) if k not in known]
+        if after != before:
+            hass.config_entries.async_update_subentry(entry, subentry, data={**subentry.data, "keywords": after})
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HouseholdConfigEntry) -> bool:
