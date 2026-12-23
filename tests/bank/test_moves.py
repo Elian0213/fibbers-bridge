@@ -53,7 +53,8 @@ def test_the_examples(change: dict[str, float], answer: str) -> None:
     plan = [{**one, "done": False} for one in EXAMPLES["savings"]["plan"]]
     lowest = {one["account"]: one["lowest"] for one in EXAMPLES[answer] if "lowest" in one}
     assert {one.account: one.lowest for one in found} == lowest
-    assert moves.upcoming(plan, found) == [{k: v for k, v in one.items() if k != "lowest"} for one in EXAMPLES[answer]]
+    expected = [{**{k: v for k, v in one.items() if k != "lowest"}, "from": None} for one in EXAMPLES[answer]]
+    assert moves.upcoming(plan, found) == expected
 
 
 def test_an_account_that_ends_on_zero_is_not_short() -> None:
@@ -127,3 +128,21 @@ def test_an_account_that_runs_short_never_drops_off() -> None:
     # More of them than the limit: all of them, and no savings.
     many = [Short(str(n), d(10 + n), -5) for n in range(5)]
     assert [one["account"] for one in moves.upcoming(plan, many)] == ["0", "1", "2", "3", "4"]
+
+
+def test_what_is_ready_goes_back_the_day_before_as_one_move() -> None:
+    ready = [Expected("Joint", d(7), 422.5), Expected("Joint", d(7), 77.5), Expected("Sam", d(7), 5), Expected(None, d(7), 9)]
+    assert moves.set_aside(ready, TODAY) == [Expected("Joint", d(6), 500), Expected("Sam", d(6), 5)]
+    # Never before today: a late one and tomorrow's are both today's.
+    late = [Expected("Joint", d(1), 10), Expected("Joint", d(4), 20), Expected("Joint", d(9), 0)]
+    assert moves.set_aside(late, TODAY) == [Expected("Joint", TODAY, 30)]
+
+
+def test_what_is_ready_comes_first_and_never_drops_off() -> None:
+    ready = [Expected("Joint", d(6), 845)]
+    found = moves.upcoming([row("2031-03-06")], [Short("Joint", d(6), -155)], ready, "Buffer")
+    assert [(one["to"], one["from"], one["amount"]) for one in found] == [
+        ("account", "Buffer", 845), ("account", None, 160), ("savings", None, 600),
+    ]  # fmt: skip
+    many = [Expected("Joint", d(day), 1) for day in range(4, 10)]
+    assert len(moves.upcoming([row("2031-03-06")], [Short("Sam", d(6), -5)], many, "Buffer")) == 7

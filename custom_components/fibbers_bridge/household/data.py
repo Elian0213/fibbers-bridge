@@ -174,6 +174,7 @@ def async_rebuild_home(hass: HomeAssistant) -> None:
         config.savings_prefix,
         config.own_ibans,
         config.savings_account,
+        config.set_aside.account if config.set_aside else None,
     )
     async_rederive(hass)
 
@@ -213,6 +214,22 @@ def loaded_household(hass: HomeAssistant) -> HouseholdCoordinator:
     return data.household
 
 
+def _set_aside_for(settings: HouseholdConfig, account: str) -> str | None:
+    found = settings.set_aside
+    return found.purpose if found is not None and found.account == account else None
+
+
+def default_savings_name(hass: HomeAssistant, account: str) -> str:
+    """What a savings account is called without a name of its own."""
+    data = hass.data.get(FINANCE)
+    home = data.home if data else Household()
+    if (linked := home.account(account)) is not None:
+        return linked.label
+    numbers = (bank.savings_numbers().get(account) for bank in (data.banks.values() if data else ()))
+    number = next((one for one in numbers if one), None)
+    return savings_name(number, home.savings_name) if number else home.savings_name
+
+
 def savings_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Every own savings account: linked ones, and those only transfers name.
     Numbers are masked."""
@@ -228,6 +245,7 @@ def savings_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
             "number": mask_iban(a.iban) if a.iban else None,
             "linked": True,
             "renamed": a.key in known,
+            "set_aside_for": _set_aside_for(settings, a.key),
         }
         for a in home.accounts
         if a.role == "savings"
@@ -243,6 +261,7 @@ def savings_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
             "number": masked_number(number),
             "linked": False,
             "renamed": key in known,
+            "set_aside_for": _set_aside_for(settings, key),
         }
         for key, number in sorted(seen.items(), key=lambda kv: kv[1])
     ]

@@ -137,6 +137,7 @@ class BankData:
     complete_until: date | None  # the last day every current account has all payments of
     new_payments: int | None  # how many the last read brought
     unbooked: dict[str, unbooked.Open | None]  # per account; None when it isn't known
+    emptied: frozenset[str]  # the last read said 0, which `balances` has once a second one says so
     read_at: dict[str, datetime]  # per account, the last good read
     last_error: str | None
     valid_until: datetime | None
@@ -839,6 +840,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             complete_until=self._complete_until(),
             new_payments=self._cache.get("new_payments"),
             unbooked={key: self._unbooked(key) for key in self._by_key},
+            emptied=frozenset(key for key in self._by_key if accounts.get(key, {}).get("zero")),
             read_at={key: moment for key in self._by_key if (moment := self._read_at(key))},
             last_error=self.last_error,
             valid_until=self.valid_until,

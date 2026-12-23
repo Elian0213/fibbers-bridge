@@ -38,6 +38,19 @@ class Booked:
     amount: float  # signed: negative is money out
     kind: str
     internal: bool = False  # to or from another current account in the balance
+    set_aside: bool = False  # to or from the account set aside for fixed costs
+
+
+@dataclass(slots=True, frozen=True)
+class Aside:
+    """The account set aside for fixed costs, as its line has it."""
+
+    name: str | None
+    purpose: str
+
+    @property
+    def line(self) -> LineId:
+        return LineId("set_aside", name=self.name)
 
 
 class LineId(NamedTuple):
@@ -45,12 +58,12 @@ class LineId(NamedTuple):
 
     key: str
     person: str | None = None
-    name: str | None = None  # an allowance's key
+    name: str | None = None  # an allowance's key, or the name of the account set aside
 
 
 INCOME_LINES = ("salary", "allowance")
 REST_IN = ("other_income", "opening")
-OUT = ("rent", "fixed_costs", "savings", "spent", "unbooked", "own_accounts")
+OUT = ("rent", "fixed_costs", "set_aside", "savings", "spent", "unbooked", "own_accounts")
 LINES = (*INCOME_LINES, *REST_IN, *OUT)
 
 
@@ -99,6 +112,7 @@ def lines_of(
     rent: set[FixedCost],
     since: date,
     today: date,
+    aside: Aside | None = None,
 ) -> dict[str, LineId]:
     """{payment key: the line it counts in}, for the sum and for the payments behind
     a line. Payments before the period, between current accounts and today's spending
@@ -115,6 +129,8 @@ def lines_of(
                 out[payment.key] = LineId("spent")
         elif payment.key in received:
             out[payment.key] = received[payment.key]
+        elif payment.set_aside and aside is not None:
+            out[payment.key] = aside.line
         else:
             other = {"savings": "savings", "own": "own_accounts"}
             out[payment.key] = LineId(other.get(payment.kind, "other_income"))
@@ -129,16 +145,19 @@ def calculation(
     rent: set[FixedCost],
     earner: str | None = None,
     unbooked: float = 0.0,
+    aside: Aside | None = None,
 ) -> dict[str, Any]:
     """The sum behind `plan`'s budget. `fixed` is the fixed cost each payment paid,
     `rent` the ones that are the rent, `earner` whose salary ends the period, `unbooked`
-    what was spent since it started and before today, and isn't booked yet."""
+    what was spent since it started and before today, and isn't booked yet, `aside` the
+    account that pays what the dues have as covered."""
     inputs = plan.inputs
     today = inputs.today
     booked = list(booked)
-    order = [*map(_income_line, incomes), *map(LineId, (*REST_IN, *OUT))]
+    out = [aside.line if aside and key == "set_aside" else LineId(key) for key in OUT]
+    order = [*map(_income_line, incomes), *map(LineId, REST_IN), *out]
     lines = {line: _Line(line) for line in order}
-    counted = lines_of(booked, incomes, fixed, rent, inputs.period_start, today)
+    counted = lines_of(booked, incomes, fixed, rent, inputs.period_start, today, aside)
     for payment in booked:
         if (line := counted.get(payment.key)) is not None:
             lines[line].book(payment)
@@ -152,6 +171,8 @@ def calculation(
         if due.unpaid and max(due.day, today) <= inputs.last_day:
             line = LineId("rent" if due.cost in rent else "fixed_costs")
             lines[line].expect(-due.amount, due.day, late=due.status == "late")
+            if aside is not None and due.covered:
+                lines[aside.line].expect(due.covered, due.day)
     if inputs.savings_needed:
         lines[LineId("savings")].expect(-inputs.savings_needed, inputs.savings_day)
 
@@ -159,6 +180,9 @@ def calculation(
     opening.done = inputs.available - sum(money(line.done) for line in lines.values())
     opening.done_on = inputs.period_start
     rows = [row for line in lines.values() if (row := line.as_dict())["done"] or row["expected"]]
+    for row in rows:
+        if aside is not None and row["key"] == "set_aside":
+            row["for"] = aside.purpose
     totals = {
         section: money(sum(row["amount"] for row in rows if row["section"] == section)) for section in ("in", "out")
     }

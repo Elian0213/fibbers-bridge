@@ -510,10 +510,16 @@ the same as the day budget's `period`.
   when an expected one is overdue. A line without anything is left out.
 - The lines, in this order: `salary` (per person), `allowance` (per person, `name`
   its key), `other_income` (extra income and reimbursements), `opening`, then `rent`
-  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent`, `unbooked`
+  (fixed costs paid in the category `wonen`), `fixed_costs`, `set_aside`, `savings`, `spent`, `unbooked`
   (paid this period and not booked yet, without today's: that is in `today.spent`) and
   `own_accounts` (net to and from own accounts outside the balance, such as another
   savings account).
+- `set_aside` is the savings account [set aside for fixed costs](BANKING.md#set-aside-for-fixed-costs):
+  `name` is what it's called and `for` is `rent` or `fixed_costs` (only this line has `for`). `done` is
+  what moved to it and back this period, `expected` what it covers of the unpaid costs, positive,
+  with `expected_on` the first of those. The costs themselves are whole in `rent` and `fixed_costs`. With
+  all of the rent in it the line is 0 and still there:
+  `{"key": "set_aside", "name": "Buffer", "for": "rent", "done": -845.0, "expected": 845.0, "amount": 0.0, …}`.
 - `opening` is what was on the current accounts when the period started: today's
   balance less every payment since. While `unbooked` is null, a payment the bank already took
   off the balance but doesn't list yet is in it until it shows; so is one made before the period and
@@ -676,9 +682,9 @@ aside"; don't add up `fixed_costs`.
 {
   "fixed_costs_due": [
     {"name": "Example Telecom", "owner": "Person A", "due_date": "2026-12-19", "amount": 25.0,
-     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false, "due_month": "2026-12", "group": null, "rent": false},
+     "status": "paid", "paid_on": "2026-12-19", "days_late": 0, "amount_changed": false, "due_month": "2026-12", "group": null, "rent": false, "set_aside": null},
     {"name": "Example Shop", "owner": null, "due_date": "2027-01-02", "amount": 10.0,
-     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false, "due_month": "2027-01", "group": null, "rent": false}
+     "status": "open", "paid_on": null, "days_late": 0, "amount_changed": false, "due_month": "2027-01", "group": null, "rent": false, "set_aside": null}
   ],
   "fixed_costs_summary": {
     "paid": {"count": 1, "total": 25.0},
@@ -688,6 +694,11 @@ aside"; don't add up `fixed_costs`.
   }
 }
 ```
+
+`set_aside` is what is ready for an unpaid cost in the account set aside for it, or null:
+`{account, amount, all, group_amount, group_all, group_count}`. `all` is true when that is the whole
+cost. The `group_…` ones are the same for the unpaid costs of its `group` together, such as a rent in
+two parts, and `group_count` is how many those are. The amounts and the summary stay whole.
 
 - `status` is `paid`, `open` or `late` (more than 3 days past the expected day
   without a payment; `days_late` counts the days). A debit of the same
@@ -723,7 +734,7 @@ aside"; don't add up `fixed_costs`.
 | `months` | `[{month, in, out, times_out, net, balance}]`, twelve, oldest first; `times_out` is how many times something was taken out |
 | `plan` | `[{date, amount, done, after}]`: what this period put in (one `done` entry), what it still saves, then each payday. `after` is the savings then; the last one is the goal. The `done` entry has the day of the largest deposit and `taken_out`, what was taken out again; without a deposit its `amount` is the net and `taken_out` 0. Empty without a goal |
 | `outlook` | where the savings end at the pace of the spending, below. Null without a goal |
-| `moves` | `[{date, amount, to, account, entity}]`: what to move next, soonest first, below |
+| `moves` | `[{date, amount, to, account, from, entity}]`: what to move next, soonest first, below |
 
 These hold, up to a cent per payday:
 
@@ -749,8 +760,8 @@ max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payda
 still to come.
 
 ```json
-[{"date": "2031-03-07", "amount": 350.0, "to": "savings", "account": null, "entity": null},
- {"date": "2031-03-16", "amount": 10, "to": "account", "account": "Joint", "entity": "sensor.example_bank_joint_balance"}]
+[{"date": "2031-03-07", "amount": 350.0, "to": "savings", "account": null, "from": null, "entity": null},
+ {"date": "2031-03-16", "amount": 10, "to": "account", "account": "Joint", "from": null, "entity": "sensor.example_bank_joint_balance"}]
 ```
 
 - `to: "savings"`: the rows of `plan` that aren't done.
@@ -760,13 +771,18 @@ still to come.
   transfer to savings left); an expected income comes in where it last did. On one day the costs
   go first, and a late income doesn't count. `amount` covers the lowest point, rounded up to a
   whole 10; `date` is the day before it first goes below 0, or today.
+- `from` is the name of the account set aside for fixed costs, on a move back from it: what it covers of
+  the costs, to the account that pays them, the day before and never before today. Costs that fall on
+  the same day for the same account are one move. The other moves to an account count those costs as
+  paid for that part. It's gone once the money left, also before that is booked. A cost whose
+  account isn't known gives no move.
 - What is paid and not booked yet is off the balance already, so a bill among it isn't taken
   off again; as much on another account isn't that bill. A transfer that left one own account
   and isn't on the other yet counts as arrived. When all of this period's saving left and isn't
   booked yet, its row isn't here, while `plan` has it until it's booked.
 - Everyday spending isn't in it, nor a cost whose account isn't known or linked.
 - At most 4. Accounts go before savings when there are more, and are never left out. On one day
-  the account comes first.
+  the moves from the account set aside come first, then the other ones to an account.
 - Without a goal only accounts. Without every bank loaded and every account read, no accounts.
 
 **`outlook`**: the goal at three amounts a day, the same sums as the `what_if` of
@@ -897,6 +913,7 @@ category's name as the household has it.
 | `bank_preview` | `bank_preview` | any user | the pay period before and after an amount |
 | `bank_set_category` | `set_category` | admin | `{id, category}` (optional for the service) |
 | `bank_rename_savings_account` | `rename_savings_account` | admin | `{account, name}` (optional for the service) |
+| `bank_set_aside` | `set_aside` | admin | `{account, for, balance, date}` (optional for the service) |
 | `bank_set_savings_account` | — | admin | nothing |
 | `bank_add_rule` | — | admin | nothing |
 | `bank_questions` | `questions` | admin | `{questions}` |
@@ -1353,8 +1370,8 @@ transfers name. Numbers are masked.
 
 ```js
 const { accounts } = await hass.callWS({ type: "fibbers_bridge/savings_accounts" });
-// [{ id: "cp:4f1c0a9e2b7d6e33", name: "Savings X", number: "X ···· 2222", linked: false, renamed: false },
-//  { id: "a1b2c3d4", name: "Savings account ···0004", number: "NL..0004", linked: true, renamed: false }]
+// [{ id: "cp:4f1c0a9e2b7d6e33", name: "Buffer", number: "X ···· 2222", linked: false, renamed: true, set_aside_for: "rent" },
+//  { id: "a1b2c3d4", name: "Savings account ···0004", number: "NL..0004", linked: true, renamed: false, set_aside_for: null }]
 ```
 
 #### `questions` / `bank_questions`
@@ -1394,8 +1411,22 @@ A `category` question isn't a yes or no: use `bank_add_rule` or `set_category`.
 
 `{account, name?}` → `{account, name}`. `account` is an `id` from
 `savings_accounts`. Adds, changes or (without a name) removes the household's
-*savings account name* subentry. The name shows up everywhere a savings account
-is named: `transfer_account`, `counterparty` and `account` on transactions.
+name of its *savings account* subentry; what it's set aside for stays. The name shows up
+everywhere a savings account is named: `transfer_account`, `counterparty` and `account` on
+transactions.
+
+#### `set_aside` / `bank_set_aside`
+
+`{account, for?, balance?, date?}` → the same, with what is kept. Sets a savings account (an `id` from
+`savings_accounts`) aside `for` the `rent` or all `fixed_costs`; see
+[set aside for fixed costs](BANKING.md#set-aside-for-fixed-costs). Without `for` it's a savings account
+like any other again. Its name stays.
+
+- `balance` and `date`: what was in it at the end of that day. Needed for an account that isn't
+  linked, ignored for one that is.
+- Refused: the goal's account (`set_aside_goal`), a second account (`set_aside_taken`), and one that
+  isn't linked without a balance and a date (`set_aside_balance`). `bank_set_savings_account` and the
+  options refuse the account set aside as the goal's (`goal_set_aside`).
 
 #### `bank_set_savings_account`
 

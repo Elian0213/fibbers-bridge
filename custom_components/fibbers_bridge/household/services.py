@@ -31,10 +31,13 @@ from ..finance.kinds import KINDS
 from ..finance.periods import comparison, periods_table
 from ..finance.questions import MAX_QUESTIONS, Question
 from ..finance.rules import DEFAULT_CATEGORIES, ONE_OFF_CATEGORY, slug
+from ..finance.set_aside import PURPOSES
+from .config import PURPOSE, UNNAMED, set_aside_data, set_aside_problem
 from .data import (
     async_finance,
     async_rebuild_home,
     config,
+    default_savings_name,
     loaded_banks,
     loaded_household,
     savings_accounts,
@@ -90,6 +93,12 @@ _TABLE_FIELDS = {
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
 }
 _RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
+_SET_ASIDE_FIELDS = {
+    vol.Required("account"): cv.string,
+    vol.Optional(PURPOSE): vol.Any(None, vol.In(PURPOSES)),
+    vol.Optional("balance"): _MONEY,
+    vol.Optional("date"): cv.date,
+}
 _ANSWER_QUESTION_FIELDS = {vol.Required("question"): cv.string, vol.Required("yes"): cv.boolean}
 _SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
 
@@ -206,6 +215,9 @@ async def _set_savings_account(hass: HomeAssistant, data: dict[str, Any], contex
     entry = loaded_household(hass).config_entry
     if not any(data["account"] in bank.savings_choices() for bank in loaded_banks(hass)):
         raise _invalid("no_account", account=data["account"])
+    aside = config(hass).set_aside
+    if aside is not None and aside.account == data["account"]:
+        raise _invalid("goal_set_aside")
     hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]})
 
 
@@ -227,28 +239,55 @@ async def _add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context)
 
 async def _rename_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Name a savings account; an empty name goes back to the default."""
-    entry = loaded_household(hass).config_entry
-    if data["account"] not in {a["id"] for a in savings_accounts(hass)}:
-        raise _invalid("no_account", account=data["account"])
+    known, existing = _savings_account(hass, data["account"])
     name = (data.get("name") or "").strip()
-    existing = next(
-        (
-            s
-            for s in entry.subentries.values()
-            if s.subentry_type == SUB_SAVINGS_ACCOUNT and s.data.get("account") == data["account"]
-        ),
-        None,
-    )
-    if existing is not None and not name:
-        hass.config_entries.async_remove_subentry(entry, existing.subentry_id)
-    elif existing is not None:
-        hass.config_entries.async_update_subentry(entry, existing, title=name)
-    elif name:
-        hass.config_entries.async_add_subentry(
-            entry,
-            ConfigSubentry(data={"account": data["account"]}, subentry_type=SUB_SAVINGS_ACCOUNT, title=name, unique_id=None),
-        )
+    kept = {k: v for k, v in (existing.data if existing else {}).items() if k not in ("account", UNNAMED)}
+    _keep_savings_account(hass, known, existing, name, kept)
     return {"account": data["account"], "name": name or None}
+
+
+def _savings_account(hass: HomeAssistant, account: str) -> tuple[dict[str, Any], ConfigSubentry | None]:
+    """The savings account with this id, and the subentry that is about it."""
+    known = next((a for a in savings_accounts(hass) if a["id"] == account), None)
+    if known is None:
+        raise _invalid("no_account", account=account)
+    entries = loaded_household(hass).config_entry.subentries.values()
+    of_type = (s for s in entries if s.subentry_type == SUB_SAVINGS_ACCOUNT)
+    return known, next((s for s in of_type if s.data.get("account") == account), None)
+
+
+def _keep_savings_account(
+    hass: HomeAssistant, known: dict[str, Any], existing: ConfigSubentry | None, name: str, aside: dict[str, Any]
+) -> None:
+    """One subentry has both its name and what it's set aside for; it goes when it has neither."""
+    entry = loaded_household(hass).config_entry
+    if not name and not aside:
+        if existing is not None:
+            hass.config_entries.async_remove_subentry(entry, existing.subentry_id)
+        return
+    data = {"account": known["id"], **aside, **({} if name else {UNNAMED: True})}
+    title = name or default_savings_name(hass, known["id"])
+    if existing is not None:
+        hass.config_entries.async_update_subentry(entry, existing, title=title, data=data)
+    else:
+        hass.config_entries.async_add_subentry(
+            entry, ConfigSubentry(data=data, subentry_type=SUB_SAVINGS_ACCOUNT, title=title, unique_id=None)
+        )
+
+
+async def _set_aside(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Set a savings account aside for the rent or all fixed costs; without a purpose it's a
+    savings account like any other again."""
+    known, existing = _savings_account(hass, data["account"])
+    purpose, balance, day = data.get(PURPOSE), data.get("balance"), data.get("date")
+    if purpose:
+        entry = loaded_household(hass).config_entry
+        if problem := set_aside_problem(entry, known["id"], balance, day, linked=known["linked"]):
+            raise _invalid(problem)
+    aside = set_aside_data(purpose, balance, day, linked=known["linked"])
+    name = existing.title if existing is not None and not existing.data.get(UNNAMED) else ""
+    _keep_savings_account(hass, known, existing, name, aside)
+    return {"account": known["id"], PURPOSE: purpose, "balance": aside.get("balance"), "date": aside.get("date")}
 
 
 async def _set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -356,6 +395,7 @@ SERVICES = (
     Service("bank_add_rule", _add_rule, _ADD_RULE_FIELDS, admin=True),
     Service("bank_set_category", _set_category, _SET_CATEGORY_FIELDS, OPTIONAL, admin=True),
     Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
+    Service("bank_set_aside", _set_aside, _SET_ASIDE_FIELDS, OPTIONAL, admin=True),
     Service("bank_questions", _questions, {}, ONLY, admin=True),
     Service("bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True),
 )
@@ -371,6 +411,7 @@ WS_COMMANDS = (
     ws_twin("savings_accounts", {}, _savings_list),
     ws_twin("set_category", _SET_CATEGORY_FIELDS, _set_category, admin=True),
     ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
+    ws_twin("set_aside", _SET_ASIDE_FIELDS, _set_aside, admin=True),
     ws_twin("questions", {}, _questions, admin=True),
     ws_twin("answer_question", _ANSWER_QUESTION_FIELDS, _answer_question, admin=True),
     _ws_categories,

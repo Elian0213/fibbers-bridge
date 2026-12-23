@@ -104,7 +104,7 @@ custom_components/fibbers_bridge/
     entry.py  entity.py  sensor.py  number.py  button.py  services.py
   finance/          pure: no Home Assistant imports, unit-tested directly
     rules.py  classify.py  merchants.py  redact.py  kinds.py  household.py
-    dates.py  payday.py  income.py  fixed_costs.py  savings.py  moves.py  day_budget.py  health.py
+    dates.py  payday.py  income.py  fixed_costs.py  savings.py  moves.py  set_aside.py  day_budget.py  health.py
     insights.py  calculation.py  preview.py  periods.py  query.py  questions.py  table.py  transactions.py
   philips/          ambilight.py, jointspace.py (API), tvprobe.py, tvsettings.py,
                     remote.py, keyseq.py, macros.py (+ macros/), fanout.py,

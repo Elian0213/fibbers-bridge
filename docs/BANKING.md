@@ -203,16 +203,18 @@ The bridge asks about accounts it isn't sure of:
 Yes adds the account here, by IBAN or else by name, and makes everything to and from it a
 transfer, also in the past. No is remembered. It's one of the [questions](#questions).
 
-### Savings account name
+### Savings account
 
 | Field | |
 | --- | --- |
 | Savings account | One of the household's savings accounts, linked or found in transfers. |
 | Name | What transactions call it (`transfer_account`, `counterparty`, `account`). |
+| Set aside for | Nothing, the rent, or all fixed costs. See [set aside for fixed costs](#set-aside-for-fixed-costs). |
+| Balance on a date / That date | Only when it's set aside and not linked: what was in it at the end of that day. |
 
 Example: the account shown as *Savings X* becomes *Holiday*. Delete the item to
 go back to the default name. Cards do the same through
-`bank_rename_savings_account`.
+`bank_rename_savings_account` and `bank_set_aside`.
 
 ### Fixed cost correction
 
@@ -440,7 +442,7 @@ day of this week or last week without a kept budget (before the database existed
 while Home Assistant was down) is rebuilt: the same sum, from the transactions up to
 its end and the balances without the payments made after it, with today's settings.
 
-When the pay period, an income rule, an account's role or a fixed cost correction
+When the pay period, an income rule, an account's role, the account set aside or a fixed cost correction
 changes, the budgets kept since the period started came from something that is no
 longer true. They are thrown away and rebuilt, also when it changed while Home
 Assistant was off.
@@ -461,6 +463,30 @@ covers at that pace.
 "over", and its spending shows apart. Last week's budget and days over only look at
 the days that had a budget, and the money-health week signal only at days whose
 budget was kept: nobody could keep to one rebuilt afterwards.
+
+## Set aside for fixed costs
+
+Money for the fixed costs can be kept on a savings account, and moved back just before they are due.
+Set that account aside, for the rent or for all fixed costs, and the bridge knows it's meant for them.
+
+- **It covers what isn't paid yet** of those costs in this pay period, the earliest first, up to
+  its balance. The day budget takes off those costs less what is covered, each on its own day. With 845
+  of rent due and 845 in it, moving that money there doesn't change what is left to spend.
+- **Until its day the money isn't on the current accounts**, so it can't be spent on the days before an
+  income either.
+- **More in it than those costs isn't free to spend**, also when it's meant for the next pay period.
+- **It's no part of the savings goal.** A linked account leaves the savings balance, its months and
+  its plan. Transfers to and from it are own transfers, never saving or spending.
+- **One account**, and not the goal's.
+- Its balance is the bank's when it's linked. Else it's *Balance on a date* with the transfers since.
+- Setting it works out the day budgets of this pay period again.
+
+A transfer shows on one side first. Listed on one side, it's counted once and at the right place. Not
+listed yet, it's only known from the balances (see [paid, not booked yet](#paid-not-booked-yet)), and
+recognised by its amount: exactly those costs together, one of them, or all that was in it. Another
+amount is in doubt, and the budget is the lower one until it's booked. An amount that can also be the
+cost itself being paid gives no move back until then. When a linked account is empty its first
+balance of 0 is believed for this.
 
 ## Money health
 
@@ -533,7 +559,7 @@ description, whose capture groups are the account number. The default,
 finds any account written as *Spaarrekening*, *Oranje Spaarrekening* or *Savings
 account* with 5 to 10 digits (an optional letter in front). Such an account is
 named after its letter (`Savings X`) until you give it a
-[name](#savings-account-name). Transfers to it are kind `savings` when it's the
+[name](#savings-account). Transfers to it are kind `savings` when it's the
 savings account of the goal, else `own`.
 
 ## Queries

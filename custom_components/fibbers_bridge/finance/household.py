@@ -9,7 +9,8 @@ Every account has a role:
 
 * `person` — one partner's current account; `person` says whose.
 * `joint` — the shared current account.
-* `savings` — transfers to and from it are saving.
+* `savings` — transfers to and from it are saving, unless it's set aside for fixed costs:
+  then it's an own account like any other.
 
 A joint account both partners link is one account, kept with the first entry.
 
@@ -112,6 +113,8 @@ class Household:
     joint_name: str = DEFAULT_JOINT_NAME  # what the cards call the joint account
     savings_name: str = DEFAULT_SAVINGS_NAME  # and a savings account, before its letter
 
+    set_aside: str | None = None  # the savings account that is for fixed costs, linked or not
+
     def account(self, key: str) -> Account | None:
         return next((a for a in self.accounts if a.key == key), None)
 
@@ -122,9 +125,13 @@ class Household:
     def keys(self, *roles: str) -> set[str]:
         return {a.key for a in self.accounts if a.role in roles}
 
+    def saving_keys(self) -> set[str]:
+        """The linked accounts the household saves on."""
+        return self.keys("savings") - {self.set_aside}
+
     @property
     def savings_ibans(self) -> frozenset[str]:
-        return frozenset(a.iban for a in self.accounts if a.role == "savings" and a.iban)
+        return frozenset(a.iban for a in self.accounts if a.key in self.saving_keys() and a.iban)
 
 
 def build(
@@ -133,9 +140,11 @@ def build(
     savings_name: str = DEFAULT_SAVINGS_NAME,
     extra_ibans: str = "",
     savings_account: str | None = None,
+    set_aside: str | None = None,
 ) -> Household:
     """The household of these entries, oldest first; `extra_ibans` are own
-    accounts at other banks, `savings_account` the goal's (linked or not)."""
+    accounts at other banks, `savings_account` the goal's (linked or not) and
+    `set_aside` the one that is for fixed costs."""
     accounts: dict[str, Account] = {}
     extra: set[str] = {n for text in split(extra_ibans) if (n := iban(text))}
     savings_keys: set[str] = set()
@@ -169,4 +178,5 @@ def build(
         income_keywords=tuple(keywords),
         joint_name=joint_name or DEFAULT_JOINT_NAME,
         savings_name=savings_name or DEFAULT_SAVINGS_NAME,
+        set_aside=set_aside,
     )

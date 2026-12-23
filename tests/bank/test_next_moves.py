@@ -44,7 +44,7 @@ async def test_the_examples(
 ) -> None:
     await start(hass, pem, fake_client, freezer, **change)
     found = moves(hass)
-    expected = [{k: v for k, v in one.items() if k != "lowest"} for one in EXAMPLES[answer]]
+    expected = [{**{k: v for k, v in one.items() if k != "lowest"}, "from": None} for one in EXAMPLES[answer]]
     assert [{k: v for k, v in one.items() if k != "entity"} for one in found] == expected
     balances = {JOINT: 1412.3, ROBIN: 470.44 + change.get("robin", 0)}
     for one in found:
