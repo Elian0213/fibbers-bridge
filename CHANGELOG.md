@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **`outlook.keep_to`** on `sensor.household_savings`: one amount to spend a day that agrees
+  with today's budget, and where the savings end with it.
+
 ## [0.11.0] — 2026-12-23
 
 What past days spent, one by one, next to the plan of their pay period.

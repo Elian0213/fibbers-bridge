@@ -954,6 +954,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 (now.goal.day - data.today).days,
                 periods.pace(data.spent, data.bounds, self._reported(data.today), data.since),
                 inputs.usual_per_day,
+                data.day_budget["today"]["budget"],
             ),
             "six_months": {
                 "per_payday": data.savings["avg_per_payday"],

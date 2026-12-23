@@ -750,6 +750,7 @@ max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payda
 ```json
 {
   "status": "almost", "max_per_day": 44,
+  "keep_to": {"per_day": 40.0, "projected": 10450.0, "difference": 450.0},
   "pace": {"per_day": 60.0, "projected": 8450.0, "difference": -1550.0, "since": "payday"},
   "usual": {"per_day": 90.0, "projected": 5450.0, "difference": -4550.0},
   "plan": {"per_day": 44.5, "projected": 10000.0, "difference": 0.0},
@@ -759,6 +760,9 @@ max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payda
 
 - `difference = projected − goal`. `max_per_day` is what a day can cost with the savings
   still ending on the goal, in whole euros, rounded down, never below 0.
+- `keep_to` is what to spend a day: the lower of `max_per_day` and `today.budget` of
+  `sensor.household_day_budget`, never below 0. It's today's budget, not what is left of it,
+  so a purchase today doesn't change it. Without a day budget it's `max_per_day`.
 - `pace` is what a day cost since payday, once that is three full days (`since:
   "payday"`), before that in the last pay period (`"last_period"`); null when neither is
   known. `usual` is `usual_per_day`, or null. `plan` spends what the plan leaves, so it

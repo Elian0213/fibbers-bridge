@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, timedelta
+import json
+from pathlib import Path
 
 import pytest
 
@@ -142,10 +144,29 @@ def test_the_most_a_day_can_cost() -> None:
     assert found == {
         "status": "almost",
         "max_per_day": 44,  # 44.50 rounded down
+        "keep_to": {"per_day": 44, "projected": 10_050, "difference": 50},
         "pace": {"per_day": 60, "projected": 8450, "difference": -1550, "since": "payday"},
         "usual": {"per_day": 90, "projected": 5450, "difference": -4550},
         "plan": {"per_day": 44.5, "projected": 10_000, "difference": 0},
     }
+
+
+def test_what_to_keep_to_is_the_lower_of_the_goal_and_today() -> None:
+    examples = json.loads((Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8"))
+    expected = examples["outlook"]
+    now = sv.Standing(sv.Goal(12_000, date(2031, 9, 30)), 7450, 250, 7)
+
+    def found(budget: float | None) -> dict:
+        # 26,069 is what is left on the goal date when nothing more is spent.
+        return sv.outlook(26_069, now, 350, 211, Pace(1, 92.8, "payday"), 90, budget)
+
+    outlook = found(expected["todays_budget"])
+    assert outlook["max_per_day"] == expected["max_per_day"]
+    assert outlook["keep_to"] == expected["keep_to"]
+    assert outlook["pace"] == {**expected["pace"], "since": "payday"}
+    assert outlook["usual"] == expected["usual"]
+    for case in examples["more_keep_to"]:
+        assert found(case["todays_budget"])["keep_to"]["per_day"] == case["keep_to"]
 
 
 @pytest.mark.parametrize(
