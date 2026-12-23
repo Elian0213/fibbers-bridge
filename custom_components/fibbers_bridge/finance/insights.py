@@ -93,14 +93,19 @@ def plan(i: Inputs) -> Plan | None:
     return Plan(money(max(0.0, i.remaining + before) / days), pace.days, pace.spent)
 
 
+def within_plan(spent: float, per_day: float | None) -> bool | None:
+    """In whole euros, as the cards show the amounts; None without a plan, or one of nothing."""
+    return euros(spent) <= euros(per_day) if per_day else None
+
+
 def _days(i: Inputs, per_day: float | None) -> list[dict[str, Any]]:
-    """The full days since the period started, the last seven of them. `within` is in
-    whole euros, as the cards show the amounts; None when it can't be said."""
+    """The full days since the period started, the last seven of them. `within` is
+    None when it can't be said."""
     count = min(WEEK, (i.today - i.period_start).days)
     out = []
     for day in (i.today - timedelta(days=back) for back in range(count, 0, -1)):
         spent, known = money(i.spent.get(day, 0.0)), i.since is not None and i.since <= day <= i.reported
-        within = euros(spent) <= euros(per_day) if known and per_day is not None else None
+        within = within_plan(spent, per_day) if known else None
         out.append({"date": day.isoformat(), "spent": spent, "known": known, "within": within})
     return out
 

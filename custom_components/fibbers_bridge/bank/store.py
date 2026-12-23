@@ -2,7 +2,7 @@
 
 `<config>/fibbers_bridge.db` keeps the booked transactions of every linked
 account, keyed by (account, transaction key), the day budget as it stood on each
-day and what the household chose or answered. A sync writes only what it read, so history grows without rewriting a
+day, the plan of each pay period and what the household chose or answered. A sync writes only what it read, so history grows without rewriting a
 file, and the history, week and month views are queries on it, never bank reads.
 
 Everything runs on one dedicated thread with one connection, so no two calls
@@ -63,6 +63,8 @@ MIGRATIONS: tuple[tuple[Step, ...], ...] = (
     ("CREATE TABLE budget_basis (basis TEXT PRIMARY KEY)",),
     # Without a basis the budgets of this period are worked out again.
     (_read_dates_again, "DELETE FROM budget_basis"),
+    # The plan per day of each pay period; `settled` once it's over and doesn't change any more.
+    ("CREATE TABLE IF NOT EXISTS period_plans (start TEXT PRIMARY KEY, per_day REAL NOT NULL, settled INTEGER NOT NULL)",),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -278,6 +280,25 @@ class TransactionStore:
         with self._db:
             self._db.execute(
                 "INSERT OR REPLACE INTO budget_history (date, budget) VALUES (?, ?)", (day, budget)
+            )
+
+    async def async_plans(self) -> dict[str, tuple[float, bool]]:
+        """{ISO date a pay period started: its plan per day, and whether that is final}."""
+        return await self._run(self._plans)
+
+    def _plans(self) -> dict[str, tuple[float, bool]]:
+        rows = self._db.execute("SELECT start, per_day, settled FROM period_plans").fetchall()
+        return {row["start"]: (row["per_day"], bool(row["settled"])) for row in rows}
+
+    async def async_set_plan(self, start: str, per_day: float, settled: bool) -> None:
+        await self._run(self._set_plan, start, per_day, settled)
+
+    def _set_plan(self, start: str, per_day: float, settled: bool) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT INTO period_plans (start, per_day, settled) VALUES (?, ?, ?) ON CONFLICT (start) "
+                "DO UPDATE SET per_day = excluded.per_day, settled = excluded.settled WHERE NOT settled",
+                (start, per_day, settled),
             )
 
     async def async_budget_basis(self) -> str | None:

@@ -1109,6 +1109,12 @@
     "no_transaction": {
       "message": "There's no transaction {id}."
     },
+    "too_many_days": {
+      "message": "At most {days} days at a time."
+    },
+    "days_after_today": {
+      "message": "end is after today."
+    },
     "end_before_start": {
       "message": "end_date is before start_date."
     },

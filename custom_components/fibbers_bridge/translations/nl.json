@@ -499,6 +499,12 @@
     "no_transaction": {
       "message": "Er is geen transactie {id}."
     },
+    "too_many_days": {
+      "message": "Hooguit {days} dagen per keer."
+    },
+    "days_after_today": {
+      "message": "end ligt na vandaag."
+    },
     "end_before_start": {
       "message": "end_date ligt voor start_date."
     },

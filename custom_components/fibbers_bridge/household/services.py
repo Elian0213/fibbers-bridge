@@ -25,7 +25,7 @@ from ..const import (
     SUB_OWN_ACCOUNT,
     SUB_SAVINGS_ACCOUNT,
 )
-from ..finance import query, savings, table
+from ..finance import query, savings, table, transactions as txview
 from ..finance.classify import DEFAULT_SALARY_KEYWORDS
 from ..finance.kinds import KINDS
 from ..finance.periods import comparison, periods_table
@@ -41,6 +41,7 @@ from .data import (
 )
 
 DAY_BUDGET_AHEAD_DAYS = 62
+MAX_DAYS = 31  # `days` gives at once
 
 _STRINGS = vol.All(cv.ensure_list, [cv.string])
 _PERIODS = vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS))
@@ -79,6 +80,7 @@ _PREVIEW_FIELDS = {
 }
 _PERIODS_FIELDS = {vol.Optional("entry_id"): cv.string, vol.Optional("count", default=6): _PERIODS}
 _DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
+_DAYS_FIELDS = {vol.Required("start"): cv.date, vol.Required("end"): cv.date}
 _SAVINGS_FIELDS = {vol.Optional("months", default=12): _PERIODS}
 _SET_SAVINGS_FIELDS = {vol.Required("account"): cv.string}
 _ADD_RULE_FIELDS = {vol.Required("category"): cv.string, vol.Required("keyword"): cv.string}
@@ -148,6 +150,27 @@ async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Contex
     if not home.today - timedelta(days=BANK_HISTORY_DAYS) <= day <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS):
         raise _invalid("date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS))
     return household.day_budget_on(day)
+
+
+async def _days(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """What each day of a range that is over, or today, spent. One day also has its payments, as
+    `transactions` gives them: those that count and the fixed costs."""
+    household = loaded_household(hass)
+    start, end = data["start"], data["end"]
+    if end < start:
+        raise _invalid("end_before_start")
+    if (end - start).days >= MAX_DAYS:
+        raise _invalid("too_many_days", days=str(MAX_DAYS))
+    if end > household.data.today:
+        raise _invalid("days_after_today")
+    found = household.days(start, end)
+    keys, fixed = found.pop("keys"), found.pop("fixed")
+    if start == end:
+        rows = {row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(start, end)}
+        for name, asked in (("payments", keys), ("fixed_costs", fixed)):
+            shown = [rows[one] for key in asked if (one := txview.item_id(key)) in rows]
+            found[name] = sorted(shown, key=txview.sort_key, reverse=True)
+    return found
 
 
 async def _savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -359,6 +382,7 @@ WS_COMMANDS = (
     ws_twin("bank_preview", _PREVIEW_FIELDS, _preview),
     ws_twin("bank_periods", _PERIODS_FIELDS, _periods, admin=True),
     ws_twin("bank_day_budget", _DAY_BUDGET_FIELDS, _day_budget, admin=True),
+    ws_twin("days", _DAYS_FIELDS, _days),
     ws_twin("bank_savings", _SAVINGS_FIELDS, _savings, admin=True),
     ws_twin("spending_table", _TABLE_FIELDS, _spending_table),
     ws_twin("savings_accounts", {}, _savings_list),
