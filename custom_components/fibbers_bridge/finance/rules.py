@@ -178,6 +178,11 @@ class Rules:
     def category(self, key: str) -> Category | None:
         return next((c for c in self.categories if c.key == key), None)
 
+    def label(self, key: str) -> str:
+        """As the household has it; one it took out of the rules by its key."""
+        found = self.category(key)
+        return found.label if found else key.replace("_", " ").capitalize()
+
     def categorize(self, tx: Mapping[str, Any]) -> str:
         """Amount rules first, then the longest keyword, then the MCC code, else `overig`."""
         text = haystack(tx)

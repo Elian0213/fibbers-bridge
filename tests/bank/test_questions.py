@@ -245,8 +245,12 @@ async def ask(hass: HomeAssistant, action: str, **fields: Any) -> dict[str, Any]
     return result
 
 
+async def open_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
+    return [one for one in (await ask(hass, "bank_questions"))["questions"] if one["kind"] == "own_account"]
+
+
 async def test_yes_makes_it_an_own_account(hass: HomeAssistant, household, caplog) -> None:
-    (question,) = (await ask(hass, "bank_account_questions"))["questions"]
+    (question,) = await open_accounts(hass)
     assert (question["name"], question["total"], question["count"]) == ("Rainy Day Savings", 150, 3)
     behind = await ask(hass, "bank_transactions", question=question["id"])
     assert sorted(row["date"] for row in behind["transactions"]) == list(DAYS)
@@ -257,9 +261,9 @@ async def test_yes_makes_it_an_own_account(hass: HomeAssistant, household, caplo
         return {line["key"]: line["done"] for line in found}
 
     before = lines()  # every month the same amount: it was a bill
-    answer = await ask(hass, "bank_answer_account_question", question=question["id"], own=True)
-    assert answer == {"question": question["id"], "own": True}
-    assert (await ask(hass, "bank_account_questions"))["questions"] == []
+    answer = await ask(hass, "bank_answer_question", question=question["id"], yes=True)
+    assert answer == {"question": question["id"], "yes": True}
+    assert await open_accounts(hass) == []
     assert lines()["own_accounts"] == -50
     assert lines()["fixed_costs"] == before["fixed_costs"] + 50
     assert IBAN in finance(hass).home.own_ibans
@@ -272,7 +276,7 @@ async def test_yes_makes_it_an_own_account(hass: HomeAssistant, household, caplo
 
 async def test_without_dates_a_question_and_a_line_return_all_their_payments(hass: HomeAssistant, household) -> None:
     """Also the ones from before this pay period, which starts on 21 February."""
-    for question in (await ask(hass, "bank_account_questions"))["questions"]:
+    for question in await open_accounts(hass):
         rows = (await ask(hass, "bank_transactions", question=question["id"]))["transactions"]
         assert min(row["date"] for row in rows) == "2030-12-27"
         assert (len(rows), -sum(row["amount"] for row in rows)) == (question["count"], question["total"])
@@ -285,14 +289,14 @@ async def test_without_dates_a_question_and_a_line_return_all_their_payments(has
 
 
 async def test_no_is_remembered(hass: HomeAssistant, household) -> None:
-    (question,) = (await ask(hass, "bank_account_questions"))["questions"]
-    await ask(hass, "bank_answer_account_question", question=question["id"], own=False)
+    (question,) = await open_accounts(hass)
+    await ask(hass, "bank_answer_question", question=question["id"], yes=False)
     entries = hass.config_entries.async_entries(DOMAIN)
     for step in (hass.config_entries.async_unload, hass.config_entries.async_setup):
         for entry in entries:
             await step(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert (await ask(hass, "bank_account_questions"))["questions"] == []
+    assert await open_accounts(hass) == []
     assert IBAN not in finance(hass).home.own_ibans
 
 
@@ -336,9 +340,7 @@ async def test_every_kind_in_its_order(hass: HomeAssistant, asking, hass_ws_clie
     assert (one_off["name"], one_off["total"], one_off["usual"]) == ("Shell", 250, 40)
     assert (shop["name"], shop["total"] >= 25) == ("Daily Basket", True)
     assert _budget(hass)["income_check"] == {"question": salary["id"], "person": "Robin"}
-    # The older cards still get the question about the account, as it was.
-    old = (await ask(hass, "bank_account_questions"))["questions"]
-    assert old == [{"id": own["id"], "name": "Rainy Day Savings", "total": 150, "count": 3}]
+    assert (own["name"], own["total"], own["count"]) == ("Rainy Day Savings", 150, 3)
     # The payments behind each one add up to it, and nothing shows an account number.
     for question in found:
         rows = (await ask(hass, "bank_transactions", question=question["id"]))["transactions"]
@@ -393,8 +395,6 @@ async def test_answers_that_make_no_sense(hass: HomeAssistant, asking) -> None:
         await ask(hass, "bank_answer_question", question=found["category"]["id"], yes=True)
     with pytest.raises(ServiceValidationError, match="no open question"):
         await ask(hass, "bank_answer_question", question="abc", yes=True)
-    with pytest.raises(ServiceValidationError, match="no open question"):
-        await ask(hass, "bank_answer_account_question", question=found["salary"]["id"], own=True)
 
 
 async def test_ten_questions_at_most(

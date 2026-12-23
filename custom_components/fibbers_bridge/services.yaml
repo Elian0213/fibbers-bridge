@@ -651,16 +651,3 @@ bank_answer_question:
       required: true
       selector:
         boolean:
-
-bank_account_questions:
-
-bank_answer_account_question:
-  fields:
-    question:
-      required: true
-      selector:
-        text:
-    own:
-      required: true
-      selector:
-        boolean:

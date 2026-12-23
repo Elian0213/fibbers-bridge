@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] — 2026-12-23
+
+What past days spent, one by one, next to the plan of their pay period.
+
+### Added
+
+- **`fibbers_bridge/days`**: up to 31 days with what each spent, on which categories, and
+  whether it stayed within the plan. For one day also its payments. See
+  [the command](docs/API.md#fibbers_bridgedays).
+- The plan per day of each pay period is kept, from this one on.
+
+### Changed
+
+- `within` in `insights.days` is null when the plan is 0: there was nothing to keep to.
+
+### Removed
+
+- What only older cards used: `account_questions` and `answer_account_question`, also as
+  actions. `questions` and `answer_question` have them. Cards 2.5.0 go with this version.
+
 ## [0.10.1] — 2026-12-23
 
 Yesterday counts once the bank has booked it, and what is paid but not booked yet is known

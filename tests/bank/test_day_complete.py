@@ -137,14 +137,15 @@ async def test_an_account_that_failed_holds_the_day_back(
     monkeypatch.undo()
 
 
-async def test_a_stamp_of_the_version_before_counts_as_midnight(
+async def test_a_stamp_with_only_a_day_counts_as_midnight(
     hass: HomeAssistant, household, freezer: FrozenDateTimeFactory
 ) -> None:
     await read(hass, freezer, "2031-03-04T12:30")
     for entry_id in ENTRIES:
         bank = hass.config_entries.async_get_entry(entry_id).runtime_data
         for account in bank._cache["accounts"].values():
-            assert account.pop("last_ok_at") and account["last_ok"] == "2031-03-04"
+            account["last_ok"] = account["last_ok"][:10]
+            assert account["last_ok"] == "2031-03-04"
         bank.rederive()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert known(hass) == UNKNOWN

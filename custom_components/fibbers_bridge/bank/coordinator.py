@@ -385,14 +385,12 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return self._stamp("last_sync")
 
     def _read_at(self, key: str) -> datetime | None:
-        """The last good read of an account, in local time. Before 0.10.1 only the day was
-        kept: that counts as midnight. The day is still written, for a step back to it."""
+        """The last good read of an account, in local time; a day without a time is its midnight.
+        0.10.1 kept the day in `last_ok` and the time in `last_ok_at`."""
         entry = self._cache.get("accounts", {}).get(key, {})
-        if (day := dt_util.parse_date(entry.get("last_ok") or "")) is None:
-            return None
-        midnight = dt_util.start_of_local_day(day)
-        moment = dt_util.parse_datetime(entry.get("last_ok_at") or "")
-        return max(midnight, dt_util.as_local(moment)) if moment else midnight
+        last, at = entry.get("last_ok") or "", entry.get("last_ok_at") or ""
+        moment = dt_util.parse_datetime(at if at[:10] == last else last)
+        return dt_util.as_local(moment) if moment else None
 
     def _current(self) -> set[str]:
         """The accounts that are read and spent from: nobody spends from a savings account."""
@@ -557,7 +555,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         entry = stored.setdefault(key, {})
         # Per account: one that failed for a while catches up from its own last
         # good read, and one added at a re-auth starts with full history.
-        last_ok = dt_util.parse_date(entry.get("last_ok") or "") if entry.get("synced") else None
+        last_ok = read.date() if entry.get("synced") and (read := self._read_at(key)) else None
         read_at = dt_util.now()
         date_from, longest = classify.fetch_window(today, last_ok, BANK_HISTORY_DAYS)
         self._count_read(key, today)
@@ -584,8 +582,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         amount, _, kind = picked or (None, None, None)
         entry["unbooked"] = unbooked.after_read(entry.get("unbooked"), stored, amount, kind, read_at, whole=complete)
         entry["synced"] = True
-        entry["last_ok"] = read_at.date().isoformat()
-        entry["last_ok_at"] = read_at.isoformat()
+        entry["last_ok"] = read_at.isoformat()
+        entry.pop("last_ok_at", None)
         return complete
 
     def _count_extra_income(self) -> None:

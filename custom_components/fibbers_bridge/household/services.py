@@ -25,7 +25,7 @@ from ..const import (
     SUB_OWN_ACCOUNT,
     SUB_SAVINGS_ACCOUNT,
 )
-from ..finance import query, savings, table
+from ..finance import query, savings, table, transactions as txview
 from ..finance.classify import DEFAULT_SALARY_KEYWORDS
 from ..finance.kinds import KINDS
 from ..finance.periods import comparison, periods_table
@@ -41,6 +41,7 @@ from .data import (
 )
 
 DAY_BUDGET_AHEAD_DAYS = 62
+MAX_DAYS = 31  # `days` gives at once
 
 _STRINGS = vol.All(cv.ensure_list, [cv.string])
 _PERIODS = vol.All(vol.Coerce(int), vol.Range(min=1, max=BANK_MAX_PERIODS))
@@ -79,6 +80,7 @@ _PREVIEW_FIELDS = {
 }
 _PERIODS_FIELDS = {vol.Optional("entry_id"): cv.string, vol.Optional("count", default=6): _PERIODS}
 _DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
+_DAYS_FIELDS = {vol.Required("start"): cv.date, vol.Required("end"): cv.date}
 _SAVINGS_FIELDS = {vol.Optional("months", default=12): _PERIODS}
 _SET_SAVINGS_FIELDS = {vol.Required("account"): cv.string}
 _ADD_RULE_FIELDS = {vol.Required("category"): cv.string, vol.Required("keyword"): cv.string}
@@ -88,7 +90,6 @@ _TABLE_FIELDS = {
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
 }
 _RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
-_ANSWER_FIELDS = {vol.Required("question"): cv.string, vol.Required("own"): cv.boolean}
 _ANSWER_QUESTION_FIELDS = {vol.Required("question"): cv.string, vol.Required("yes"): cv.boolean}
 _SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
 
@@ -148,6 +149,27 @@ async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Contex
     if not home.today - timedelta(days=BANK_HISTORY_DAYS) <= day <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS):
         raise _invalid("date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS))
     return household.day_budget_on(day)
+
+
+async def _days(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """What each day of a range that is over, or today, spent. One day also has its payments, as
+    `transactions` gives them: those that count and the fixed costs."""
+    household = loaded_household(hass)
+    start, end = data["start"], data["end"]
+    if end < start:
+        raise _invalid("end_before_start")
+    if (end - start).days >= MAX_DAYS:
+        raise _invalid("too_many_days", days=str(MAX_DAYS))
+    if end > household.data.today:
+        raise _invalid("days_after_today")
+    found = household.days(start, end)
+    keys, fixed = found.pop("keys"), found.pop("fixed")
+    if start == end:
+        rows = {row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(start, end)}
+        for name, asked in (("payments", keys), ("fixed_costs", fixed)):
+            shown = [rows[one] for key in asked if (one := txview.item_id(key)) in rows]
+            found[name] = sorted(shown, key=txview.sort_key, reverse=True)
+    return found
 
 
 async def _savings(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -308,20 +330,6 @@ async def _answer_question(hass: HomeAssistant, data: dict[str, Any], context: C
     return {"question": question.id, "yes": data["yes"]}
 
 
-async def _account_questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Only the questions about accounts, for cards from before there were others."""
-    own = [question for question in loaded_household(hass).data.questions if question.kind == "own_account"]
-    return {"questions": [{"id": q.id, "name": q.name, "total": q.total, "count": len(q.keys)} for q in own]}
-
-
-async def _answer_account_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    question = open_question(hass, data["question"])
-    if question.kind != "own_account":
-        raise _invalid("no_question", id=question.id)
-    await _answer(hass, question, data["own"])
-    return {"question": question.id, "own": data["own"]}
-
-
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
 @callback
 def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -350,8 +358,6 @@ SERVICES = (
     Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
     Service("bank_questions", _questions, {}, ONLY, admin=True),
     Service("bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True),
-    Service("bank_account_questions", _account_questions, {}, ONLY, admin=True),
-    Service("bank_answer_account_question", _answer_account_question, _ANSWER_FIELDS, OPTIONAL, admin=True),
 )
 WS_COMMANDS = (
     ws_twin("bank_query", _QUERY_FIELDS, _query, admin=True),
@@ -359,6 +365,7 @@ WS_COMMANDS = (
     ws_twin("bank_preview", _PREVIEW_FIELDS, _preview),
     ws_twin("bank_periods", _PERIODS_FIELDS, _periods, admin=True),
     ws_twin("bank_day_budget", _DAY_BUDGET_FIELDS, _day_budget, admin=True),
+    ws_twin("days", _DAYS_FIELDS, _days),
     ws_twin("bank_savings", _SAVINGS_FIELDS, _savings, admin=True),
     ws_twin("spending_table", _TABLE_FIELDS, _spending_table),
     ws_twin("savings_accounts", {}, _savings_list),
@@ -366,7 +373,5 @@ WS_COMMANDS = (
     ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
     ws_twin("questions", {}, _questions, admin=True),
     ws_twin("answer_question", _ANSWER_QUESTION_FIELDS, _answer_question, admin=True),
-    ws_twin("account_questions", {}, _account_questions, admin=True),
-    ws_twin("answer_account_question", _ANSWER_FIELDS, _answer_account_question, admin=True),
     _ws_categories,
 )

@@ -766,24 +766,6 @@
           "description": "On: yes. Off: no."
         }
       }
-    },
-    "bank_account_questions": {
-      "name": "Account questions",
-      "description": "Accounts that regularly get money and look like savings, but aren't marked as your own."
-    },
-    "bank_answer_account_question": {
-      "name": "Answer an account question",
-      "description": "Yes adds the account to your own accounts, no is remembered.",
-      "fields": {
-        "question": {
-          "name": "Question",
-          "description": "Its id from bank_account_questions."
-        },
-        "own": {
-          "name": "Your own",
-          "description": "On: it's your own account. Off: it isn't."
-        }
-      }
     }
   },
   "options": {
@@ -1108,6 +1090,12 @@
     },
     "no_transaction": {
       "message": "There's no transaction {id}."
+    },
+    "too_many_days": {
+      "message": "At most {days} days at a time."
+    },
+    "days_after_today": {
+      "message": "end is after today."
     },
     "end_before_start": {
       "message": "end_date is before start_date."

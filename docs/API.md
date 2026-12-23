@@ -309,7 +309,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `new_payments` (how many the last read brought; null before the first one with 0.10.1), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `new_payments` (how many the last read brought), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
@@ -451,7 +451,7 @@ the same as the day budget's `period`.
 | `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already, and what a later read of today found gone from the balance |
 | `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until yesterday is complete, see `reported_until` |
 | `reported_until` | the last day that is complete at every bank, see [when a day is complete](BANKING.md#when-a-day-is-complete). In the morning that is two days ago. Null while a bank isn't loaded or an account was never read |
-| `unbooked` | `{total, today, accounts: [{account, amount, entity}]}`: spent and not booked yet, below. Null while that isn't known: treat it as before 0.10.1 |
+| `unbooked` | `{total, today, accounts: [{account, amount, entity}]}`: spent and not booked yet, below. Null while that isn't known |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |
@@ -872,11 +872,10 @@ category's name as the household has it.
 | `bank_add_rule` | — | admin | nothing |
 | `bank_questions` | `questions` | admin | `{questions}` |
 | `bank_answer_question` | `answer_question` | admin | `{question, yes}` (optional for the service) |
-| `bank_account_questions` | `account_questions` | admin | `{questions}` |
-| `bank_answer_account_question` | `answer_account_question` | admin | `{question, own}` (optional for the service) |
 | — | `transactions` | any user | `{transactions, has_more}` |
 | — | `categories` | any user | `{categories}` |
 | — | `spending_table` | any user | the table |
+| — | `days` | any user | the days |
 | — | `savings_accounts` | any user | `{accounts}` |
 
 Websocket commands are `fibbers_bridge/<name>`, with the service's fields plus the
@@ -913,6 +912,7 @@ goal and day budget are the same either way.
 | `spend_or_save` | `bank_preview` without `spend` or `save` |
 | `no_goal` | `bank_preview` with `save` and no savings goal or balance |
 | `goal_date_past` | `goal_date` isn't after today |
+| `too_many_days`, `days_after_today` | `days` for more than 31 days, or with `end` after today |
 | `date_out_of_range` | `date` more than 400 days back or 62 ahead |
 
 #### `bank_refresh`
@@ -993,6 +993,34 @@ const page = await hass.callWS({
 ```
 
 History reaches as far back as the bank gave (up to 400 days on the first read).
+
+#### `fibbers_bridge/days`
+
+What past days spent and on what, next to the plan. Any logged-in user. It reads no bank and
+works nothing out again.
+
+`{start, end}`, both included, at most 31 days, `end` not after today.
+
+```js
+const { days } = await hass.callWS({ type: "fibbers_bridge/days", start: "2031-02-24", end: "2031-03-02" });
+// → { days: [{ date: "2031-02-24", spent: 91.45, complete: true, budget: 60.17, budget_source: "plan",
+//     within: false, categories: [{ category: "groceries", label: "Groceries", amount: 91.45 }], unbooked: 0 }, …],
+//     first_day: "2030-12-20", currency: "EUR" }
+```
+
+| Field | |
+| --- | --- |
+| `spent`, `complete`, `within` | as `spent`, `known` and `within` in `insights.days` |
+| `budget` | the plan per day of the pay period the day was in (`insights.plan.per_day`), null when it wasn't kept or was 0 |
+| `budget_source` | `plan`, or null |
+| `categories` | the largest first; a refund makes one smaller, also below zero. With `unbooked` they add up to `spent` |
+| `unbooked` | the part that isn't booked yet |
+
+- The plan of a period is kept while it runs, and is final once the period is over and its
+  last day complete. A period it wasn't kept for has none: it isn't worked out afterwards.
+- There are no days before `first_day`, the first one with payments (null without any).
+- When `start` and `end` are the same day the answer also has `payments`, the ones that count,
+  and `fixed_costs`, which don't: items as in `fibbers_bridge/transactions`, newest first.
 
 #### `bank_accounts`
 
@@ -1332,15 +1360,6 @@ amount comes first. A shop that isn't asked about stays in the category `overig`
 - `one_off`: puts the payment in *Eenmalig*, so it leaves the usual day and the averages.
 
 A `category` question isn't a yes or no: use `bank_add_rule` or `set_category`.
-
-#### `account_questions` / `bank_account_questions`
-
-`{}` → `{questions: [{id, name, total, count}]}`: only the questions of kind
-`own_account`, for cards from before `questions`.
-
-#### `answer_account_question` / `bank_answer_account_question`
-
-`{question, own}` → `{question, own}`: `answer_question` for one of those.
 
 #### `rename_savings_account` / `bank_rename_savings_account`
 
