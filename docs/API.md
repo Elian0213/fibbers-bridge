@@ -448,9 +448,10 @@ the same as the day budget's `period`.
 
 | Attribute | |
 | --- | --- |
-| `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already |
+| `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already, and what a later read of today found gone from the balance |
 | `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until yesterday is complete, see `reported_until` |
 | `reported_until` | the last day that is complete at every bank, see [when a day is complete](BANKING.md#when-a-day-is-complete). In the morning that is two days ago. Null while a bank isn't loaded or an account was never read |
+| `unbooked` | `{total, today, accounts: [{account, amount, entity}]}`: spent and not booked yet, below. Null while that isn't known: treat it as before 0.10.1 |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |
@@ -472,6 +473,18 @@ the same as the day budget's `period`.
 | `fixed_costs` | one row per fixed cost, below |
 | `fixed_costs_due` | every expected fixed-cost payment this period, below |
 | `fixed_costs_summary` | counts and totals per status, below |
+
+**`unbooked`**: what left the current accounts and isn't on a statement yet, see
+[paid, not booked yet](BANKING.md#paid-not-booked-yet).
+
+```json
+{"total": 57.0, "today": 37.0, "accounts": [{"account": "Joint", "amount": 57.0, "entity": "sensor.example_bank_joint_balance"}]}
+```
+
+- `today` is in `today.spent` already. The rest is of a day before, or of a day nobody knows.
+- The days in `this_week`, `last_week` and `insights` have what is known to be theirs.
+- It has no shop and no category: it's in no payment list, category, month or pay period.
+- `accounts` has only those with something open; `entity` is the account's balance sensor.
 
 **`calculation`**: from what comes in this period to the amount per day.
 
@@ -497,12 +510,13 @@ the same as the day budget's `period`.
   when an expected one is overdue. A line without anything is left out.
 - The lines, in this order: `salary` (per person), `allowance` (per person, `name`
   its key), `other_income` (extra income and reimbursements), `opening`, then `rent`
-  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent` and
+  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent`, `unbooked`
+  (paid this period and not booked yet, without today's: that is in `today.spent`) and
   `own_accounts` (net to and from own accounts outside the balance, such as another
   savings account).
 - `opening` is what was on the current accounts when the period started: today's
-  balance less every payment since. A payment the bank already took off the balance
-  but doesn't list yet is in it until it shows, and so is one made before the period and
+  balance less every payment since. While `unbooked` is null, a payment the bank already took
+  off the balance but doesn't list yet is in it until it shows; so is one made before the period and
   booked in it.
 - `remaining = total_in + total_out` is what is free from the start of today, so
   `spent` stops at yesterday: `remaining − today.spent = period_flow.free`.

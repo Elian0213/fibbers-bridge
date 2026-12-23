@@ -646,10 +646,37 @@ unknown: it isn't in the plan, the pace or the streak. A bank has all of yesterd
 all its current accounts were read today, and
 
 - that was at 12:00 or later, or
-- a read brought a payment that was booked today and made before today.
+- a read brought a payment that was booked today and made before today, and nothing of
+  yesterday is still [waiting to be booked](#paid-not-booked-yet).
 
 The household follows the bank that is furthest behind. *Last sync* also moves when a read
 brought nothing: its `new_payments` says how many came.
+
+### Paid, not booked yet
+
+Some banks take a card payment off the balance at once and list it a day later. For those the
+bridge knows what is spent before the payment is there: an account's balance minus all its
+listed payments is always the same number, except for what isn't listed yet.
+
+- **It finds that number itself**, from the reads of the last 14 days. Each payment that comes
+  in corrects the reads after it was made; when more than half of them agree, on at least
+  three days that are over, the number is known. So the first three days there is nothing.
+- **Which day it counts on.** What the first read of the day finds gone, when that is before
+  12:00, was mostly spent the evening before: it counts as yesterday's. What a later read
+  finds is today's. When the first read is at 12:00 or later, or a day was missed, it has no
+  day; it only lowers what is left for all days together.
+- **Once it's booked** the payment's own date replaces that. The money was off the balance
+  already, so what is free to spend stays the same.
+- **Not counted as spending:** a transfer to an own account that is in on the other side, and
+  a bill or savings expected about now of exactly the same amount.
+- **A balance of 0** is only believed when the next read says it too; until then the one
+  before it stays.
+- **In doubt it says nothing**, and everything works without it: after a balance of 0 or an
+  incomplete read, when money came in during that read or is in the balance and not listed
+  yet, or when something isn't booked after seven days.
+
+Payments the bank does list as pending only help to recognise a bill; they never add to it.
+Diagnostics show the type of each balance and whether this is known, without amounts.
 
 ## Security & privacy
 
