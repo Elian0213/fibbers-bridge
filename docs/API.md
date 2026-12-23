@@ -309,7 +309,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error`, `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `new_payments` (how many the last read brought; null before the first one with 0.10.1), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
@@ -449,8 +449,8 @@ the same as the day budget's `period`.
 | Attribute | |
 | --- | --- |
 | `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already |
-| `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until every bank reported yesterday |
-| `reported_until` | the last day every current account reported in full: the day before the one read longest ago. Null while a bank isn't loaded or an account was never read. Card payments can still come in a day later |
+| `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until yesterday is complete, see `reported_until` |
+| `reported_until` | the last day that is complete at every bank, see [when a day is complete](BANKING.md#when-a-day-is-complete). In the morning that is two days ago. Null while a bank isn't loaded or an account was never read |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |
@@ -905,7 +905,7 @@ goal and day budget are the same either way.
 
 `{entry_id?}`. Read every bank (or one) now, outside the schedule. Counts against
 the bank's PSD2 limit of about 4 automatic reads a day, so a bank read less than
-an hour ago is skipped.
+an hour ago is skipped and a fifth read of the day is refused.
 
 ```js
 const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });
@@ -915,7 +915,7 @@ const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });
 
 `status` is `read` (`message` is a warning for a partial read, or null),
 `skipped_hourly_limit` (with `retry_in_min`), `refused` (the bank or Enable
-Banking said no: rate limit, consent or key) or `error`. `reads_today` counts
+Banking said no: rate limit, consent or key; or it had its 4 reads today) or `error`. `reads_today` counts
 each account's reads today, by account name; it resets at midnight.
 
 #### `bank_transactions`

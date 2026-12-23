@@ -625,12 +625,31 @@ bank's maximum. *Bank access ends* shows the date.
 
 ### Rate limits
 
-PSD2 lets banks refuse more than **4 automatic reads a day** per account. The
-default 8-hour interval uses 3, which leaves one for `fibbers_bridge.bank_refresh`.
-That service is admin only and skips a bank read less than an hour ago. Each
-account's *reads today* diagnostic sensor counts the day's reads. When a bank does
+PSD2 lets banks refuse more than **4 automatic reads a day** per account, so the bridge
+never does more. By default it reads around **09:00, 13:00 and 20:00** (each bank a few
+minutes later, always the same), which leaves one for `fibbers_bridge.bank_refresh`.
+That service is admin only and skips a bank read less than an hour ago. It doesn't move
+the planned times; a planned read within an hour after it is skipped. After a restart the
+bank is only read when a planned read was missed.
+
+With another *Read the bank every* than 8 hours, the next read is that long after the last
+one, but never between 00:00 and 08:00.
+
+Each account's *reads today* diagnostic sensor counts the day's reads. When a bank does
 say "limit reached", the bridge stops reading for that round, keeps the last
 values and tries again at the next interval.
+
+### When a day is complete
+
+Banks book card payments the next morning, some not before noon. Until then yesterday is
+unknown: it isn't in the plan, the pace or the streak. A bank has all of yesterday when
+all its current accounts were read today, and
+
+- that was at 12:00 or later, or
+- a read brought a payment that was booked today and made before today.
+
+The household follows the bank that is furthest behind. *Last sync* also moves when a read
+brought nothing: its `new_payments` says how many came.
 
 ## Security & privacy
 
