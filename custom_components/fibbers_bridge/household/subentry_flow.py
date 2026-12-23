@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    DateSelector,
     IconSelector,
     NumberSelector,
     NumberSelectorConfig,
@@ -29,11 +30,14 @@ from ..const import (
     SUB_STORE,
 )
 from ..finance.rules import DEFAULT_ICON, slug
+from ..finance.set_aside import PURPOSES
+from .config import PURPOSE, set_aside_data, set_aside_problem
 from .data import savings_accounts
 
 MONEY = NumberSelector(NumberSelectorConfig(min=0, max=1_000_000, step=0.01, mode=NumberSelectorMode.BOX))
 WORDS = TextSelector(TextSelectorConfig(multiple=True))
 NAME = TextSelector()
+NOT_SET_ASIDE = "nothing"
 
 
 def _words(values: Any) -> list[str]:
@@ -176,17 +180,31 @@ class OwnAccountFlow(_ListFlow):
 
 
 class SavingsAccountFlow(_ListFlow):
-    """A name for one of the household's savings accounts."""
+    """A name for one of the household's savings accounts, and what it's set aside for."""
 
     def _schema(self, values: dict[str, Any]) -> dict[Any, Any]:
         found = savings_accounts(self.hass)
         options = [SelectOptionDict(value=a["id"], label=f"{a['name']} ({a['number']})") for a in found]
         if (current := values.get("account")) and current not in {o["value"] for o in options}:
             options.append(SelectOptionDict(value=current, label=current))
-        return {vol.Required("account"): SelectSelector(SelectSelectorConfig(options=options)), vol.Required("name"): NAME}
+        return {
+            vol.Required("account"): SelectSelector(SelectSelectorConfig(options=options)),
+            vol.Required("name"): NAME,
+            vol.Required(PURPOSE, default=NOT_SET_ASIDE): SelectSelector(
+                SelectSelectorConfig(options=[NOT_SET_ASIDE, *PURPOSES], translation_key="set_aside_for")
+            ),
+            vol.Optional("balance"): MONEY,
+            vol.Optional("date"): DateSelector(),
+        }
 
     def _entry(self, user_input: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
-        return str(user_input["name"]).strip(), {"account": user_input["account"]}
+        account, name = user_input["account"], str(user_input["name"]).strip()
+        purpose = user_input.get(PURPOSE) if user_input.get(PURPOSE) in PURPOSES else None
+        balance, day = user_input.get("balance"), user_input.get("date")
+        linked = any(a["linked"] for a in savings_accounts(self.hass) if a["id"] == account)
+        if purpose and (problem := set_aside_problem(self._get_entry(), account, balance, day, linked=linked)):
+            return problem
+        return name, {"account": account, **set_aside_data(purpose, balance, day, linked=linked)}
 
 
 class FixedCostFlow(_ListFlow):

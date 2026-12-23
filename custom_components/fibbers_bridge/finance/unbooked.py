@@ -11,7 +11,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -58,6 +58,7 @@ class Spending:
     known: bool = False  # whether any account's is
     taken: tuple[tuple[str, float], ...] = ()  # what `held` adds up: (account, amount)
     arrived: tuple[tuple[str, float], ...] = ()  # left one own account and is in the balance of this one
+    aside: float = 0.0  # left for the account set aside for fixed costs
 
     def on(self, day: date | None) -> float:
         return money(sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day))
@@ -225,12 +226,17 @@ def _held(
 
 
 def spending(
-    accounts: Mapping[str, Open | None], transfers: Iterable[tuple[str, float]], expected: Iterable[Expected]
+    accounts: Mapping[str, Open | None],
+    transfers: Iterable[tuple[str, float]],
+    expected: Iterable[Expected],
+    aside: tuple[float, Sequence[float]] = (0.0, ()),
 ) -> Spending:
     """What the household spent of it. `transfers`: (account, amount) that came in at another
     own account and isn't listed on this one yet. `expected`: the bills and savings due about
     now; the plan still has those as to come, so what was taken for them is held. When more
-    accounts have the amount it's from its own, as long as that doesn't change what is held."""
+    accounts have the amount it's from its own, as long as that doesn't change what is held.
+    `aside`: how much the account set aside for fixed costs still misses, and the amounts that can
+    be going there; exactly one of those isn't spent."""
     open_ = {key: one for key, one in accounts.items() if one is not None and not one.above}
     lots = {key: one.lots for key, one in open_.items()}
     for key, amount in transfers:
@@ -251,6 +257,12 @@ def spending(
         return money(sum(amount for _, amount in taken))
 
     lots, taken = own if total(own[1]) == total(in_order[1]) else in_order
+    room, amounts = aside
+    gone = 0.0
+    for amount in amounts:
+        at = next((key for key, found in lots.items() if any(lot.amount == amount for lot in found)), None)
+        if at is not None and money(gone + amount) <= room:
+            lots[at], gone = _without(lots[at], amount), money(gone + amount)
     return Spending(
-        {key: found for key, found in lots.items() if found}, total(taken), bool(open_), taken, tuple(arrived)
+        {key: found for key, found in lots.items() if found}, total(taken), bool(open_), taken, tuple(arrived), gone
     )

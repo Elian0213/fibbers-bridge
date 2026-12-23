@@ -1,0 +1,231 @@
+{
+ "note": "The invented household on 3 March 2031, 18 days to go. In the first three the money moved from Joint to Buffer this pay period.",
+ "all_of_the_rent": {
+  "accounts": {
+   "Joint": 567.3,
+   "Sam": 236.15,
+   "Robin": 470.44
+  },
+  "in_buffer": 845,
+  "rent_due": {
+   "date": "2031-03-07",
+   "parts": [
+    422.5,
+    422.5
+   ]
+  },
+  "covered": 845,
+  "set_aside_line": {
+   "done": -845,
+   "expected": 845,
+   "amount": 0.0
+  },
+  "remaining": 756.9,
+  "budget_per_day": 42.05,
+  "without_the_setting": {
+   "remaining": -88.1,
+   "budget_per_day": 0.0
+  },
+  "moves": [
+   {
+    "date": "2031-03-06",
+    "amount": 845,
+    "to": "account",
+    "account": "Joint",
+    "from": "Buffer"
+   },
+   {
+    "date": "2031-03-07",
+    "amount": 350,
+    "to": "savings",
+    "account": null,
+    "from": null
+   },
+   {
+    "date": "2031-03-16",
+    "amount": 10,
+    "to": "account",
+    "account": "Joint",
+    "from": null
+   },
+   {
+    "date": "2031-03-21",
+    "amount": 600,
+    "to": "savings",
+    "account": null,
+    "from": null
+   }
+  ]
+ },
+ "a_part": {
+  "accounts": {
+   "Joint": 912.3,
+   "Sam": 236.15,
+   "Robin": 470.44
+  },
+  "in_buffer": 500,
+  "rent_due": {
+   "date": "2031-03-07",
+   "parts": [
+    422.5,
+    422.5
+   ]
+  },
+  "covered": 500,
+  "set_aside_line": {
+   "done": -500,
+   "expected": 500,
+   "amount": 0.0
+  },
+  "remaining": 756.9,
+  "budget_per_day": 42.05,
+  "without_the_setting": {
+   "remaining": 256.9,
+   "budget_per_day": 14.27
+  },
+  "moves": [
+   {
+    "date": "2031-03-06",
+    "amount": 500,
+    "to": "account",
+    "account": "Joint",
+    "from": "Buffer"
+   },
+   {
+    "date": "2031-03-07",
+    "amount": 350,
+    "to": "savings",
+    "account": null,
+    "from": null
+   },
+   {
+    "date": "2031-03-16",
+    "amount": 10,
+    "to": "account",
+    "account": "Joint",
+    "from": null
+   },
+   {
+    "date": "2031-03-21",
+    "amount": 600,
+    "to": "savings",
+    "account": null,
+    "from": null
+   }
+  ]
+ },
+ "more_than_the_rent": {
+  "accounts": {
+   "Joint": 412.3,
+   "Sam": 236.15,
+   "Robin": 470.44
+  },
+  "in_buffer": 1000,
+  "rent_due": {
+   "date": "2031-03-07",
+   "parts": [
+    422.5,
+    422.5
+   ]
+  },
+  "covered": 845.0,
+  "set_aside_line": {
+   "done": -1000,
+   "expected": 845.0,
+   "amount": -155.0
+  },
+  "remaining": 601.9,
+  "budget_per_day": 33.44,
+  "without_the_setting": {
+   "remaining": -243.1,
+   "budget_per_day": 0.0
+  },
+  "moves": [
+   {
+    "date": "2031-03-06",
+    "amount": 845.0,
+    "to": "account",
+    "account": "Joint",
+    "from": "Buffer"
+   },
+   {
+    "date": "2031-03-06",
+    "amount": 160,
+    "to": "account",
+    "account": "Joint",
+    "from": null
+   },
+   {
+    "date": "2031-03-07",
+    "amount": 350,
+    "to": "savings",
+    "account": null,
+    "from": null
+   },
+   {
+    "date": "2031-03-21",
+    "amount": 600,
+    "to": "savings",
+    "account": null,
+    "from": null
+   }
+  ]
+ },
+ "nothing_moved": {
+  "accounts": {
+   "Joint": 1412.3,
+   "Sam": 236.15,
+   "Robin": 470.44
+  },
+  "in_buffer": 0,
+  "rent_due": {
+   "date": "2031-03-07",
+   "parts": [
+    422.5,
+    422.5
+   ]
+  },
+  "covered": 0,
+  "set_aside_line": {
+   "done": 0,
+   "expected": 0,
+   "amount": 0.0
+  },
+  "remaining": 756.9,
+  "budget_per_day": 42.05,
+  "without_the_setting": {
+   "remaining": 756.9,
+   "budget_per_day": 42.05
+  },
+  "moves": [
+   {
+    "date": "2031-03-07",
+    "amount": 350,
+    "to": "savings",
+    "account": null,
+    "from": null
+   },
+   {
+    "date": "2031-03-16",
+    "amount": 10,
+    "to": "account",
+    "account": "Joint",
+    "from": null
+   },
+   {
+    "date": "2031-03-21",
+    "amount": 600,
+    "to": "savings",
+    "account": null,
+    "from": null
+   },
+   {
+    "date": "2031-04-21",
+    "amount": 600,
+    "to": "savings",
+    "account": null,
+    "from": null
+   }
+  ]
+ }
+}

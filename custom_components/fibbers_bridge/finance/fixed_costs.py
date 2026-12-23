@@ -238,6 +238,7 @@ class Due:
     days_late: int = 0
     amount_changed: bool = False
     paid_key: str | None = None  # the payment that paid it
+    covered: float = 0.0  # of the amount: ready in the account set aside for it
 
     @property
     def unpaid(self) -> bool:
@@ -355,6 +356,11 @@ def schedule(
 def unpaid_total(dues: Iterable[Due], start: date, end: date, today: date) -> float:
     """What's still to pay with its day (an overdue one today) in [start, end]."""
     return money(sum(d.amount for d in dues if d.unpaid and start <= max(d.day, today) <= end))
+
+
+def covered_total(dues: Iterable[Due], start: date, end: date, today: date) -> float:
+    """What of `unpaid_total` is ready in the account set aside for it."""
+    return money(sum(d.covered for d in dues if d.unpaid and start <= max(d.day, today) <= end))
 
 
 def summary(dues: Iterable[Due]) -> dict[str, Any]:

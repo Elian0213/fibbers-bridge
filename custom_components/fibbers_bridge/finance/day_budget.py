@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
-from .fixed_costs import Due, unpaid_total
+from .fixed_costs import Due, covered_total, unpaid_total
 from .kinds import money
 
 WEEK = 7
@@ -179,13 +179,15 @@ def start_of_day(inputs: Inputs) -> list[Segment]:
 def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
     """(day, today's money plus the incomes minus the bills through it) for the last
     day before each income in the period and the period's last: its low points, as
-    only bills change it in between. `savings` come off from the first income on."""
+    only bills change it in between. What an account set aside covers of a bill doesn't come
+    off. `savings` come off from the first income on."""
     today, end = inputs.today, inputs.last_day
     cash = []
     for stop in [*(day - timedelta(days=1) for day in inputs.paydays), end]:
         received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
         saved = savings if stop >= inputs.savings_day else 0.0
-        cash.append((stop, inputs.available + received - unpaid_total(inputs.dues, today, stop, today) - saved))
+        bills = unpaid_total(inputs.dues, today, stop, today) - covered_total(inputs.dues, today, stop, today)
+        cash.append((stop, inputs.available + received - bills - saved))
     return cash
 
 

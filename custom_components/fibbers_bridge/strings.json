@@ -749,6 +749,28 @@
         }
       }
     },
+    "bank_set_aside": {
+      "name": "Set a savings account aside",
+      "description": "Keeps a savings account apart for the rent or for all fixed costs: what is in it pays those costs, and nothing else. Without a purpose it's a savings account like any other again.",
+      "fields": {
+        "account": {
+          "name": "Savings account",
+          "description": "Its id from fibbers_bridge/savings_accounts. Not the one of the goal."
+        },
+        "for": {
+          "name": "Set aside for",
+          "description": "Empty: nothing."
+        },
+        "balance": {
+          "name": "Balance on a date",
+          "description": "Only for an account that isn't linked: what was in it at the end of that day."
+        },
+        "date": {
+          "name": "That date",
+          "description": "The date of that balance."
+        }
+      }
+    },
     "bank_questions": {
       "name": "Questions",
       "description": "What only your household knows, at most ten: whether a payment is someone's salary, an account is your own, a payment is a one-off, and which category a shop belongs to."
@@ -866,7 +888,8 @@
       "invalid_name": "Give it a name.",
       "invalid_amounts": "Give exact amounts, or a From that's not above To.",
       "invalid_keywords": "Give at least one word.",
-      "invalid_fixed_cost": "Give both a day and an amount, or neither."
+      "invalid_fixed_cost": "Give both a day and an amount, or neither.",
+      "goal_set_aside": "This savings account is set aside for fixed costs. Stop that first, or choose another one for the goal."
     }
   },
   "selector": {
@@ -929,6 +952,19 @@
         "kindgebonden_budget": "Child budget",
         "voorlopige_teruggaaf": "Provisional tax refund",
         "toeslag": "Allowance"
+      }
+    },
+    "set_aside_for": {
+      "options": {
+        "nothing": "Nothing",
+        "rent": "The rent",
+        "fixed_costs": "All fixed costs"
+      }
+    },
+    "set_aside_purpose": {
+      "options": {
+        "rent": "The rent",
+        "fixed_costs": "All fixed costs"
       }
     }
   },
@@ -1003,6 +1039,18 @@
     },
     "no_account": {
       "message": "No bank has an account {account}."
+    },
+    "set_aside_goal": {
+      "message": "This is the savings account of the goal. It can't be set aside as well."
+    },
+    "set_aside_taken": {
+      "message": "Another savings account is set aside already. Only one can be: for the rent, or for all fixed costs."
+    },
+    "set_aside_balance": {
+      "message": "This account isn't linked. Give its balance and the date of that balance."
+    },
+    "goal_set_aside": {
+      "message": "This savings account is set aside for fixed costs. Stop that first, or choose another one for the goal."
     },
     "key_unusable": {
       "message": "The stored Enable Banking key is unusable ({error}); remove the bank and add it again."
@@ -1267,23 +1315,39 @@
       }
     },
     "savings_account": {
-      "entry_type": "Savings account name",
+      "entry_type": "Savings account",
       "initiate_flow": {
-        "user": "Name a savings account"
+        "user": "Name a savings account or set it aside"
       },
       "step": {
         "user": {
-          "title": "Name a savings account",
+          "title": "Name a savings account or set it aside",
           "data": {
             "account": "Savings account",
-            "name": "Name"
+            "name": "Name",
+            "for": "Set aside for",
+            "balance": "Balance on a date",
+            "date": "That date"
+          },
+          "data_description": {
+            "for": "What is in it pays these costs, and nothing else. It's no part of the savings goal then.",
+            "balance": "Only when it's set aside and not linked: what was in it at the end of that day.",
+            "date": "The date of that balance."
           }
         },
         "reconfigure": {
-          "title": "Savings account name",
+          "title": "Savings account",
           "data": {
             "account": "Savings account",
-            "name": "Name"
+            "name": "Name",
+            "for": "Set aside for",
+            "balance": "Balance on a date",
+            "date": "That date"
+          },
+          "data_description": {
+            "for": "What is in it pays these costs, and nothing else. It's no part of the savings goal then.",
+            "balance": "Only when it's set aside and not linked: what was in it at the end of that day.",
+            "date": "The date of that balance."
           }
         }
       },
@@ -1291,7 +1355,10 @@
         "invalid_name": "Give it a name.",
         "invalid_amounts": "Give exact amounts, or a From that's not above To.",
         "invalid_keywords": "Give at least one word.",
-        "invalid_fixed_cost": "Give both a day and an amount, or neither."
+        "invalid_fixed_cost": "Give both a day and an amount, or neither.",
+        "set_aside_goal": "This is the savings account of the goal. It can't be set aside as well.",
+        "set_aside_taken": "Another savings account is set aside already. Only one can be: for the rent, or for all fixed costs.",
+        "set_aside_balance": "This account isn't linked. Give its balance and the date of that balance."
       },
       "abort": {
         "reconfigure_successful": "Saved."

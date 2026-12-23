@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] — 2026-12-24
+
+A savings account can be set aside for the rent or for all fixed costs. The database doesn't
+change, and without the setting every number stays the same.
+
+### Added
+
+- **Set aside for**, with the name of a savings account: what is in it pays those costs, so they
+  don't come off the day budget a second time. See
+  [set aside for fixed costs](docs/BANKING.md#set-aside-for-fixed-costs).
+- `bank_set_aside` and its websocket twin `set_aside`, and `set_aside_for` in `savings_accounts`.
+- A line `set_aside` in `calculation`, and `set_aside` per row of `fixed_costs_due`.
+- `from` in `moves`: a move back from that account, the day before the cost.
+
 ## [0.14.0] — 2026-12-23
 
 What to move next, and one amount a day to keep to. The database doesn't change. 0.12.0 and

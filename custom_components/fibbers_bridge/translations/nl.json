@@ -192,7 +192,8 @@
       "invalid_name": "Geef een naam.",
       "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
       "invalid_keywords": "Geef minstens één woord.",
-      "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+      "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide.",
+      "goal_set_aside": "Deze spaarrekening is apart gezet voor vaste lasten. Stop daar eerst mee, of kies een andere voor het doel."
     }
   },
   "selector": {
@@ -255,6 +256,19 @@
         "kindgebonden_budget": "Kindgebonden budget",
         "voorlopige_teruggaaf": "Voorlopige teruggaaf",
         "toeslag": "Toeslag"
+      }
+    },
+    "set_aside_for": {
+      "options": {
+        "nothing": "Niets",
+        "rent": "De huur",
+        "fixed_costs": "Alle vaste lasten"
+      }
+    },
+    "set_aside_purpose": {
+      "options": {
+        "rent": "De huur",
+        "fixed_costs": "Alle vaste lasten"
       }
     }
   },
@@ -400,6 +414,28 @@
           "description": "Aan: ja. Uit: nee."
         }
       }
+    },
+    "bank_set_aside": {
+      "name": "Een spaarrekening apart zetten",
+      "description": "Houdt een spaarrekening apart voor de huur of voor alle vaste lasten: wat erop staat betaalt die lasten, en niets anders. Zonder doel is het weer een gewone spaarrekening.",
+      "fields": {
+        "account": {
+          "name": "Spaarrekening",
+          "description": "Het id uit fibbers_bridge/savings_accounts. Niet die van het spaardoel."
+        },
+        "for": {
+          "name": "Apart gezet voor",
+          "description": "Leeg: niets."
+        },
+        "balance": {
+          "name": "Saldo op een datum",
+          "description": "Alleen voor een rekening die niet gekoppeld is: wat er aan het eind van die dag op stond."
+        },
+        "date": {
+          "name": "Die datum",
+          "description": "De datum van dat saldo."
+        }
+      }
     }
   },
   "exceptions": {
@@ -411,6 +447,18 @@
     },
     "no_account": {
       "message": "Geen enkele bank heeft een rekening {account}."
+    },
+    "set_aside_goal": {
+      "message": "Dit is de spaarrekening van het doel. Die kan niet ook apart gezet zijn."
+    },
+    "set_aside_taken": {
+      "message": "Er is al een andere spaarrekening apart gezet. Dat kan er maar één zijn: voor de huur, of voor alle vaste lasten."
+    },
+    "set_aside_balance": {
+      "message": "Deze rekening is niet gekoppeld. Geef het saldo en de datum van dat saldo."
+    },
+    "goal_set_aside": {
+      "message": "Deze spaarrekening is apart gezet voor vaste lasten. Stop daar eerst mee, of kies een andere voor het doel."
     },
     "key_unusable": {
       "message": "De opgeslagen Enable Banking-sleutel is onbruikbaar ({error}); verwijder de bank en voeg hem opnieuw toe."
@@ -675,23 +723,39 @@
       }
     },
     "savings_account": {
-      "entry_type": "Naam spaarrekening",
+      "entry_type": "Spaarrekening",
       "initiate_flow": {
-        "user": "Spaarrekening een naam geven"
+        "user": "Spaarrekening een naam geven of apart zetten"
       },
       "step": {
         "user": {
-          "title": "Spaarrekening een naam geven",
+          "title": "Spaarrekening een naam geven of apart zetten",
           "data": {
             "account": "Spaarrekening",
-            "name": "Naam"
+            "name": "Naam",
+            "for": "Apart gezet voor",
+            "balance": "Saldo op een datum",
+            "date": "Die datum"
+          },
+          "data_description": {
+            "for": "Wat erop staat betaalt deze lasten, en niets anders. Hij hoort dan niet bij het spaardoel.",
+            "balance": "Alleen als hij apart gezet is en niet gekoppeld: wat er aan het eind van die dag op stond.",
+            "date": "De datum van dat saldo."
           }
         },
         "reconfigure": {
-          "title": "Naam spaarrekening",
+          "title": "Spaarrekening",
           "data": {
             "account": "Spaarrekening",
-            "name": "Naam"
+            "name": "Naam",
+            "for": "Apart gezet voor",
+            "balance": "Saldo op een datum",
+            "date": "Die datum"
+          },
+          "data_description": {
+            "for": "Wat erop staat betaalt deze lasten, en niets anders. Hij hoort dan niet bij het spaardoel.",
+            "balance": "Alleen als hij apart gezet is en niet gekoppeld: wat er aan het eind van die dag op stond.",
+            "date": "De datum van dat saldo."
           }
         }
       },
@@ -699,7 +763,10 @@
         "invalid_name": "Geef een naam.",
         "invalid_amounts": "Geef precieze bedragen, of een Van die niet boven Tot ligt.",
         "invalid_keywords": "Geef minstens één woord.",
-        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide."
+        "invalid_fixed_cost": "Geef een dag en een bedrag, of geen van beide.",
+        "set_aside_goal": "Dit is de spaarrekening van het doel. Die kan niet ook apart gezet zijn.",
+        "set_aside_taken": "Er is al een andere spaarrekening apart gezet. Dat kan er maar één zijn: voor de huur, of voor alle vaste lasten.",
+        "set_aside_balance": "Deze rekening is niet gekoppeld. Geef het saldo en de datum van dat saldo."
       },
       "abort": {
         "reconfigure_successful": "Opgeslagen."

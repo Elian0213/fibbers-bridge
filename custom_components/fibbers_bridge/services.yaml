@@ -436,6 +436,7 @@ bank_transactions:
             - other_income
             - rent
             - fixed_costs
+            - set_aside
             - savings
             - spent
             - own_accounts
@@ -638,6 +639,30 @@ bank_rename_savings_account:
     name:
       selector:
         text:
+
+bank_set_aside:
+  fields:
+    account:
+      required: true
+      selector:
+        text:
+    for:
+      selector:
+        select:
+          translation_key: set_aside_purpose
+          options:
+            - rent
+            - fixed_costs
+    balance:
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          step: 0.01
+          mode: box
+    date:
+      selector:
+        date:
 
 bank_questions:
 

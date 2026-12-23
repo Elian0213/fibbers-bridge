@@ -52,6 +52,7 @@ from ..const import (
 from ..finance import merchants, table
 from ..finance.household import account_key, account_label, default_savings_account
 from ..finance.rules import DEFAULT_CATEGORIES, DEFAULT_ICON, DEFAULT_ICONS
+from .config import from_entry
 from .data import bank_entries, finance
 
 PERCENT = NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
@@ -130,7 +131,10 @@ class HouseholdOptionsFlow(OptionsFlow):
                 merchants.compile_savings_pattern(user_input.get(OPT_SAVINGS_PATTERN) or merchants.DEFAULT_SAVINGS_PATTERN)
             except (re.error, ValueError):
                 errors[OPT_SAVINGS_PATTERN] = "invalid_savings_pattern"
-            else:
+            aside = from_entry(self.config_entry).set_aside
+            if aside is not None and aside.account == user_input.get(OPT_SAVINGS_ACCOUNT):
+                errors[OPT_SAVINGS_ACCOUNT] = "goal_set_aside"
+            if not errors:
                 return self.async_create_entry(data=_cleaned(user_input))
         opts = {**self.config_entry.options, **(user_input or {})}
         data = finance(self.hass)

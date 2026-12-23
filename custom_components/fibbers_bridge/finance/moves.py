@@ -1,4 +1,5 @@
-"""What to move next: to savings, and to an account that can't pay what is still to come.
+"""What to move next: to savings, to an account that can't pay what is still to come, and back
+from the account set aside for fixed costs.
 
 Every current account is followed day by day through the pay period: its fixed costs, what
 is saved from it and the income it still gets. Where that takes it below zero, one move the
@@ -81,15 +82,37 @@ def short(
     return found
 
 
-def upcoming(plan: Iterable[Mapping[str, Any]], accounts: Iterable[Short]) -> list[dict[str, Any]]:
-    """The next moves, soonest first, on one day the accounts first. Every account that runs
-    short is in it; the transfers of the savings `plan` that aren't done fill what is left."""
+def set_aside(covered: Iterable[Expected], today: date) -> list[Expected]:
+    """What goes back from the account set aside: what is `covered` of the costs to the account
+    that pays them, the day before and never before today, one move per day and account."""
+    found: dict[tuple[date, str], float] = {}
+    for one in covered:
+        if one.account is not None and one.amount > 0:
+            at = max(today, one.day - timedelta(days=1)), one.account
+            found[at] = money(found.get(at, 0.0) + one.amount)
+    return [Expected(account, day, amount) for (day, account), amount in found.items()]
+
+
+def upcoming(
+    plan: Iterable[Mapping[str, Any]],
+    accounts: Iterable[Short],
+    ready: Iterable[Expected] = (),
+    name: str | None = None,
+) -> list[dict[str, Any]]:
+    """The next moves, soonest first, on one day those `ready` in the account set aside (called
+    `name`), then the accounts. Every move to an account is in it; the transfers of the savings
+    `plan` that aren't done fill what is left."""
     found: list[dict[str, Any]] = [
-        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account} for one in accounts
+        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account, "from": name}
+        for one in ready
+    ]
+    found += [
+        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account, "from": None}
+        for one in accounts
     ]
     to_savings = sorted((row for row in plan if not row["done"]), key=lambda row: row["date"])
     found += [
-        {"date": row["date"], "amount": row["amount"], "to": "savings", "account": None}
+        {"date": row["date"], "amount": row["amount"], "to": "savings", "account": None, "from": None}
         for row in to_savings[: max(0, MOST - len(found))]
     ]
-    return sorted(found, key=lambda move: (move["date"], move["to"] == "savings"))
+    return sorted(found, key=lambda move: (move["date"], move["to"] == "savings", move["from"] is None))

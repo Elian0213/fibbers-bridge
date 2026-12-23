@@ -129,7 +129,12 @@ class DayBudgetSensor(_MoneySensor):
             "incomes": [i.as_dict() for i in data.incomes],
             "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
             "fixed_costs_due": [
-                {**due.as_dict(), "group": (group := data.groups.get(due.cost)), "rent": group == "rent"}
+                {
+                    **due.as_dict(),
+                    "group": (group := data.groups.get(due.cost)),
+                    "rent": group == "rent",
+                    "set_aside": self.coordinator.set_aside_for(due),
+                }
                 for due in data.fixed_due
             ],
             "fixed_costs_summary": fixed_costs.summary(data.fixed_due),
