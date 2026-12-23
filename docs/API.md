@@ -877,6 +877,7 @@ category's name as the household has it.
 | — | `transactions` | any user | `{transactions, has_more}` |
 | — | `categories` | any user | `{categories}` |
 | — | `spending_table` | any user | the table |
+| — | `days` | any user | the days |
 | — | `savings_accounts` | any user | `{accounts}` |
 
 Websocket commands are `fibbers_bridge/<name>`, with the service's fields plus the
@@ -913,6 +914,7 @@ goal and day budget are the same either way.
 | `spend_or_save` | `bank_preview` without `spend` or `save` |
 | `no_goal` | `bank_preview` with `save` and no savings goal or balance |
 | `goal_date_past` | `goal_date` isn't after today |
+| `too_many_days`, `days_after_today` | `days` for more than 31 days, or with `end` after today |
 | `date_out_of_range` | `date` more than 400 days back or 62 ahead |
 
 #### `bank_refresh`
@@ -993,6 +995,34 @@ const page = await hass.callWS({
 ```
 
 History reaches as far back as the bank gave (up to 400 days on the first read).
+
+#### `fibbers_bridge/days`
+
+What past days spent and on what, next to the plan. Any logged-in user. It reads no bank and
+works nothing out again.
+
+`{start, end}`, both included, at most 31 days, `end` not after today.
+
+```js
+const { days } = await hass.callWS({ type: "fibbers_bridge/days", start: "2031-02-24", end: "2031-03-02" });
+// → { days: [{ date: "2031-02-24", spent: 91.45, complete: true, budget: 60.17, budget_source: "plan",
+//     within: false, categories: [{ category: "groceries", label: "Groceries", amount: 91.45 }], unbooked: 0 }, …],
+//     first_day: "2030-12-20", currency: "EUR" }
+```
+
+| Field | |
+| --- | --- |
+| `spent`, `complete`, `within` | as `spent`, `known` and `within` in `insights.days` |
+| `budget` | the plan per day of the pay period the day was in (`insights.plan.per_day`), null when it wasn't kept or was 0 |
+| `budget_source` | `plan`, or null |
+| `categories` | the largest first; a refund makes one smaller, also below zero. With `unbooked` they add up to `spent` |
+| `unbooked` | the part that isn't booked yet |
+
+- The plan of a period is kept while it runs, and is final once the period is over and its
+  last day complete. A period it wasn't kept for has none: it isn't worked out afterwards.
+- There are no days before `first_day`, the first one with payments (null without any).
+- When `start` and `end` are the same day the answer also has `payments`, the ones that count,
+  and `fixed_costs`, which don't: items as in `fibbers_bridge/transactions`, newest first.
 
 #### `bank_accounts`
 
