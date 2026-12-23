@@ -223,6 +223,7 @@ def sub(kind: str, title: str, unique_id: str | None = None, **data: Any) -> Con
 def entry(hass: HomeAssistant, pem: str) -> MockConfigEntry:
     e = MockConfigEntry(
         domain=DOMAIN,
+        entry_id="entry-example",  # it decides the minutes after a planned time the bank is read
         title="Example Bank (NL)",
         unique_id=_accounts_id([CHECKING, SAVINGS]),
         data={
