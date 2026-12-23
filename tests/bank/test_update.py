@@ -1,6 +1,6 @@
 """Updating from 0.10.1. `data/stored_by_0.10.1.json` is what that version itself had stored of the
 sample household on Thursday 6 March 2031: the database, the settings, the read stamps and its
-sensors. By then a budget was kept on four days, a payment had a category by hand, one question
+sensors, right after a read at 13:00. By then a budget was kept on four days, a payment had a category by hand, one question
 was answered with yes and one with no, and the amount to save was chosen."""
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def rows(path: str, sql: str) -> list[tuple[Any, ...]]:
 @pytest.fixture
 def before(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory, hass_storage) -> str:
     """Home Assistant as 0.10.1 left it; returns the database's path."""
-    freezer.move_to("2031-03-06T12:30:00-08:00")
+    freezer.move_to("2031-03-06T13:20:00-08:00")
     path = hass.config.path("fibbers_bridge.db")
     with sqlite3.connect(path) as conn:
         conn.executescript("\n".join(STORED["database"]))
@@ -109,6 +109,34 @@ async def test_every_payment_is_still_there(hass: HomeAssistant, before: str, fr
     assert now == had
     shown = (await ask(hass, "bank_transactions", start_date="2030-01-01"))["transactions"]
     assert (len(shown), round(sum(row["amount"] for row in shown), 2)) == (len(had), total)
+
+
+async def test_the_last_read_keeps_its_time(hass: HomeAssistant, before: str, fake_client) -> None:
+    """Without a new read yesterday is as complete as it was."""
+    await update(hass)
+    assert fake_client.calls == []
+    now = hass.states.get("sensor.household_day_budget").attributes
+    banks = ("entry-sam", "entry-robin")
+    assert STORED["shown"] == {
+        "complete_until": {
+            bank: hass.config_entries.async_get_entry(bank).runtime_data.data.complete_until.isoformat() for bank in banks
+        },
+        **{key: now[key] for key in ("reported_until", "yesterday")},
+        **{key: now["insights"][key] for key in ("days", "plan", "streak")},
+    }
+    assert STORED["shown"]["reported_until"] == "2031-03-05"
+
+
+async def test_a_time_of_another_day_is_not_the_last_read_s(hass: HomeAssistant, before: str, hass_storage) -> None:
+    """After a step back to 0.10.0, which only wrote the day: that day counts from midnight."""
+    for key in STORED["banks"]:
+        accounts = {
+            account: {**stored, "last_ok_at": "2031-03-05T13:00:00-08:00"}
+            for account, stored in STORED["banks"][key]["accounts"].items()
+        }
+        hass_storage[key]["data"] = {**STORED["banks"][key], "accounts": accounts}
+    await update(hass)
+    assert hass.states.get("sensor.household_day_budget").attributes["reported_until"] == "2031-03-04"
 
 
 async def test_the_kept_budgets_are_still_there(hass: HomeAssistant, before: str) -> None:

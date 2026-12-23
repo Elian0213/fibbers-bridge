@@ -385,8 +385,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         return self._stamp("last_sync")
 
     def _read_at(self, key: str) -> datetime | None:
-        """The last good read of an account, in local time; a day without a time is its midnight."""
-        moment = dt_util.parse_datetime(self._cache.get("accounts", {}).get(key, {}).get("last_ok") or "")
+        """The last good read of an account, in local time; a day without a time is its midnight.
+        0.10.1 kept the day in `last_ok` and the time in `last_ok_at`."""
+        entry = self._cache.get("accounts", {}).get(key, {})
+        last, at = entry.get("last_ok") or "", entry.get("last_ok_at") or ""
+        moment = dt_util.parse_datetime(at if at[:10] == last else last)
         return dt_util.as_local(moment) if moment else None
 
     def _current(self) -> set[str]:
@@ -580,6 +583,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         entry["unbooked"] = unbooked.after_read(entry.get("unbooked"), stored, amount, kind, read_at, whole=complete)
         entry["synced"] = True
         entry["last_ok"] = read_at.isoformat()
+        entry.pop("last_ok_at", None)
         return complete
 
     def _count_extra_income(self) -> None:
