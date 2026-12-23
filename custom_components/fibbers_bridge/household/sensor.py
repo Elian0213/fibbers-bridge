@@ -41,7 +41,12 @@ def _drop_old_categories(hass: HomeAssistant, entry: HouseholdConfigEntry, keep:
 
 
 class _HouseholdSensor(HouseholdEntity, SensorEntity):
-    pass
+    def _balance_sensor(self, key: str) -> str | None:
+        """The balance sensor of an account, whatever it was renamed to."""
+        registry = er.async_get(self.hass)
+        entries = [entry.entry_id for entry in bank_entries(self.hass)]
+        ids = (registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_balance_{key}") for entry_id in entries)
+        return next((one for one in ids if one), None)
 
 
 class _MoneySensor(_HouseholdSensor):
@@ -58,7 +63,7 @@ class SavingsSensor(_MoneySensor):
 
     _attr_translation_key = "household_savings"
     _attr_state_class = SensorStateClass.TOTAL
-    _unrecorded_attributes = frozenset({"months", "paydays_remaining", "plan", "outlook"})
+    _unrecorded_attributes = frozenset({"months", "paydays_remaining", "plan", "outlook", "moves"})
 
     def __init__(self, coordinator: HouseholdCoordinator) -> None:
         super().__init__(coordinator, "savings")
@@ -69,7 +74,12 @@ class SavingsSensor(_MoneySensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {k: v for k, v in self._data.savings.items() if k != "balance"}
+        found = self._data.savings
+        moves = [
+            {**{k: v for k, v in move.items() if k != "key"}, "entity": move["key"] and self._balance_sensor(move["key"])}
+            for move in found["moves"]
+        ]
+        return {**{k: v for k, v in found.items() if k != "balance"}, "moves": moves}
 
 
 class DayBudgetSensor(_MoneySensor):
@@ -129,14 +139,10 @@ class DayBudgetSensor(_MoneySensor):
         """With the balance sensor of each account instead of its key."""
         if (found := self._data.day_budget["unbooked"]) is None:
             return None
-        registry = er.async_get(self.hass)
-        entries = [entry.entry_id for entry in bank_entries(self.hass)]
-
-        def entity(key: str) -> str | None:
-            ids = (registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_balance_{key}") for entry_id in entries)
-            return next((one for one in ids if one), None)
-
-        accounts = [{**{k: v for k, v in one.items() if k != "key"}, "entity": entity(one["key"])} for one in found["accounts"]]
+        accounts = [
+            {**{k: v for k, v in one.items() if k != "key"}, "entity": self._balance_sensor(one["key"])}
+            for one in found["accounts"]
+        ]
         return {**found, "accounts": accounts}
 
     def _saving(self) -> dict[str, Any] | None:

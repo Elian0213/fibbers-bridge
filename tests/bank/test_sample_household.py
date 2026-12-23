@@ -254,6 +254,25 @@ async def test_the_outlook_is_the_what_if(hass: HomeAssistant, household) -> Non
     assert len(many["what_if"]) == 200
 
 
+async def test_what_to_keep_to_agrees_with_today(
+    hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
+    def agrees() -> dict[str, float]:
+        found, today = savings(hass)["outlook"], budget(hass)["today"]
+        assert today["budget"] < found["max_per_day"]
+        assert found["keep_to"]["per_day"] == today["budget"]
+        return found["keep_to"]
+
+    before = agrees()
+    assert before["per_day"] == 42.05
+    # A purchase today takes from what is left of the budget, not from the budget.
+    fake_client.transactions["uid-joint"].append(raw(-30, "2031-03-03", "Daily Basket", ref="today"))
+    fake_client.balances = sample.balances({"uid-joint": -30})
+    await later(hass, freezer, 9)
+    assert (budget(hass)["today"]["date"], budget(hass)["today"]["spent"]) == ("2031-03-03", 30)
+    assert agrees()["per_day"] == before["per_day"]
+
+
 async def test_without_a_goal_there_is_no_outlook(hass: HomeAssistant, household) -> None:
     await set_household(hass, goal_amount=0)
     assert savings(hass)["outlook"] is None

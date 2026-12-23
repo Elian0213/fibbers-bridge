@@ -274,11 +274,18 @@ def what_if(
 
 
 def outlook(
-    base: float, now: Standing, this_period: float, days_left: int, pace: Pace | None, usual: float | None
+    base: float,
+    now: Standing,
+    this_period: float,
+    days_left: int,
+    pace: Pace | None,
+    usual: float | None,
+    budget: float | None = None,
 ) -> dict[str, Any]:
     """Where the savings end on the goal date at three amounts a day, with `base` as in
     `what_if`: the `pace` since payday, the `usual` day and the plan. `max_per_day` is
-    the amount that ends on the goal, in whole euros. The status is the pace's, else
+    the amount that ends on the goal, in whole euros, and `keep_to` what to spend: that, or
+    today's `budget` when it's lower. The status is the pace's, else
     the usual day's, else the plan's."""
     goal = now.goal.amount
 
@@ -286,6 +293,7 @@ def outlook(
         return what_if(base, goal, days_left, [per_day])[0]
 
     max_per_day = max(0, floor(money(base - goal) / days_left))
+    keep_to = at(max_per_day if budget is None else max(0.0, min(max_per_day, budget)))
     plan = at(max(0.0, (base - now.planned(this_period)) / days_left))
     at_pace, at_usual = at(pace.per_day) if pace else None, at(usual) if usual else None
     now_at = at_pace or at_usual or plan
@@ -297,6 +305,7 @@ def outlook(
     return {
         "status": status,
         "max_per_day": max_per_day,
+        "keep_to": keep_to,
         "pace": {**at_pace, "since": pace.since} if at_pace and pace else None,
         "usual": at_usual,
         "plan": plan,

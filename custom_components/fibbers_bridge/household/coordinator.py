@@ -35,6 +35,7 @@ from ..finance import (
     income,
     insights,
     merchants,
+    moves,
     payday,
     periods,
     preview,
@@ -332,6 +333,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         data.day_budget = {**day_budget.view(data.plan, today, data.spent), "calculation": found, "saving": self._saving(data)}
         data.savings["plan"] = self._savings_moves(data)
         data.savings["outlook"] = self._outlook(data)
+        data.savings["moves"] = self._moves(data)
         data.health = self._health(data)
         data.categories = self._categories(data)
         data.questions = self._questions(data)
@@ -526,7 +528,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 if item.category != ONE_OFF_CATEGORY:
                     ordinary.append((day, -item.tx["a"]))
         if not as_of:
-            self._unbooked = self._open(members, dues, saved["needed_this_period"], today)
+            self._unbooked = self._open(members, known, dues, saved["needed_this_period"], today)
         open_ = self._unbooked
         back = open_.held  # what left the balances and hasn't been spent on this day
         for day, amount in open_.days().items():
@@ -576,7 +578,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         return found
 
     def _open(
-        self, members: list[BankCoordinator], dues: list[Due], to_save: float | None, today: date
+        self, members: list[BankCoordinator], known: _Payments, dues: list[Due], to_save: float | None, today: date
     ) -> unbooked.Spending:
         """What the current accounts paid that isn't booked yet, without what is no spending."""
         home = self._finance.home
@@ -587,10 +589,24 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if key in current or (one is not None and one.above):
                 accounts[key] = one
         near = timedelta(days=unbooked.MIRROR_DAYS)
-        expected = [money(due.amount) for due in dues if due.unpaid and (due.status == "late" or due.day <= today + near)]
-        return unbooked.spending(
-            accounts, self._halfway(members, accounts, today - near), [*expected, *([to_save] if to_save else [])]
+        expected = [
+            (due.cost.account, money(due.amount))
+            for due in dues
+            if due.unpaid and (due.status == "late" or due.day <= today + near)
+        ]
+        if to_save:
+            expected.append((self._saved_from((p.account, p.item) for p in known.all), to_save))
+        return unbooked.spending(accounts, self._halfway(members, accounts, today - near), expected)
+
+    def _saved_from(self, payments: Iterable[tuple[str, Classified]]) -> str | None:
+        """The current account the last transfer to savings left."""
+        current = self.home.keys("person", "joint")
+        found = (
+            (made_day(item.tx), account)
+            for account, item in payments
+            if item.kind == "savings" and item.tx["a"] < 0 and account in current
         )
+        return max(found, default=(None, None))[1]
 
     def _halfway(
         self, members: list[BankCoordinator], accounts: Mapping[str, unbooked.Open | None], since: date
@@ -613,6 +629,94 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                     gone[key][tx["a"]] -= 1
                 else:
                     yield key, tx["a"]
+
+    def _moves(self, data: HouseholdData) -> list[dict[str, Any]]:
+        """The next transfers. `key` is the account to move to, None for the savings."""
+        names = account_names(self.hass)
+        plan = [row for row in data.savings["plan"] if not row["done"]]
+        going_out, saving = self._going_out(data)
+        if data.plan.inputs.savings_needed and saving is None:
+            plan = plan[1:]  # this period's is the first, and it left already
+        found = moves.upcoming(plan, self._short(data, going_out))
+        return [
+            {**move, "account": key and names.account(key), "key": key}
+            for move in found
+            for key in (move["account"],)
+        ]
+
+    def _going_out(self, data: HouseholdData) -> tuple[list[moves.Expected], moves.Expected | None]:
+        """What the accounts still pay this period, and this period's saving among it: None
+        when there is none, or when it left its account and isn't booked everywhere yet."""
+        inputs = data.plan.inputs
+        costs = [moves.Expected(due.cost.account, due.day, due.amount) for due in data.fixed_due if due.unpaid]
+        if not inputs.savings_needed:
+            return moves.without(costs, data.unbooked.taken), None
+        saving = moves.Expected(self._saved_from(data.pairs), inputs.savings_day, inputs.savings_needed)
+        # A bill of the same amount goes first: in doubt the saving is still to do.
+        left = moves.without([*costs, saving], data.unbooked.taken)
+        if saving not in left:
+            return left, None
+        savings_accounts = self.home.keys("savings")
+        on_its_way = [
+            *((key, amount) for key, amount in data.unbooked.arrived if key in savings_accounts),
+            *self._on_its_way(self._members(), savings_accounts, data.today),
+        ]
+        if any(amount >= saving.amount for _, amount in on_its_way):
+            left.remove(saving)
+            return left, None
+        return left, saving
+
+    def _short(self, data: HouseholdData, going_out: list[moves.Expected]) -> list[moves.Short]:
+        """The current accounts that can't pay `going_out` and get no money in time; none while
+        a bank isn't in or an account was never read.
+
+        The balances are as the bank has them: what is paid and not booked yet is off them."""
+        if self._reported_until(data.today) is None:
+            return []
+        current = self.home.keys("person", "joint")
+        balances = {a.key: data.balances[a.key] for a in self.home.accounts if a.key in current and a.key in data.balances}
+        # Money that is in a balance and not listed yet, which can be an income or a transfer.
+        members = self._members()
+        above = [
+            (key, one.above)
+            for key, member in self._read_last(members).items()
+            if key in balances and (one := member.data.unbooked.get(key)) is not None and one.above
+        ]
+        came_in = {item.key: (item.tx["d"], account) for account, item in data.pairs if item.tx["a"] > 0}
+        coming_in = [
+            moves.Expected(max((came_in[key] for key in found.keys if key in came_in), default=("", None))[1], found.next_date, found.amount)
+            for found in data.incomes
+            if found.expected and found.amount
+        ]
+        on_its_way = list(self._on_its_way(members, set(balances), data.today))
+        for money_in in above:
+            if money_in in on_its_way:
+                on_its_way.remove(money_in)
+            else:
+                coming_in = moves.without(coming_in, [money_in])
+        for key, amount in on_its_way:
+            balances[key] = money(balances[key] + amount)
+        return moves.short(balances, going_out, coming_in, data.today, data.period.last_day(data.today))
+
+    def _on_its_way(self, members: list[BankCoordinator], to: set[str], today: date) -> Iterator[tuple[str, float]]:
+        """(account, amount) of the last days' transfers to one of these accounts that only the
+        account they left lists."""
+        since = today - timedelta(days=unbooked.MIRROR_DAYS)
+        ibans = {a.iban: a.key for a in self.home.accounts if a.iban and a.key in to}
+        stored = {key: member.stored(key) for key, member in self._read_last(members).items()}
+        arrived = {
+            key: Counter(tx["a"] for tx in stored.get(key, {}).values() if tx["a"] > 0 and made_day(tx) >= since)
+            for key in to
+        }
+        for rows in stored.values():
+            for tx in rows.values():
+                key = ibans.get(tx.get("iban") or "")
+                if key is None or tx["a"] >= 0 or made_day(tx) < since:
+                    continue
+                if arrived[key][-tx["a"]]:
+                    arrived[key][-tx["a"]] -= 1
+                else:
+                    yield key, money(-tx["a"])
 
     def _not_booked(self, data: HouseholdData) -> dict[str, Any] | None:
         """What is paid and not booked yet, per account; None when no account's is known."""
@@ -954,6 +1058,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 (now.goal.day - data.today).days,
                 periods.pace(data.spent, data.bounds, self._reported(data.today), data.since),
                 inputs.usual_per_day,
+                data.day_budget["today"]["budget"],
             ),
             "six_months": {
                 "per_payday": data.savings["avg_per_payday"],

@@ -56,6 +56,8 @@ class Spending:
     lots: Mapping[str, tuple[Lot, ...]] = field(default_factory=dict)
     held: float = 0.0  # off the balance for a bill or savings the plan still counts as to come
     known: bool = False  # whether any account's is
+    taken: tuple[tuple[str, float], ...] = ()  # what `held` adds up: (account, amount)
+    arrived: tuple[tuple[str, float], ...] = ()  # left one own account and is in the balance of this one
 
     def on(self, day: date | None) -> float:
         return money(sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day))
@@ -203,28 +205,52 @@ def _without(lots: tuple[Lot, ...], amount: float) -> tuple[Lot, ...]:
     return tuple(reversed(left))
 
 
+Expected = tuple[str | None, float]  # (the account it leaves, None when that isn't known; the amount)
+
+
+def _held(
+    open_: Mapping[str, Open], lots: Mapping[str, tuple[Lot, ...]], expected: Iterable[Expected], own_first: bool
+) -> tuple[dict[str, tuple[Lot, ...]], tuple[tuple[str, float], ...]]:
+    """The lots without what was taken for `expected`, and what that was, as (account, amount)."""
+    left, taken = dict(lots), []
+    for account, amount in expected:
+        for key in sorted(left, key=lambda key: own_first and key != account):
+            found = left[key]
+            listed = amount in open_[key].pending and sum(lot.amount for lot in found) >= amount
+            if listed or any(lot.amount == amount for lot in found):
+                left[key] = _without(found, amount)
+                taken.append((key, amount))
+                break
+    return left, tuple(taken)
+
+
 def spending(
-    accounts: Mapping[str, Open | None], transfers: Iterable[tuple[str, float]], expected: Iterable[float]
+    accounts: Mapping[str, Open | None], transfers: Iterable[tuple[str, float]], expected: Iterable[Expected]
 ) -> Spending:
     """What the household spent of it. `transfers`: (account, amount) that came in at another
     own account and isn't listed on this one yet. `expected`: the bills and savings due about
-    now; the plan still has those as to come, so what was taken for them is held."""
+    now; the plan still has those as to come, so what was taken for them is held. When more
+    accounts have the amount it's from its own, as long as that doesn't change what is held."""
     open_ = {key: one for key, one in accounts.items() if one is not None and not one.above}
     lots = {key: one.lots for key, one in open_.items()}
     for key, amount in transfers:
         if key in lots and sum(lot.amount for lot in lots[key]) >= amount:
             lots[key] = _without(lots[key], amount)
-    for one in accounts.values():
+    arrived = []
+    for to, one in accounts.items():
         if one is not None and one.above:
             for key, found in lots.items():
                 if any(lot.amount == one.above for lot in found):
                     lots[key] = _without(found, one.above)
+                    arrived.append((to, one.above))
                     break
-    held = 0.0
-    for amount in expected:
-        for key, found in lots.items():
-            listed = amount in open_[key].pending and sum(lot.amount for lot in found) >= amount
-            if listed or any(lot.amount == amount for lot in found):
-                lots[key], held = _without(found, amount), money(held + amount)
-                break
-    return Spending({key: found for key, found in lots.items() if found}, held, bool(open_))
+    expected = list(expected)
+    in_order, own = _held(open_, lots, expected, False), _held(open_, lots, expected, True)
+
+    def total(taken: tuple[tuple[str, float], ...]) -> float:
+        return money(sum(amount for _, amount in taken))
+
+    lots, taken = own if total(own[1]) == total(in_order[1]) else in_order
+    return Spending(
+        {key: found for key, found in lots.items() if found}, total(taken), bool(open_), taken, tuple(arrived)
+    )

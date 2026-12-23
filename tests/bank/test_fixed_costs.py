@@ -265,3 +265,20 @@ def test_an_added_cost_at_a_changed_amount_is_found_by_its_counterparty() -> Non
     gym = fc.FixedCost("Gym", None, 11, 40.0, match="Bank fee")
     (due,) = fc.schedule([gym], [payment], date(2026, 11, 25), date(2026, 12, 24), data.TODAY)
     assert (due.status, due.amount, due.amount_changed) == ("paid", 50, True)
+
+
+def test_a_cost_knows_the_account_that_paid_it_last() -> None:
+    def paid(day: date, account: str) -> fc.Debit:
+        return fc.Debit(f"{account}{day}", day, 30.0, "Gym", "gym", None, account)
+
+    debits = [paid(date(2026, 10, 10), "a"), paid(date(2026, 11, 10), "a"), paid(date(2026, 12, 10), "b")]
+    assert [cost.account for cost in fc.detect(debits, data.TODAY)] == ["b"]
+    added = fc.FixedCost("Gym", None, 10, 30.0)
+    assert fc.apply([], fc.Edits(added=(added,)), debits)[0].account == "b"
+    assert fc.apply([], fc.Edits(added=(added,)), [])[0].account is None
+    # One bank, a fee per account.
+    fees = [fc.Debit(f"{who}{at}", date(2026, 12, at), much, "Fee", "fee", who, who) for who, at, much in (("a", 11, 3.45), ("b", 12, 2.95))]
+    costs = fc.apply([], fc.Edits(added=(fc.FixedCost("Fee", "a", 11, 3.45), fc.FixedCost("Fee", "b", 12, 2.95))), fees)
+    assert [cost.account for cost in costs] == ["a", "b"]
+    # The kept day budgets go by this text: another one would throw them away.
+    assert "account" not in repr(added)
