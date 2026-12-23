@@ -809,7 +809,7 @@
           "savings_account": "An own savings account that isn't linked, found in transfers (or a linked one). Transfers to and from it count as saving, never as spending or income. Linked savings accounts are set on the Person page.",
           "payday_entity": "A date in this helper that is at least 12 days after the last salary and not in the past overrides the predicted next payday of this entry. Before any salary is seen, its day of the month starts the period.",
           "holiday_country": "Which public holidays move a payday.",
-          "update_hours": "Banks may refuse more than 4 automatic reads a day per account. 8 hours (3 a day) leaves room for one bank_refresh; 6 hours is the minimum."
+          "update_hours": "Banks may refuse more than 4 automatic reads a day per account. At 8 hours the bank is read around 09:00, 13:00 and 20:00, which leaves one read for bank_refresh. With another interval no read falls before 08:00; 6 hours is the minimum."
         }
       },
       "person": {

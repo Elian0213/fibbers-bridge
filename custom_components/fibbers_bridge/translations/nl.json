@@ -117,7 +117,7 @@
           "savings_account": "Een eigen spaarrekening die niet gekoppeld is, gevonden in overboekingen (of een gekoppelde). Overboekingen van en naar die rekening zijn sparen, nooit uitgaven of inkomen. Gekoppelde spaarrekeningen stel je in op de pagina Persoon.",
           "payday_entity": "Een datum in deze helper die minstens 12 dagen na het laatste salaris ligt en niet in het verleden, gaat voor de voorspelde volgende salarisdag van deze bank. Zolang er nog geen salaris is gezien, begint de periode op de dag van de maand van deze helper.",
           "holiday_country": "Welke feestdagen een salarisdag verschuiven.",
-          "update_hours": "Banken mogen meer dan 4 automatische leesacties per dag per rekening weigeren. 8 uur (3 per dag) laat ruimte voor één bank_refresh; 6 uur is het minimum."
+          "update_hours": "Banken mogen meer dan 4 automatische leesacties per dag per rekening weigeren. Bij 8 uur wordt de bank rond 09:00, 13:00 en 20:00 gelezen; dan blijft er één leesactie over voor bank_refresh. Bij een andere tijd valt er geen leesactie vóór 08:00; 6 uur is het minimum."
         }
       },
       "person": {

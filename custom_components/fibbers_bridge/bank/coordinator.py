@@ -1,6 +1,6 @@
 """Enable Banking coordinator: sync a bank's accounts and derive the finance sensors.
 
-One coordinator per bank entry. It reads the bank at most every `update_hours`
+One coordinator per bank entry. It reads the bank at the planned times of `reads.py`
 (PSD2 lets banks refuse more than 4 unattended reads a day), keeps transactions in
 the database every bank entry shares (store.py) and its read stamps and balances in
 a private `.storage` file, so a restart doesn't spend that budget again, and
@@ -32,6 +32,7 @@ from homeassistant.util import dt as dt_util
 from ..const import (
     BANK_DOCS_URL,
     BANK_HISTORY_DAYS,
+    BANK_READS_PER_DAY,
     BANK_STORAGE_VERSION,
     CONF_ACCOUNTS,
     CONF_APPLICATION_ID,
@@ -67,7 +68,17 @@ from ..const import (
     OPT_UPDATE_HOURS,
     REAUTH_BEFORE_DAYS,
 )
-from ..finance import classify, income, merchants, payday, query, transactions as txview
+from ..finance import (
+    classify,
+    income,
+    merchants,
+    payday,
+    query,
+    reads,
+    transactions as txview,
+    unbooked,
+)
+from ..finance.dates import made_on
 from ..finance.household import Member, account_key, account_label, account_tail
 from ..finance.kinds import DEFAULT_CURRENCY
 from ..finance.rules import matches_any, split
@@ -83,6 +94,8 @@ from .api import (
     load_private_key,
 )
 from .store import Rows
+
+TIMER_SLACK = timedelta(minutes=1)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,7 +134,10 @@ class BankData:
     extra_income_total: float
     currency: str
     last_sync: datetime | None
-    read_on: date | None  # the last day every current account was read
+    complete_until: date | None  # the last day every current account has all payments of
+    new_payments: int | None  # how many the last read brought
+    unbooked: dict[str, unbooked.Open | None]  # per account; None when it isn't known
+    read_at: dict[str, datetime]  # per account, the last good read
     last_error: str | None
     valid_until: datetime | None
     period: payday.Period | None = None
@@ -180,10 +196,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             _LOGGER,
             config_entry=entry,
             name=f"{DOMAIN} bank {entry.title}",
-            update_interval=timedelta(hours=hours),
+            update_interval=timedelta(hours=DEFAULT_UPDATE_HOURS),  # until _schedule_next
             always_update=False,
         )
-        self._interval = timedelta(hours=hours)
+        self._hours = None if hours == DEFAULT_UPDATE_HOURS else hours  # None: the planned times
+        self._spread = reads.spread(entry.entry_id)
         self._store: Store[dict[str, Any]] = Store(
             hass, BANK_STORAGE_VERSION, f"{DOMAIN}.bank.{entry.entry_id}", private=True
         )
@@ -197,6 +214,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._reauth_started = False
         self.closed = False  # set when the entry is removed: don't write its store again
         self._cancelled: set[str] = set()
+        self._new = 0  # payments this read brought
         self.last_error: str | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
 
@@ -295,6 +313,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     "retry_in_min": minutes,
                     "reads_today": self.reads_today(),
                 }
+        if self._full():
+            return {
+                **result,
+                "status": "refused",
+                "message": f"{self.config_entry.title} had its {BANK_READS_PER_DAY} reads today, "
+                "and banks refuse more. Try again tomorrow.",
+                "reads_today": self.reads_today(),
+            }
         self._force_next = True
         self._outcome = ("error", None)
         await self.async_refresh()
@@ -303,17 +329,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def reads_today(self) -> dict[str, int]:
         """{account key: reads of it today}; banks allow about 4 a day per account."""
-        reads = self._cache.get("reads") or {}
-        if reads.get("date") != dt_util.now().date().isoformat():
+        known = self._cache.get("reads") or {}
+        if known.get("date") != dt_util.now().date().isoformat():
             return {key: 0 for key in self._account_keys}
-        return {key: int(reads.get("counts", {}).get(key, 0)) for key in self._account_keys}
+        return {key: int(known.get("counts", {}).get(key, 0)) for key in self._account_keys}
+
+    def _full(self) -> bool:
+        """Whether today had all the reads banks allow."""
+        return max(self.reads_today().values(), default=0) >= BANK_READS_PER_DAY
 
     def _count_read(self, key: str, today: date) -> None:
-        reads = self._cache.setdefault("reads", {})
-        if reads.get("date") != today.isoformat():
-            reads.clear()
-            reads.update({"date": today.isoformat(), "counts": {}})
-        reads["counts"][key] = reads["counts"].get(key, 0) + 1
+        known = self._cache.setdefault("reads", {})
+        if known.get("date") != today.isoformat():
+            known.clear()
+            known.update({"date": today.isoformat(), "counts": {}})
+        known["counts"][key] = known["counts"].get(key, 0) + 1
 
     @callback
     def _payday_changed(self, event: Event[EventStateChangedData]) -> None:
@@ -354,14 +384,57 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def _last_sync(self) -> datetime | None:
         return self._stamp("last_sync")
 
-    def _read_on(self) -> date | None:
-        """The last day all its current accounts were read. One that keeps failing holds
-        it back, unlike `last_sync`; nobody spends from a savings account."""
+    def _read_at(self, key: str) -> datetime | None:
+        """The last good read of an account, in local time. Before 0.10.1 only the day was
+        kept: that counts as midnight. The day is still written, for a step back to it."""
+        entry = self._cache.get("accounts", {}).get(key, {})
+        if (day := dt_util.parse_date(entry.get("last_ok") or "")) is None:
+            return None
+        midnight = dt_util.start_of_local_day(day)
+        moment = dt_util.parse_datetime(entry.get("last_ok_at") or "")
+        return max(midnight, dt_util.as_local(moment)) if moment else midnight
+
+    def _current(self) -> set[str]:
+        """The accounts that are read and spent from: nobody spends from a savings account."""
         savings = self._finance.home.keys("savings") | {self._goal_account}
         keys = {account_key(a) for a in self.accounts if a.get("uid")}
-        accounts = self._cache.get("accounts", {})
-        read = [accounts.get(key, {}).get("last_ok") for key in keys - savings or keys]
-        return date.fromisoformat(min(read)) if read and all(read) else None
+        return keys - savings or keys
+
+    def _complete_until(self) -> date | None:
+        """The last day all its current accounts have every payment of. One that keeps failing
+        holds it back, unlike `last_sync`."""
+        booked = self._stamp("booked_at")
+        found = [self._read_at(key) for key in self._current()]
+        read = [moment for moment in found if moment]
+        if not read or len(read) < len(found):
+            return None
+        days = {lot.day for key in self._current() if (one := self._unbooked(key)) for lot in one.lots}
+        return min(
+            reads.complete_until(
+                moment,
+                booked and dt_util.as_local(booked),
+                waiting=moment.date() - timedelta(days=1) in days,
+            )
+            for moment in read
+        )
+
+    def _unbooked(self, key: str) -> unbooked.Open | None:
+        entry = self._cache.get("accounts", {}).get(key, {})
+        return unbooked.still_open(entry.get("unbooked"), entry.get("pending_out", ()), dt_util.now().date())
+
+    def _note_booked(self, started: datetime) -> None:
+        """Write down the first read of a day that has a payment booked that day and made before
+        it: the bank has done its booking. Transfers of the night are made on the day itself."""
+        today = started.date().isoformat()
+        if (known := self._stamp("booked_at")) and dt_util.as_local(known).date() == started.date():
+            return
+        for key in self._current():
+            read = self._read_at(key)
+            if read is None or read < started:
+                continue
+            if any(tx["d"] == today and made_on(tx) < today for tx in self.stored(key).values()):
+                self._cache["booked_at"] = started.isoformat()
+                return
 
     def _last_read(self) -> datetime | None:
         """The last time the bank was asked, answered or not."""
@@ -370,24 +443,25 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             default=None,
         )
 
-    def _wait(self) -> timedelta:
-        """Between reads: `update_hours`, or an hour while nothing was ever read."""
-        if self._last_sync() is None:
-            return timedelta(seconds=MIN_REFRESH_GAP_S)
-        return self._interval
+    def _next_read(self) -> datetime | None:
+        """When to read again, also across restarts; None: now, it was never asked. An hour
+        after a try while nothing was ever read."""
+        if (last := self._last_read()) is None:
+            return None
+        if self._last_sync() is None and not self._full():
+            return last + reads.READ_GAP
+        # A day that is over can't be full.
+        return reads.next_read(dt_util.as_local(last), self._spread, hours=self._hours, full=self._full())
 
     def _due(self) -> bool:
-        last = self._last_read()
-        if self._force_next or last is None:
-            return True
-        # A little slack so the scheduled refresh isn't skipped by a few seconds.
-        return dt_util.utcnow() - last >= self._wait() - timedelta(minutes=10)
+        planned = self._next_read()
+        # A little slack: the timer can be a second early.
+        return self._force_next or planned is None or dt_util.utcnow() >= planned - TIMER_SLACK
 
     def _schedule_next(self) -> None:
-        """Next read a wait after the last one, also across restarts."""
-        last = self._last_read()
-        remaining = self._wait() if last is None else self._wait() - (dt_util.utcnow() - last)
-        self.update_interval = max(remaining, timedelta(minutes=10))
+        planned = self._next_read()
+        wait = reads.READ_GAP if planned is None else planned - dt_util.utcnow()
+        self.update_interval = max(wait, TIMER_SLACK)
 
     async def _async_update_data(self) -> BankData:
         self._check_consent()
@@ -434,7 +508,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         # Saved before the first request: a reload mid-read must not read again.
         self._cache["last_attempt"] = dt_util.utcnow().isoformat()
         await self._store.async_save(self._cache)
-        today = dt_util.now().date()
+        started = dt_util.now()
+        today = started.date()
         stored = self._cache["accounts"]
         # Accounts that left the session (a re-auth with fewer accounts) are dropped,
         # so they can't keep counting.
@@ -443,6 +518,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         syncable = [a for a in self.accounts if a.get("uid")]
         failures: list[EnableBankingError] = []
         incomplete = 0
+        self._new = 0
         self._cancelled = set()
         try:
             for account in syncable:
@@ -459,7 +535,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     incomplete += not complete
             if len(failures) < len(syncable):
                 self._count_extra_income()
+                self._note_booked(started)
                 self._cache["last_sync"] = dt_util.utcnow().isoformat()
+                self._cache["new_payments"] = self._new
         finally:
             if not self.closed:
                 await self._store.async_save(self._cache)
@@ -480,24 +558,34 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         # Per account: one that failed for a while catches up from its own last
         # good read, and one added at a re-auth starts with full history.
         last_ok = dt_util.parse_date(entry.get("last_ok") or "") if entry.get("synced") else None
+        read_at = dt_util.now()
         date_from, longest = classify.fetch_window(today, last_ok, BANK_HISTORY_DAYS)
         self._count_read(key, today)
         balances = await self._client.get_balances(uid)
         raws, complete = await self._client.get_transactions(
             uid, date_from=date_from, date_to=today, longest=longest
         )
-        if (picked := classify.pick_balance(balances)) is not None:
-            entry["balance"], entry["currency"] = picked
+        picked = classify.pick_balance(balances)
+        # For a few minutes a bank said 0 for accounts that aren't empty: believe it the second time.
+        zero = picked is not None and picked[0] == 0 and bool(entry.get("balance"))
+        if picked is not None and (not zero or entry.get("zero")):
+            entry["balance"], entry["currency"], _ = picked
+        entry["zero"] = zero
         entry["pending"] = classify.pending(raws)
+        entry["pending_out"] = classify.pending_out(raws)
         rows, cancelled = classify.read_batch(raws)
         gone = await self._db.async_apply(key, rows, cancelled)
         stored = self._transactions.setdefault(key, {})
+        self._new += len(rows.keys() - stored.keys())
         stored.update(rows)
         for tx_key in gone:
             stored.pop(tx_key, None)
         self._cancelled |= {f"{key}:{k}" for k in gone}
+        amount, _, kind = picked or (None, None, None)
+        entry["unbooked"] = unbooked.after_read(entry.get("unbooked"), stored, amount, kind, read_at, whole=complete)
         entry["synced"] = True
-        entry["last_ok"] = today.isoformat()
+        entry["last_ok"] = read_at.date().isoformat()
+        entry["last_ok_at"] = read_at.isoformat()
         return complete
 
     def _count_extra_income(self) -> None:
@@ -750,7 +838,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             extra_income_total=float(self._cache["extra_income"].get("total", 0.0)),
             currency=currency,
             last_sync=self._last_sync(),
-            read_on=self._read_on(),
+            complete_until=self._complete_until(),
+            new_payments=self._cache.get("new_payments"),
+            unbooked={key: self._unbooked(key) for key in self._by_key},
+            read_at={key: moment for key in self._by_key if (moment := self._read_at(key))},
             last_error=self.last_error,
             valid_until=self.valid_until,
             period=period,
@@ -767,6 +858,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             "count": sum(one["count"] for one in found),
             "fields": sorted({name for one in found for name in one["fields"]}),
         }
+
+    def balance_kinds(self) -> list[dict[str, Any]]:
+        """Per account the type of balance the bank gives, and whether what isn't booked is known."""
+        states = [self._cache.get("accounts", {}).get(key, {}).get("unbooked") for key in self._by_key]
+        return [
+            {"type": state["kind"], "unbooked_known": state["last"] is not None, "reads": len(state["reads"])}
+            for state in states
+            if state
+        ]
 
     # --- for the services and websocket commands ---------------------------------------
 

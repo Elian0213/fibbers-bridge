@@ -110,8 +110,8 @@ class BalanceSensor(_MoneySensor):
 
 
 class LastSyncSensor(_BankEntity):
-    """When the bank was last read, why the last attempt failed (if it did) and how
-    many of today's reads are used, by the account read most."""
+    """When the bank was last read and how many payments that brought, why the last attempt
+    failed (if it did) and how many of today's reads are used, by the account read most."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -130,6 +130,7 @@ class LastSyncSensor(_BankEntity):
         entry = self.coordinator.config_entry
         return {
             "last_error": self._data.last_error,
+            "new_payments": self._data.new_payments,
             "reads_used": max(self.coordinator.reads_today().values(), default=0),
             "reads_per_day": BANK_READS_PER_DAY,
             "bank": entry.data.get(CONF_ASPSP) or entry.title,

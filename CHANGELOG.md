@@ -3,6 +3,35 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] — 2026-12-23
+
+Yesterday counts once the bank has booked it, and what is paid but not booked yet is known
+from the balance. The first three days after the update it says nothing. The database doesn't change.
+
+### Fixed
+
+- **A day was called complete too early.** Any read after midnight did, while banks book card
+  payments in the morning. Now it takes a read at 12:00 or later, or a payment booked today
+  and made before. Until then yesterday is in no plan, pace or streak and `yesterday` is null.
+  See [when a day is complete](docs/BANKING.md#when-a-day-is-complete).
+- A balance of 0 for one read no longer empties the day budget: it takes a second read.
+- An account two banks link goes by the bank that read it last.
+- The budget kept for a day changes until yesterday is complete, also after a restart.
+
+### Added
+
+- **`unbooked`** on `sensor.household_day_budget`: what left the balance and isn't listed yet.
+  It counts as spent, and no longer disappears into `opening`. `calculation` has a line for it.
+  See [paid, not booked yet](docs/BANKING.md#paid-not-booked-yet).
+- `new_payments` on a bank's *last sync* sensor: how many the last read brought.
+- Diagnostics have the type of each balance.
+
+### Changed
+
+- **The bank is read around 09:00, 13:00 and 20:00**, not every 8 hours after the last read. An
+  interval set by hand stays, without reads before 08:00.
+- Never more than 4 reads a day: a fifth `bank_refresh` is `refused`.
+
 ## [0.10.0] — 2026-12-22
 
 Payments count on the day they were made, not the day the bank booked them. The first

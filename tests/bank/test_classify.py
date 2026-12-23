@@ -187,8 +187,8 @@ def test_pick_balance_prefers_booked() -> None:
         {"balance_type": "CLBD", "balance_amount": {"amount": "10.00", "currency": "EUR"}},
         {"balance_type": "ITBD", "balance_amount": {"amount": "12.50", "currency": "EUR"}},
     ]
-    assert bl.pick_balance(balances) == (12.5, "EUR")
-    assert bl.pick_balance(balances[:1]) == (1012.5, "EUR")
+    assert bl.pick_balance(balances) [:2] == (12.5, "EUR")
+    assert bl.pick_balance(balances[:1]) [:2] == (1012.5, "EUR")
     assert bl.pick_balance([]) is None
 
 

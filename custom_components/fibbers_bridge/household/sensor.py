@@ -14,6 +14,7 @@ from ..finance.health import VERDICTS
 from ..finance.kinds import DEFAULT_CURRENCY
 from .button import USE_CALCULATED_AMOUNT
 from .coordinator import HouseholdConfigEntry, HouseholdCoordinator
+from .data import bank_entries
 from .entity import HouseholdEntity
 from .number import SAVE_THIS_PERIOD
 
@@ -90,6 +91,7 @@ class DayBudgetSensor(_MoneySensor):
         {
             "today",
             "yesterday",
+            "unbooked",
             "tomorrow",
             "week_from_tomorrow",
             "this_week",
@@ -123,6 +125,7 @@ class DayBudgetSensor(_MoneySensor):
         return {
             **data.day_budget,
             "saving": self._saving(),
+            "unbooked": self._unbooked(),
             "currency": data.currency,
             "incomes": [i.as_dict() for i in data.incomes],
             "fixed_costs": fixed_costs.rows(data.fixed_costs, data.fixed_due),
@@ -132,6 +135,20 @@ class DayBudgetSensor(_MoneySensor):
             ],
             "fixed_costs_summary": fixed_costs.summary(data.fixed_due),
         }
+
+    def _unbooked(self) -> dict[str, Any] | None:
+        """With the balance sensor of each account instead of its key."""
+        if (found := self._data.day_budget["unbooked"]) is None:
+            return None
+        registry = er.async_get(self.hass)
+        entries = [entry.entry_id for entry in bank_entries(self.hass)]
+
+        def entity(key: str) -> str | None:
+            ids = (registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_balance_{key}") for entry_id in entries)
+            return next((one for one in ids if one), None)
+
+        accounts = [{**{k: v for k, v in one.items() if k != "key"}, "entity": entity(one["key"])} for one in found["accounts"]]
+        return {**found, "accounts": accounts}
 
     def _saving(self) -> dict[str, Any] | None:
         """With the entities that change the amount, whatever they were renamed to."""

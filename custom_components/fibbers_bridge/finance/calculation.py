@@ -4,11 +4,12 @@ amount per day.
 Every payment on the current accounts since the period started is in one line, with
 what is still expected next to what is done. Today's spending is the exception: the
 day budget is set at the start of the day, so the sum stops there and what's left
-of it after today is `period_flow.free`.
+of it after today is `period_flow.free`. What was paid before today and isn't booked yet
+has a line of its own.
 
 What the accounts held at the start is not stored anywhere: it's what the balance
 leaves once the other lines are taken off. A payment the bank took from the balance
-but doesn't list yet, or one side of a transfer between two current accounts, ends
+but doesn't list yet, when that isn't known (see `unbooked`), or one side of a transfer between two current accounts, ends
 up in that line until it shows. One made before the period and booked in it stays
 there: that money was spent when the period started.
 
@@ -49,7 +50,7 @@ class LineId(NamedTuple):
 
 INCOME_LINES = ("salary", "allowance")
 REST_IN = ("other_income", "opening")
-OUT = ("rent", "fixed_costs", "savings", "spent", "own_accounts")
+OUT = ("rent", "fixed_costs", "savings", "spent", "unbooked", "own_accounts")
 LINES = (*INCOME_LINES, *REST_IN, *OUT)
 
 
@@ -127,9 +128,11 @@ def calculation(
     fixed: Mapping[str, FixedCost],
     rent: set[FixedCost],
     earner: str | None = None,
+    unbooked: float = 0.0,
 ) -> dict[str, Any]:
     """The sum behind `plan`'s budget. `fixed` is the fixed cost each payment paid,
-    `rent` the ones that are the rent, `earner` whose salary ends the period."""
+    `rent` the ones that are the rent, `earner` whose salary ends the period, `unbooked`
+    what was spent since it started and before today, and isn't booked yet."""
     inputs = plan.inputs
     today = inputs.today
     booked = list(booked)
@@ -139,6 +142,8 @@ def calculation(
     for payment in booked:
         if (line := counted.get(payment.key)) is not None:
             lines[line].book(payment)
+
+    lines[LineId("unbooked")].done = -unbooked
 
     for i in incomes:
         if upcoming([i], today, inputs.last_day):

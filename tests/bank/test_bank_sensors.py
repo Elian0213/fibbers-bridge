@@ -248,7 +248,7 @@ async def test_diagnostics_count_the_pending_payments(
     hass: HomeAssistant, entry: MockConfigEntry, fake_client, caplog
 ) -> None:
     """How many there are and which fields they have, never what is in them."""
-    pending = {**tx(31.4, "2026-12-19", name="Example Bakery", text="Example text"), "status": "PDNG", "value_date": None}
+    pending = {**tx(3141.59, "2026-12-19", name="Example Bakery", text="Example text"), "status": "PDNG", "value_date": None}
     fake_client.transactions["uid-checking"] += [pending, {**pending, "transaction_date": "2026-12-18"}]
     await setup(hass, entry)
     diag = await async_get_config_entry_diagnostics(hass, entry)
@@ -261,8 +261,10 @@ async def test_diagnostics_count_the_pending_payments(
         ],
     }  # fmt: skip
     shown = [str(state.as_dict()) for state in hass.states.async_all()]
-    for text in (*shown, repr(diag), caplog.text):
-        assert "31.4" not in text and "Example Bakery" not in text and "Example text" not in text
+    # The test storage logs what is written to it; Home Assistant's doesn't.
+    logged = [record.getMessage() for record in caplog.records if record.name.startswith("custom_components")]
+    for text in (*shown, repr(diag), *logged):
+        assert "3141.59" not in text and "Example Bakery" not in text and "Example text" not in text
     # The next read replaces it.
     fake_client.transactions["uid-checking"] = fake_client.transactions["uid-checking"][:-2]
     entry.runtime_data._force_next = True

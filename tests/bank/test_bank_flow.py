@@ -435,7 +435,7 @@ async def test_bank_options_are_general_and_person(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.runtime_data._interval == timedelta(hours=12)
+    assert entry.runtime_data._hours == 12
 
 
 async def test_person_options_default_and_set_the_payday_rule(

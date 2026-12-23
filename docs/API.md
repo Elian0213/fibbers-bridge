@@ -309,7 +309,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic) | `last_error`, `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `new_payments` (how many the last read brought; null before the first one with 0.10.1), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
@@ -448,9 +448,10 @@ the same as the day budget's `period`.
 
 | Attribute | |
 | --- | --- |
-| `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already |
-| `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until every bank reported yesterday |
-| `reported_until` | the last day every current account reported in full: the day before the one read longest ago. Null while a bank isn't loaded or an account was never read. Card payments can still come in a day later |
+| `today` | `{date, budget, spent, left, holiday}`; `spent` has the payments made today that are in already, and what a later read of today found gone from the balance |
+| `yesterday` | `{date, spent, budget}`, `budget` null when it isn't known. Null until yesterday is complete, see `reported_until` |
+| `reported_until` | the last day that is complete at every bank, see [when a day is complete](BANKING.md#when-a-day-is-complete). In the morning that is two days ago. Null while a bank isn't loaded or an account was never read |
+| `unbooked` | `{total, today, accounts: [{account, amount, entity}]}`: spent and not booked yet, below. Null while that isn't known: treat it as before 0.10.1 |
 | `tomorrow` | `{date, budget, note_key, note_params, holiday}` |
 | `week_from_tomorrow` | `{start, end, total, days: [{date, budget, note_key, note_params, holiday}]}`, seven days, budgets only |
 | `this_week` | Monday to Sunday of this week, below |
@@ -472,6 +473,18 @@ the same as the day budget's `period`.
 | `fixed_costs` | one row per fixed cost, below |
 | `fixed_costs_due` | every expected fixed-cost payment this period, below |
 | `fixed_costs_summary` | counts and totals per status, below |
+
+**`unbooked`**: what left the current accounts and isn't on a statement yet, see
+[paid, not booked yet](BANKING.md#paid-not-booked-yet).
+
+```json
+{"total": 57.0, "today": 37.0, "accounts": [{"account": "Joint", "amount": 57.0, "entity": "sensor.example_bank_joint_balance"}]}
+```
+
+- `today` is in `today.spent` already. The rest is of a day before, or of a day nobody knows.
+- The days in `this_week`, `last_week` and `insights` have what is known to be theirs.
+- It has no shop and no category: it's in no payment list, category, month or pay period.
+- `accounts` has only those with something open; `entity` is the account's balance sensor.
 
 **`calculation`**: from what comes in this period to the amount per day.
 
@@ -497,12 +510,13 @@ the same as the day budget's `period`.
   when an expected one is overdue. A line without anything is left out.
 - The lines, in this order: `salary` (per person), `allowance` (per person, `name`
   its key), `other_income` (extra income and reimbursements), `opening`, then `rent`
-  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent` and
+  (fixed costs paid in the category `wonen`), `fixed_costs`, `savings`, `spent`, `unbooked`
+  (paid this period and not booked yet, without today's: that is in `today.spent`) and
   `own_accounts` (net to and from own accounts outside the balance, such as another
   savings account).
 - `opening` is what was on the current accounts when the period started: today's
-  balance less every payment since. A payment the bank already took off the balance
-  but doesn't list yet is in it until it shows, and so is one made before the period and
+  balance less every payment since. While `unbooked` is null, a payment the bank already took
+  off the balance but doesn't list yet is in it until it shows; so is one made before the period and
   booked in it.
 - `remaining = total_in + total_out` is what is free from the start of today, so
   `spent` stops at yesterday: `remaining − today.spent = period_flow.free`.
@@ -905,7 +919,7 @@ goal and day budget are the same either way.
 
 `{entry_id?}`. Read every bank (or one) now, outside the schedule. Counts against
 the bank's PSD2 limit of about 4 automatic reads a day, so a bank read less than
-an hour ago is skipped.
+an hour ago is skipped and a fifth read of the day is refused.
 
 ```js
 const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });
@@ -915,7 +929,7 @@ const { results } = await hass.callWS({ type: "fibbers_bridge/bank_refresh" });
 
 `status` is `read` (`message` is a warning for a partial read, or null),
 `skipped_hourly_limit` (with `retry_in_min`), `refused` (the bank or Enable
-Banking said no: rate limit, consent or key) or `error`. `reads_today` counts
+Banking said no: rate limit, consent or key; or it had its 4 reads today) or `error`. `reads_today` counts
 each account's reads today, by account name; it resets at midnight.
 
 #### `bank_transactions`

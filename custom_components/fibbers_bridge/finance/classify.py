@@ -150,7 +150,7 @@ def read_batch(raws: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], s
 
 def pending(raws: list[dict[str, Any]]) -> dict[str, Any]:
     """How many payments the bank hasn't booked yet, and which fields they have: names
-    only, to see what banks send. Nothing else is done with them."""
+    only, to see what banks send."""
     found = [raw for raw in raws if raw.get("status") == "PDNG"]
     fields: set[str] = set()
     for raw in found:
@@ -160,6 +160,12 @@ def pending(raws: list[dict[str, Any]]) -> dict[str, Any]:
             if isinstance(value, dict):
                 fields.update(f"{name}.{part}" for part in value if value[part] is not None)
     return {"count": len(found), "fields": sorted(fields)}
+
+
+def pending_out(raws: list[dict[str, Any]]) -> list[float]:
+    """The amounts of the payments out it hasn't booked yet, as positive numbers."""
+    amounts = [_signed_amount(raw) for raw in raws if raw.get("status") == "PDNG"]
+    return [money(-amount) for amount in amounts if amount is not None and amount < 0]
 
 
 # --- views for the sensors -----------------------------------------------------------
@@ -341,8 +347,8 @@ def category_totals(
     return result
 
 
-def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
-    """Booked before available (available can include the overdraft), current first."""
+def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str, str | None] | None:
+    """(amount, currency, type). Booked before available (available can include the overdraft), current first."""
     order = ("ITBD", "CLBD", "XPCD", "ITAV", "CLAV", "OPBD", "OPAV", "INFO", "OTHR")
     ranked = sorted(
         balances,
@@ -351,7 +357,7 @@ def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str] | None:
     for balance in ranked:
         amount = balance.get("balance_amount") or {}
         try:
-            return float(amount["amount"]), str(amount.get("currency") or DEFAULT_CURRENCY)
+            return float(amount["amount"]), str(amount.get("currency") or DEFAULT_CURRENCY), balance.get("balance_type")
         except (KeyError, TypeError, ValueError):
             continue
     return None

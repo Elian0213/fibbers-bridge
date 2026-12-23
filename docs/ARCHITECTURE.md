@@ -141,7 +141,7 @@ tests/              tests/bank (finance and bank), tests/philips, tests/appletv,
 
 ```
   Enable Banking ──► BankCoordinator (bank/coordinator.py), one per bank entry
-                       │  reads at most every update_hours; a sync writes what it read
+                       │  reads at the times of finance/reads.py; a sync writes what it read
                        ▼
                fibbers_bridge.db (bank/store.py)  ◄── day budgets, category overrides
                        │  loaded once per entry, kept in memory

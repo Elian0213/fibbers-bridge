@@ -625,12 +625,58 @@ bank's maximum. *Bank access ends* shows the date.
 
 ### Rate limits
 
-PSD2 lets banks refuse more than **4 automatic reads a day** per account. The
-default 8-hour interval uses 3, which leaves one for `fibbers_bridge.bank_refresh`.
-That service is admin only and skips a bank read less than an hour ago. Each
-account's *reads today* diagnostic sensor counts the day's reads. When a bank does
+PSD2 lets banks refuse more than **4 automatic reads a day** per account, so the bridge
+never does more. By default it reads around **09:00, 13:00 and 20:00** (each bank a few
+minutes later, always the same), which leaves one for `fibbers_bridge.bank_refresh`.
+That service is admin only and skips a bank read less than an hour ago. It doesn't move
+the planned times; a planned read within an hour after it is skipped. After a restart the
+bank is only read when a planned read was missed.
+
+With another *Read the bank every* than 8 hours, the next read is that long after the last
+one, but never between 00:00 and 08:00.
+
+Each account's *reads today* diagnostic sensor counts the day's reads. When a bank does
 say "limit reached", the bridge stops reading for that round, keeps the last
 values and tries again at the next interval.
+
+### When a day is complete
+
+Banks book card payments the next morning, some not before noon. Until then yesterday is
+unknown: it isn't in the plan, the pace or the streak. A bank has all of yesterday when
+all its current accounts were read today, and
+
+- that was at 12:00 or later, or
+- a read brought a payment that was booked today and made before today, and nothing of
+  yesterday is still [waiting to be booked](#paid-not-booked-yet).
+
+The household follows the bank that is furthest behind. *Last sync* also moves when a read
+brought nothing: its `new_payments` says how many came.
+
+### Paid, not booked yet
+
+Some banks take a card payment off the balance at once and list it a day later. For those the
+bridge knows what is spent before the payment is there: an account's balance minus all its
+listed payments is always the same number, except for what isn't listed yet.
+
+- **It finds that number itself**, from the reads of the last 14 days. Each payment that comes
+  in corrects the reads after it was made; when more than half of them agree, on at least
+  three days that are over, the number is known. So the first three days there is nothing.
+- **Which day it counts on.** What the first read of the day finds gone, when that is before
+  12:00, was mostly spent the evening before: it counts as yesterday's. What a later read
+  finds is today's. When the first read is at 12:00 or later, or a day was missed, it has no
+  day; it only lowers what is left for all days together.
+- **Once it's booked** the payment's own date replaces that. The money was off the balance
+  already, so what is free to spend stays the same.
+- **Not counted as spending:** a transfer to an own account that is in on the other side, and
+  a bill or savings expected about now of exactly the same amount.
+- **A balance of 0** is only believed when the next read says it too; until then the one
+  before it stays.
+- **In doubt it says nothing**, and everything works without it: after a balance of 0 or an
+  incomplete read, when money came in during that read or is in the balance and not listed
+  yet, or when something isn't booked after seven days.
+
+Payments the bank does list as pending only help to recognise a bill; they never add to it.
+Diagnostics show the type of each balance and whether this is known, without amounts.
 
 ## Security & privacy
 

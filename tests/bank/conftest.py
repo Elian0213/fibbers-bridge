@@ -44,7 +44,7 @@ SAVINGS = {
     "currency": "EUR",
     "product": "Spaarrekening",
 }
-NOW = "2026-12-20T12:00:00+01:00"
+NOW = "2026-12-20T12:00:00-08:00"  # noon in the time zone of the tests
 
 
 def tx(amount, day, *, out=True, name="Jumbo", text="", iban=None, ref=None) -> dict:
@@ -223,6 +223,7 @@ def sub(kind: str, title: str, unique_id: str | None = None, **data: Any) -> Con
 def entry(hass: HomeAssistant, pem: str) -> MockConfigEntry:
     e = MockConfigEntry(
         domain=DOMAIN,
+        entry_id="entry-example",  # it decides the minutes after a planned time the bank is read
         title="Example Bank (NL)",
         unique_id=_accounts_id([CHECKING, SAVINGS]),
         data={

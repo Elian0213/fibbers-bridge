@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from .conftest import bank_entry, household_mock, sub
 from .household_data import raw
 
-NOW = "2031-03-03T12:00:00+01:00"
+NOW = "2031-03-03T12:00:00-08:00"  # noon in the time zone of the tests
 IBANS = {name: f"NL00TEST00000001{n:02d}" for n, name in enumerate(("sam", "robin", "joint", "savings"), 1)}
 BALANCES = {"uid-sam": 236.15, "uid-robin": 470.44, "uid-joint": 1412.30, "uid-savings": 7450.0}
 GOAL = {"savings_account": "hash-savings", "goal_amount": 12_000, "goal_date": "2031-09-30", "main_earner": "Sam"}

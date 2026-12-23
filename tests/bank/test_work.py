@@ -31,6 +31,7 @@ async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenD
     fake_client.balances = sample.balances()
     await setup(hass, sample.add_entries(hass, pem))
     await later(hass, freezer, 2)
+    await later(hass, freezer, 1.5)  # past the hour after the read of 13:00
 
 
 @pytest.fixture
