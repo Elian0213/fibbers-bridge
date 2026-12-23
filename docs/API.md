@@ -520,6 +520,8 @@ the same as the day budget's `period`.
   with `expected_on` the first of those. The costs themselves are whole in `rent` and `fixed_costs`. With
   all of the rent in it the line is 0 and still there:
   `{"key": "set_aside", "name": "Buffer", "for": "rent", "done": -845.0, "expected": 845.0, "amount": 0.0, …}`.
+  Money in it can't be spent before an income: the days until then share what is on the current accounts,
+  and can get less, while what there is until payday stays the same.
 - `opening` is what was on the current accounts when the period started: today's
   balance less every payment since. While `unbooked` is null, a payment the bank already took
   off the balance but doesn't list yet is in it until it shows; so is one made before the period and

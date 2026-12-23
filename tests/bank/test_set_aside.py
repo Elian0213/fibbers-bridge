@@ -124,3 +124,16 @@ def test_the_budget_takes_off_what_is_not_covered_on_its_own_day() -> None:
     assert db.shortfall(inputs(sa.cover(dues, BOTH, 845), 50)) == 46.2
     # The bills are still what they are.
     assert db.flow(db.plan(all_of_it))["bills"] == db.flow(db.plan(without))["bills"] == 941.2
+
+
+def test_before_an_income_only_what_is_on_the_accounts_can_be_spent() -> None:
+    def plan(available: float, covered: float) -> list[tuple[int, float]]:
+        salary = db.Expected(d(10), "Robin", 1000)
+        parts = [due(RENT, 12), due(RENT, 12)]
+        rent = sa.cover(parts, parts, covered)
+        found = db.start_of_day(db.Inputs(TODAY, available, 0.0, date(2031, 2, 21), LAST, (salary,), dues=tuple(rent)))
+        return [(one.days, one.per_day) for one in found]
+
+    # 1,400 until payday either way: evenly, or less until the salary is in and more after it.
+    assert plan(1245, 0) == [(18, 77.78)]
+    assert plan(400, 845) == [(7, 57.14), (11, 90.91)]

@@ -280,6 +280,18 @@ async def test_a_past_day_uses_the_balance_of_that_day(
     assert budgets == ([*PAST[:3], 0, *PAST[4:]] if amount else PAST)
 
 
+async def test_the_day_before_a_salary_is_lower_and_the_days_after_it_are_not(
+    hass: HomeAssistant, pem: str, fake_client, freezer
+) -> None:
+    """It moved on the 27th, and Robin's salary came on the 28th."""
+    await start(hass, pem, fake_client, freezer, 845)
+    await set_aside(hass)
+    budgets = {day["date"]: day["budget"] for day in attributes(hass)["last_week"]["days"]}
+    assert budgets["2031-02-27"] == 0 < PAST[3]
+    assert [budgets[day] for day in ("2031-02-28", "2031-03-01", "2031-03-02")] == PAST[4:]
+    assert attributes(hass)["today"]["budget"] == 42.05
+
+
 async def test_without_the_setting_the_kept_budgets_stay(hass: HomeAssistant, pem: str, fake_client, freezer) -> None:
     await start(hass, pem, fake_client, freezer, 845)
     coordinator = household(hass).runtime_data
