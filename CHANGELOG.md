@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.15.0] — 2026-12-23
+## [0.15.0] — 2026-12-24
 
 A savings account can be set aside for the rent or for all fixed costs. The database doesn't
 change, and without the setting every number stays the same.
