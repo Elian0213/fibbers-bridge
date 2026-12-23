@@ -185,7 +185,7 @@ async def test_every_connection_says_how_many_reads_are_used(
     assert reads()["reads_used"] == 2
     freezer.move_to("2031-03-04T07:59:30+00:00")  # just before midnight in the test's time zone
     await later(hass, freezer, 0.02)
-    assert reads()["reads_used"] == 1  # the new day's own, not a third
+    assert reads()["reads_used"] == 0  # a new day, not read yet
 
 
 @pytest.mark.parametrize(

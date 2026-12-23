@@ -139,7 +139,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         self._basis: str | None = None  # what the kept budgets depend on, see _budget_basis
         self._payments: _Payments | None = None
         self._rebuilding: asyncio.Task[None] | None = None
-        self._unsettled: date | None = None  # the day whose budget was kept before the banks were read
+        # The day whose budget was kept before yesterday was complete. Nobody wrote down whether
+        # today's was, so a start works it out once more.
+        self._unsettled: date | None = dt_util.now().date()
 
     @property
     def config(self) -> HouseholdConfig:
@@ -222,7 +224,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     @callback
     def _remember(self, data: HouseholdData) -> None:
         """Keep the budget today started with, for the days to come to look back on.
-        It can still change until every bank has reported yesterday, not after."""
+        It can still change until yesterday is complete, not after."""
         if not self._all_banks():
             return
         self._check_basis(data)
@@ -280,13 +282,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
 
     def _reported(self, today: date) -> date:
-        """The last day every current account reported in full: the one before it was last read."""
-        read = [day for member in self._members() if (day := member.data.read_on)]
-        return min(read, default=today) - timedelta(days=1)
+        """The last day every current account has all payments of: that of the bank furthest behind."""
+        done = [day for member in self._members() if (day := member.data.complete_until)]
+        return min(done, default=today - timedelta(days=1))
 
     def _reported_until(self, today: date) -> date | None:
         """`_reported`, or None while a bank isn't in or an account was never read."""
-        known = self._all_banks() and all(member.data.read_on for member in self._members())
+        known = self._all_banks() and all(member.data.complete_until for member in self._members())
         return self._reported(today) if known else None
 
     @staticmethod

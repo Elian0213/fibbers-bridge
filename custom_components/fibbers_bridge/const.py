@@ -185,8 +185,9 @@ DEFAULT_INCOME_AMOUNT = "last"
 DEFAULT_JOINT_NAME = "Joint"
 DEFAULT_SAVINGS_NAME = "Savings"
 DEFAULT_TIGHT_THRESHOLD = 10  # a day budget below this is tight
-# PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h is 3,
-# which leaves room for a manual bank_refresh; 6 h is the floor.
+# PSD2 lets a bank refuse more than 4 unattended reads a day per account. 8 h stands for
+# the 3 planned times of finance/reads.py, which leaves room for a manual bank_refresh;
+# 6 h is the floor.
 DEFAULT_UPDATE_HOURS = 8
 MIN_UPDATE_HOURS = 6
 MAX_UPDATE_HOURS = 24

@@ -44,7 +44,7 @@ SAVINGS = {
     "currency": "EUR",
     "product": "Spaarrekening",
 }
-NOW = "2026-12-20T12:00:00+01:00"
+NOW = "2026-12-20T12:00:00-08:00"  # noon in the time zone of the tests
 
 
 def tx(amount, day, *, out=True, name="Jumbo", text="", iban=None, ref=None) -> dict:

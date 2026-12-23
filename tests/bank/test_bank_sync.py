@@ -72,16 +72,16 @@ async def test_restart_serves_the_cache_without_calling_the_bank(
     first = len(FakeClient.calls)
     assert first > 0
 
-    await later(hass, freezer, 5)
+    await later(hass, freezer, 0.5)
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(FakeClient.calls) == first  # PSD2 read budget untouched
     assert value(hass, "sensor.bank_boodschappen_periode") == 42.10
 
-    # The next read is 8 h after the last one, not 8 h after the restart.
-    await later(hass, freezer, 2.5)
+    # The next read is the planned one of 13:00.
+    await later(hass, freezer, 0.4)
     assert len(FakeClient.calls) == first
-    await later(hass, freezer, 0.6)
+    await later(hass, freezer, 0.3)
     assert len(FakeClient.calls) > first
 
 
@@ -281,9 +281,8 @@ async def test_one_failing_account_doesnt_stall_the_others(
             raise EnableBankingError("account closed")
         return await real(self, uid)
 
-    await later(hass, freezer, 2)
     with patch.object(FakeClient, "get_balances", savings_broken):
-        await refresh(hass)
+        await later(hass, freezer, 2)
     shops = [t["shop"] for t in hass.states.get("sensor.bank_boodschappen_periode").attributes["transactions"]]
     assert "Lidl" in shops
     assert hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"] == "account closed"
