@@ -42,8 +42,10 @@ def next_read(last: datetime, spread: timedelta, *, hours: int | None = None, fu
     return next(moment for moment in planned if moment >= earliest)
 
 
-def complete_until(read: datetime, booked: datetime | None) -> date:
+def complete_until(read: datetime, booked: datetime | None, *, waiting: bool = False) -> date:
     """The last day a read at `read` (local time) has all payments of; `booked` is when the bank
-    was first seen to have booked the payments of the day before."""
-    done = read.time() >= BOOKED_BY or (booked is not None and booked.date() == read.date() and booked <= read)
+    was first seen to have booked the payments of the day before, `waiting` whether some of them
+    aren't yet."""
+    all_in = booked is not None and booked.date() == read.date() and booked <= read and not waiting
+    done = read.time() >= BOOKED_BY or all_in
     return read.date() - timedelta(days=1 if done else 2)

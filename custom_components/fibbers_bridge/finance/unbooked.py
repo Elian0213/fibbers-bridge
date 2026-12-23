@@ -1,0 +1,230 @@
+"""What is paid but not booked yet, from the balance.
+
+The bank takes a card payment off the balance at once and lists it a day later. The balance
+minus every listed payment is a fixed number, only lower by what isn't listed yet. That
+number is found in hindsight: a payment that comes in corrects the reads after it was made,
+and once everything is in they agree. In doubt there is no amount, and nothing changes.
+
+No Home Assistant imports; unit-tested directly.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from .kinds import money
+
+KEEP_DAYS = 14  # how long a read counts for the fixed number
+SEEN_DAYS = 3  # on how many days that are over it has to come out the same
+KNOWN_DAYS = 21  # the payments remembered to see what a read brought: more than KEEP_DAYS and a late booking
+STUCK_DAYS = 7  # a payment that isn't booked by then is something else
+FIRST_READ_BY = time(12)  # what a first read before this finds gone was mostly spent the evening before
+MIRROR_DAYS = 3  # both sides of a transfer are in within these
+
+State = dict[str, Any]  # one account's, as stored
+
+
+@dataclass(slots=True, frozen=True)
+class Lot:
+    """Money that left the balance between two reads."""
+
+    amount: float
+    day: date | None  # it counts on; None when the reads can't say
+
+
+@dataclass(slots=True, frozen=True)
+class Open:
+    """One account: what isn't booked yet."""
+
+    lots: tuple[Lot, ...] = ()
+    pending: tuple[float, ...] = ()  # the payments the bank does list as pending
+    above: float = 0.0  # or money that is in the balance and not listed yet
+
+    @property
+    def total(self) -> float:
+        return money(sum(lot.amount for lot in self.lots))
+
+
+@dataclass(slots=True, frozen=True)
+class Spending:
+    """The household's: what counts as spent, per account."""
+
+    lots: Mapping[str, tuple[Lot, ...]] = field(default_factory=dict)
+    held: float = 0.0  # off the balance for a bill or savings the plan still counts as to come
+    known: bool = False  # whether any account's is
+
+    def on(self, day: date | None) -> float:
+        return money(sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day))
+
+    def days(self) -> dict[date, float]:
+        return {lot.day: self.on(lot.day) for lots in self.lots.values() for lot in lots if lot.day}
+
+    @property
+    def total(self) -> float:
+        return money(sum(lot.amount for lots in self.lots.values() for lot in lots))
+
+
+def _made_by(tx: Mapping[str, Any], moment: datetime) -> bool | None:
+    """Whether it was made before `moment` (local time); None: that day, no time known."""
+    day = tx.get("made") or tx["d"]
+    if day != (today := moment.date().isoformat()):
+        return day < today
+    at = tx.get("t")
+    return None if at is None else time.fromisoformat(at) <= moment.time()
+
+
+def _take(lots: list[dict[str, Any]], amount: float, made: Mapping[str, Any] | None = None) -> None:
+    """Take `amount` out of the lots: the one of that amount, else from the read that first
+    could see it on."""
+    def rank(lot: dict[str, Any]) -> tuple[bool, bool, str]:
+        seen = made is None or _made_by(made, datetime.fromisoformat(lot["seen"])) is not False
+        return not (seen and lot["amount"] == amount), not seen, lot["seen"]
+
+    for lot in sorted(lots, key=rank):
+        part = min(lot["amount"], amount)
+        lot["amount"], amount = money(lot["amount"] - part), money(amount - part)
+    lots[:] = [lot for lot in lots if lot["amount"] > 0]
+
+
+def _fixed(reads: Iterable[Mapping[str, Any]], today: str) -> float | None:
+    """The number most reads agree on, on enough days."""
+    found = [(read["gap"], read["at"][:10]) for read in reads]
+    if not found:
+        return None
+    ((gap, count),) = Counter(gap for gap, _ in found).most_common(1)
+    days = {day for other, day in found if other == gap and day < today}
+    return gap if len(days) >= SEEN_DAYS and 2 * count > len(found) else None
+
+
+def _day(last: datetime, now: datetime) -> date | None:
+    """The day of what left the balance between two reads."""
+    if last.date() == now.date():
+        return now.date()
+    yesterday = now.date() - timedelta(days=1)
+    return yesterday if last.date() == yesterday and now.time() < FIRST_READ_BY else None
+
+
+def after_read(
+    state: Mapping[str, Any] | None,
+    rows: Mapping[str, Mapping[str, Any]],
+    balance: float | None,
+    kind: str | None,
+    now: datetime,
+    *,
+    whole: bool = True,
+) -> State:
+    """An account's state after a read at `now` (local time): `rows` every payment stored,
+    `balance` with its type, `whole` whether the bank gave the whole list."""
+    if not state or state["kind"] != kind:
+        state = {"kind": kind, "reads": [], "lots": [], "fixed": None, "last": None, "rows": None}
+    today, total = now.date().isoformat(), money(sum(tx["a"] for tx in rows.values()))
+    recent = (now.date() - timedelta(days=KNOWN_DAYS)).isoformat()
+    known = {key: tx["a"] for key, tx in rows.items() if tx["d"] >= recent}
+    lots = [dict(lot) for lot in state["lots"]]
+    reads = [dict(read) for read in state["reads"]]
+    came: list[tuple[Mapping[str, Any], float]] = []
+    fixed_before = state["fixed"]
+    if (before := state["rows"]) is not None:
+        came = [(rows[key], money(a - before.get(key, 0))) for key, a in known.items() if a != before.get(key)]
+        gone = sum(a for key, a in before.items() if key not in rows)
+        # Older history that came or went was there at every read.
+        shift = money(total - state["total"] - sum(a for _, a in came) + gone)
+        kept = []
+        for read in reads:
+            made = [(_made_by(tx, datetime.fromisoformat(read["at"])), a) for tx, a in came]
+            if all(earlier is not None for earlier, _ in made):
+                kept.append({**read, "gap": money(read["gap"] - shift - sum(a for earlier, a in made if earlier))})
+        reads = kept
+        fixed_before = None if fixed_before is None else money(fixed_before - shift)
+    last = datetime.fromisoformat(state["last"]) if state["last"] else None
+    for tx, amount in came:
+        by_then = last is not None and _made_by(tx, last)
+        if amount < 0 and (by_then or (by_then is None and any(lot["amount"] == -amount for lot in lots))):
+            _take(lots, -amount, tx)
+
+    oldest = (now - timedelta(days=KEEP_DAYS)).date().isoformat()
+    reads = [read for read in reads if read["at"][:10] >= oldest]
+    out: State = {"kind": kind, "rows": known, "total": total, "above": 0.0, "last": None}
+    # A balance of 0 for a few minutes was seen when the bank was in trouble.
+    gap = money(balance - total) if whole and balance else None
+    fixed = _fixed(reads, today)
+    left = None if gap is None or fixed is None else money(fixed - gap)
+    income = any(amount > 0 and tx["d"] == today for tx, amount in came)
+    if left and left > 0 and income:
+        gap = left = None  # the balance can be from just before that money came in
+    if gap is not None:
+        reads.append({"at": now.isoformat(), "gap": gap})
+        if (again := _fixed(reads, today)) != fixed:
+            fixed, left = again, None if again is None else money(again - gap)
+    if fixed is None or fixed != fixed_before:
+        lots, last = [], None
+    if left is not None and left < 0:
+        out["above"], left = -left, None
+    if left is not None:
+        out["last"] = now.isoformat()
+        new = money(left - sum(lot["amount"] for lot in lots))
+        if new > 0:
+            day = _day(last, now) if last else None
+            lots.append({"amount": new, "day": day and day.isoformat(), "seen": now.isoformat()})
+        elif new < 0:
+            _take(lots, -new)
+    return {**out, "reads": reads, "fixed": fixed, "lots": lots}
+
+
+def still_open(state: Mapping[str, Any] | None, pending: Iterable[float], today: date) -> Open | None:
+    """What the last read left unbooked; None when that isn't known."""
+    if not state or state["fixed"] is None:
+        return None
+    if state["above"]:
+        return Open(above=state["above"])
+    stuck = (today - timedelta(days=STUCK_DAYS)).isoformat()
+    if state["last"] is None or any(lot["seen"][:10] < stuck for lot in state["lots"]):
+        return None
+    lots = tuple(Lot(lot["amount"], date.fromisoformat(lot["day"]) if lot["day"] else None) for lot in state["lots"])
+    return Open(lots, tuple(pending))
+
+
+def _without(lots: tuple[Lot, ...], amount: float) -> tuple[Lot, ...]:
+    """The lots without `amount`: the one of that amount, else from the newest on."""
+    exact = next((lot for lot in lots if lot.amount == amount), None)
+    if exact is not None:
+        at = lots.index(exact)
+        return lots[:at] + lots[at + 1 :]
+    left = []
+    for lot in reversed(lots):
+        part = min(lot.amount, amount)
+        amount = money(amount - part)
+        if lot.amount > part:
+            left.append(Lot(money(lot.amount - part), lot.day))
+    return tuple(reversed(left))
+
+
+def spending(
+    accounts: Mapping[str, Open | None], transfers: Iterable[tuple[str, float]], expected: Iterable[float]
+) -> Spending:
+    """What the household spent of it. `transfers`: (account, amount) that came in at another
+    own account and isn't listed on this one yet. `expected`: the bills and savings due about
+    now; the plan still has those as to come, so what was taken for them is held."""
+    open_ = {key: one for key, one in accounts.items() if one is not None and not one.above}
+    lots = {key: one.lots for key, one in open_.items()}
+    for key, amount in transfers:
+        if key in lots and sum(lot.amount for lot in lots[key]) >= amount:
+            lots[key] = _without(lots[key], amount)
+    for one in accounts.values():
+        if one is not None and one.above:
+            for key, found in lots.items():
+                if any(lot.amount == one.above for lot in found):
+                    lots[key] = _without(found, one.above)
+                    break
+    held = 0.0
+    for amount in expected:
+        for key, found in lots.items():
+            listed = amount in open_[key].pending and sum(lot.amount for lot in found) >= amount
+            if listed or any(lot.amount == amount for lot in found):
+                lots[key], held = _without(found, amount), money(held + amount)
+                break
+    return Spending({key: found for key, found in lots.items() if found}, held, bool(open_))

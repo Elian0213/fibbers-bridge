@@ -141,6 +141,7 @@ def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> d
             "period": [data.period_start.isoformat(), data.period_end.isoformat()],
             "balances": len(data.balances),
             "pending": entry.runtime_data.pending(),
+            "balance_kinds": entry.runtime_data.balance_kinds(),
             "pay_period": _period_flags(data),
         },
     }
