@@ -27,20 +27,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     categories = [CategorySensor(coordinator, c.key, c.label) for c in coordinator.config.rules.categories]
-    _free_entity_ids(hass, categories)
     _drop_old_categories(hass, entry, {sensor.unique_id for sensor in categories})
     async_add_entities([DayBudgetSensor(coordinator), MoneyHealthSensor(coordinator), SavingsSensor(coordinator)])
     async_add_entities(categories)
-
-
-def _free_entity_ids(hass: HomeAssistant, sensors: list[CategorySensor]) -> None:
-    """Category sensors used to belong to each bank entry: drop those, so the
-    household's take over their entity ids."""
-    registry = er.async_get(hass)
-    for sensor in sensors:
-        old = registry.async_get(sensor.entity_id)
-        if old is not None and old.unique_id != sensor.unique_id:
-            registry.async_remove(sensor.entity_id)
 
 
 def _drop_old_categories(hass: HomeAssistant, entry: HouseholdConfigEntry, keep: set[str | None]) -> None:

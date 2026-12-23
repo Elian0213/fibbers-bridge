@@ -90,7 +90,6 @@ _TABLE_FIELDS = {
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
 }
 _RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
-_ANSWER_FIELDS = {vol.Required("question"): cv.string, vol.Required("own"): cv.boolean}
 _ANSWER_QUESTION_FIELDS = {vol.Required("question"): cv.string, vol.Required("yes"): cv.boolean}
 _SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
 
@@ -331,20 +330,6 @@ async def _answer_question(hass: HomeAssistant, data: dict[str, Any], context: C
     return {"question": question.id, "yes": data["yes"]}
 
 
-async def _account_questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    """Only the questions about accounts, for cards from before there were others."""
-    own = [question for question in loaded_household(hass).data.questions if question.kind == "own_account"]
-    return {"questions": [{"id": q.id, "name": q.name, "total": q.total, "count": len(q.keys)} for q in own]}
-
-
-async def _answer_account_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    question = open_question(hass, data["question"])
-    if question.kind != "own_account":
-        raise _invalid("no_question", id=question.id)
-    await _answer(hass, question, data["own"])
-    return {"question": question.id, "own": data["own"]}
-
-
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
 @callback
 def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -373,8 +358,6 @@ SERVICES = (
     Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
     Service("bank_questions", _questions, {}, ONLY, admin=True),
     Service("bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True),
-    Service("bank_account_questions", _account_questions, {}, ONLY, admin=True),
-    Service("bank_answer_account_question", _answer_account_question, _ANSWER_FIELDS, OPTIONAL, admin=True),
 )
 WS_COMMANDS = (
     ws_twin("bank_query", _QUERY_FIELDS, _query, admin=True),
@@ -390,7 +373,5 @@ WS_COMMANDS = (
     ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
     ws_twin("questions", {}, _questions, admin=True),
     ws_twin("answer_question", _ANSWER_QUESTION_FIELDS, _answer_question, admin=True),
-    ws_twin("account_questions", {}, _account_questions, admin=True),
-    ws_twin("answer_account_question", _ANSWER_FIELDS, _answer_account_question, admin=True),
     _ws_categories,
 )

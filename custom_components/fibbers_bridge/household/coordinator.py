@@ -247,7 +247,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
 
     def _check_basis(self, data: HouseholdData) -> None:
         """Throw away the budgets kept since the period started when they were worked
-        out from other settings, or from who knows which: 0.9.0 didn't write that down."""
+        out from other settings."""
         basis = self._budget_basis(data)
         if basis == self._basis:
             return

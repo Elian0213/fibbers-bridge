@@ -509,8 +509,6 @@ ADMIN_SERVICES = {
     "bank_periods": ({}, True),
     "bank_savings": ({}, True),
     "bank_day_budget": ({}, True),
-    "bank_account_questions": ({}, True),
-    "bank_answer_account_question": ({"question": "x", "own": True}, False),
 }
 
 
@@ -543,8 +541,6 @@ async def test_new_bank_services_need_admin(
         "bank_day_budget",
         "set_category",
         "rename_savings_account",
-        "account_questions",
-        "answer_account_question",
     ],
 )
 async def test_bank_websocket_commands_need_admin(
@@ -556,7 +552,7 @@ async def test_bank_websocket_commands_need_admin(
 ) -> None:
     await setup(hass, entry)
     reader = await hass_ws_client(hass, hass_read_only_access_token)
-    fields = {"set_category": {"transaction_id": "x"}, "rename_savings_account": {"account": "hash-savings"}, "answer_account_question": {"question": "x", "own": True}}
+    fields = {"set_category": {"transaction_id": "x"}, "rename_savings_account": {"account": "hash-savings"}}
     reply = await ws_call(reader, {"type": f"fibbers_bridge/{command}", **fields.get(command, {})})
     assert not reply["success"] and reply["error"]["code"] == "unauthorized"
 
