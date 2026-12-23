@@ -9,6 +9,8 @@ All notable changes to this project are documented here. This project adheres to
 
 - **`outlook.keep_to`** on `sensor.household_savings`: one amount to spend a day that agrees
   with today's budget, and where the savings end with it.
+- **`moves`** on `sensor.household_savings`: what to move next, to savings and to an account
+  that can't pay its fixed costs until payday. See [the attribute](docs/API.md#savings).
 
 ## [0.11.0] — 2026-12-23
 

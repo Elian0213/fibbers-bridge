@@ -723,6 +723,7 @@ aside"; don't add up `fixed_costs`.
 | `months` | `[{month, in, out, times_out, net, balance}]`, twelve, oldest first; `times_out` is how many times something was taken out |
 | `plan` | `[{date, amount, done, after}]`: what this period put in (one `done` entry), what it still saves, then each payday. `after` is the savings then; the last one is the goal. The `done` entry has the day of the largest deposit and `taken_out`, what was taken out again; without a deposit its `amount` is the net and `taken_out` 0. Empty without a goal |
 | `outlook` | where the savings end at the pace of the spending, below. Null without a goal |
+| `moves` | `[{date, amount, to, account, entity}]`: what to move next, soonest first, below |
 
 These hold, up to a cent per payday:
 
@@ -743,6 +744,28 @@ max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payda
   "months": [{"month": "2026-12", "in": 1300.0, "out": 150.0, "times_out": 1, "net": 1150.0, "balance": 12400.0}]
 }
 ```
+
+**`moves`**: the next transfers, to savings and to a current account that can't pay what is
+still to come.
+
+```json
+[{"date": "2031-03-07", "amount": 350.0, "to": "savings", "account": null, "entity": null},
+ {"date": "2031-03-16", "amount": 10, "to": "account", "account": "Joint", "entity": "sensor.example_bank_joint_balance"}]
+```
+
+- `to: "savings"`: the rows of `plan` that aren't done.
+- `to: "account"`: a linked current account that goes below 0 before the period ends, at most
+  once each. From today's balance go its unpaid fixed costs on their day (a late one today, from the
+  account that paid it last) and what is still saved this period (from the account the last
+  transfer to savings left); an expected income comes in where it last did. On one day the costs
+  go first, and a late income doesn't count. `amount` covers the lowest point, rounded up to a
+  whole 10; `date` is the day before it first goes below 0, or today.
+- What is paid and not booked yet is off the balance already, so a bill among it isn't taken
+  off again. A transfer that left one own account and isn't on the other yet counts as arrived.
+- Everyday spending isn't in it, nor a cost whose account isn't known or linked.
+- At most 4. Accounts go before savings when there are more, and are never left out. On one day
+  the account comes first.
+- Without a goal only accounts. Without every bank loaded and every account read, no accounts.
 
 **`outlook`**: the goal at three amounts a day, the same sums as the `what_if` of
 [`bank_budget`](#bank_budget).

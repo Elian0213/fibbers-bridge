@@ -276,5 +276,9 @@ def test_a_cost_knows_the_account_that_paid_it_last() -> None:
     added = fc.FixedCost("Gym", None, 10, 30.0)
     assert fc.apply([], fc.Edits(added=(added,)), debits)[0].account == "b"
     assert fc.apply([], fc.Edits(added=(added,)), [])[0].account is None
+    # One bank, a fee per account.
+    fees = [fc.Debit(f"{who}{at}", date(2026, 12, at), much, "Fee", "fee", who, who) for who, at, much in (("a", 11, 3.45), ("b", 12, 2.95))]
+    costs = fc.apply([], fc.Edits(added=(fc.FixedCost("Fee", "a", 11, 3.45), fc.FixedCost("Fee", "b", 12, 2.95))), fees)
+    assert [cost.account for cost in costs] == ["a", "b"]
     # The kept day budgets go by this text: another one would throw them away.
     assert "account" not in repr(added)

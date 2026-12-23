@@ -56,6 +56,7 @@ class Spending:
     lots: Mapping[str, tuple[Lot, ...]] = field(default_factory=dict)
     held: float = 0.0  # off the balance for a bill or savings the plan still counts as to come
     known: bool = False  # whether any account's is
+    taken: tuple[tuple[str, float], ...] = ()  # what `held` adds up: (account, amount)
 
     def on(self, day: date | None) -> float:
         return money(sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day))
@@ -221,10 +222,12 @@ def spending(
                     lots[key] = _without(found, one.above)
                     break
     held = 0.0
+    taken = []
     for amount in expected:
         for key, found in lots.items():
             listed = amount in open_[key].pending and sum(lot.amount for lot in found) >= amount
             if listed or any(lot.amount == amount for lot in found):
                 lots[key], held = _without(found, amount), money(held + amount)
+                taken.append((key, amount))
                 break
-    return Spending({key: found for key, found in lots.items() if found}, held, bool(open_))
+    return Spending({key: found for key, found in lots.items() if found}, held, bool(open_), tuple(taken))

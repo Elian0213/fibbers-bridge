@@ -98,6 +98,14 @@ def test_an_unknown_account_is_left_out() -> None:
     assert moves.short({"Joint": 10, "Sam": 10}, out, [], TODAY, LAST) == [Short("Sam", d(4), -30)]
 
 
+def test_what_left_the_balance_already_is_not_expected_again() -> None:
+    sam, joint = Expected("Sam", d(5), 40), Expected("Joint", d(4), 40)
+    assert moves.without([joint, sam], [("Sam", 40)]) == [joint]
+    # A bill that moved: paid from another account than it was.
+    assert moves.without([joint], [("Sam", 40)]) == []
+    assert moves.without([joint, sam], [("Sam", 39)]) == [joint, sam]
+
+
 def test_on_one_day_the_account_comes_first() -> None:
     found = moves.upcoming([row("2031-03-07", 350)], [Short("Joint", d(7), -5)])
     assert [(one["date"], one["to"]) for one in found] == [("2031-03-07", "account"), ("2031-03-07", "savings")]

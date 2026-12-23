@@ -44,6 +44,17 @@ class Short:
         return ceil(round(-self.lowest * 100) / (WHOLE * 100)) * WHOLE
 
 
+def without(expected: Iterable[Expected], gone: Iterable[tuple[str, float]]) -> list[Expected]:
+    """What is still expected when `gone`, as (account, amount), is in the balances already:
+    each takes away one of its amount, of that account when there is one."""
+    left = list(expected)
+    for account, amount in gone:
+        same = [one for one in left if money(one.amount) == amount]
+        if same:
+            left.remove(min(same, key=lambda one: (one.account != account, one.day)))
+    return left
+
+
 def short(
     balances: Mapping[str, float], going_out: Iterable[Expected], coming_in: Iterable[Expected], today: date, last: date
 ) -> list[Short]:

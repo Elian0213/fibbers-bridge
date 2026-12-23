@@ -170,6 +170,19 @@ def _paid_by(cost: FixedCost, named: Named, by_name: Mapping[str, list[Debit]]) 
     return []
 
 
+def _last_payer(cost: FixedCost, paid: list[Debit]) -> str | None:
+    """The account that paid an added cost last. Several costs can be found as the same
+    debits (a bank's fee per account): of the last month's, the one that fits it best."""
+    if not paid:
+        return None
+    newest = max(d.day for d in paid)
+    last = min(
+        (d for d in paid if (newest - d.day).days < MIN_GAP_DAYS),
+        key=lambda d: (abs(d.amount - cost.amount), d.owner != cost.owner, newest - d.day),
+    )
+    return last.account or None
+
+
 def apply(
     costs: Iterable[FixedCost], edits: Edits, debits: Iterable[Debit], found_as: Named | None = None
 ) -> list[FixedCost]:
@@ -183,13 +196,12 @@ def apply(
     added = []
     for cost in edits.added:
         paid = _paid_by(cost, found_as, by_name)
-        last = max(paid, key=lambda d: d.day, default=None)
         added.append(
             replace(
                 cost,
-                last_paid=last.day if last else None,
+                last_paid=max((d.day for d in paid), default=None),
                 keys=frozenset(d.key for d in paid),
-                account=(last.account or None) if last else None,
+                account=_last_payer(cost, paid),
             )
         )
     claimed = {key for cost in added for key in cost.keys}
