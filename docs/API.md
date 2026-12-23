@@ -761,7 +761,9 @@ still to come.
   go first, and a late income doesn't count. `amount` covers the lowest point, rounded up to a
   whole 10; `date` is the day before it first goes below 0, or today.
 - What is paid and not booked yet is off the balance already, so a bill among it isn't taken
-  off again. A transfer that left one own account and isn't on the other yet counts as arrived.
+  off again; as much on another account isn't that bill. A transfer that left one own account
+  and isn't on the other yet counts as arrived. When all of this period's saving left and isn't
+  booked yet, its row isn't here, while `plan` has it until it's booked.
 - Everyday spending isn't in it, nor a cost whose account isn't known or linked.
 - At most 4. Accounts go before savings when there are more, and are never left out. On one day
   the account comes first.

@@ -300,7 +300,7 @@ DAY = date(2031, 3, 4)
 
 
 def spent(accounts: dict[str, Open | None], transfers=(), expected=()) -> tuple[float, float]:
-    found = unbooked.spending(accounts, transfers, expected)
+    found = unbooked.spending(accounts, transfers, [(None, amount) for amount in expected])
     return found.total, found.held
 
 
@@ -335,3 +335,34 @@ def test_pending_payments_never_add_to_it() -> None:
 
 def test_unknown_everywhere() -> None:
     assert unbooked.spending({"a": None}, (), ()).known is False
+
+
+def taken(accounts: dict[str, Open | None], *expected: tuple[str | None, float]) -> tuple[tuple[str, float], ...]:
+    return unbooked.spending(accounts, (), expected).taken
+
+
+def test_what_is_held_comes_from_its_own_account_first() -> None:
+    both = {"a": one(24), "b": one(24)}
+    assert taken(both, ("b", 24)) == (("b", 24),)
+    assert taken(both, ("a", 24)) == taken(both, (None, 24)) == (("a", 24),)
+    # Only another has it: held as before, from there.
+    assert taken({"a": one(24), "b": one(5)}, ("b", 24)) == (("a", 24),)
+    assert taken(both, ("b", 24), ("b", 24)) == (("b", 24), ("a", 24))
+
+
+def test_whose_it_is_never_changes_how_much_is_held() -> None:
+    # In order: 24 out of the 50 of a, and then 50 is nowhere. Own first would find both.
+    accounts = {"a": one(50, pending=(24,)), "b": one(24)}
+    assert taken(accounts, ("b", 24), ("a", 50)) == (("a", 24),)
+    dice = random.Random(1)
+    for _ in range(3000):
+        some = {
+            key: one(
+                *(dice.choice((10, 24, 34, 50)) for _ in range(dice.randrange(4))),
+                pending=tuple(dice.choice((10, 24, 34)) for _ in range(dice.randrange(3))),
+            )
+            for key in "abc"
+        }
+        expected = [(dice.choice("abc"), dice.choice((10, 24, 34, 50))) for _ in range(dice.randrange(5))]
+        known, unknown = (unbooked.spending(some, (), e) for e in (expected, [(None, a) for _, a in expected]))
+        assert (known.held, known.total) == (unknown.held, unknown.total)

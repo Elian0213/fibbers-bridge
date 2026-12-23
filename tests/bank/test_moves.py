@@ -101,8 +101,10 @@ def test_an_unknown_account_is_left_out() -> None:
 def test_what_left_the_balance_already_is_not_expected_again() -> None:
     sam, joint = Expected("Sam", d(5), 40), Expected("Joint", d(4), 40)
     assert moves.without([joint, sam], [("Sam", 40)]) == [joint]
-    # A bill that moved: paid from another account than it was.
-    assert moves.without([joint], [("Sam", 40)]) == []
+    # Another account paid as much: in doubt it stays.
+    assert moves.without([joint], [("Sam", 40)]) == [joint]
+    # One amount takes away one cost.
+    assert moves.without([sam, sam], [("Sam", 40)]) == [sam]
     assert moves.without([joint, sam], [("Sam", 39)]) == [joint, sam]
 
 

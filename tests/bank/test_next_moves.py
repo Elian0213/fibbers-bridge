@@ -10,6 +10,7 @@ from freezegun.api import FrozenDateTimeFactory
 import pytest
 
 from custom_components.fibbers_bridge.bank.api import EnableBankingError
+from custom_components.fibbers_bridge.const import HOUSEHOLD_UNIQUE_ID
 from homeassistant.core import HomeAssistant
 
 from . import sample_household as sample
@@ -135,6 +136,98 @@ async def test_what_is_paid_and_not_booked_counts_once(hass: HomeAssistant, purs
     purse.pay(120)
     await read(hass, freezer, "2031-03-06T13:30")
     assert to_accounts(hass) == {JOINT: ("2031-03-16", 10)}  # 2.35 short, not 122.35
+
+
+async def a_bill_of_robin(
+    hass: HomeAssistant, purse: Purse, freezer, balance: float, amount: float, day: int  # noqa: F811
+) -> None:
+    """Robin has `balance` and one bill, read on the morning of the 6th."""
+    home = hass.config_entries.async_entries("fibbers_bridge")
+    entry = next(one for one in home if one.unique_id == HOUSEHOLD_UNIQUE_ID)
+    phone = next(one for one in entry.subentries.values() if one.title == "Blinkfone")
+    hass.config_entries.async_update_subentry(entry, phone, data={**phone.data, "day": day, "amount": amount})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    # Paid last month for the same amount, on its day.
+    robin = purse.client.transactions["uid-robin"]
+    robin[:] = [tx for tx in robin if tx["entry_reference"] != "bill-1"]
+    robin.append(raw(-amount, f"2031-02-{day:02d}", "Blinkfone", ref="phone"))
+    # The balance goes down with a payment that is booked, so nothing is open.
+    gone = round(470.44 - balance, 2)
+    robin.append(raw(-gone, "2031-03-05", "Daily Basket", ref="before"))
+    purse.pay(gone, "robin")
+    await read(hass, freezer, "2031-03-06T09:30")
+
+
+async def test_only_its_own_account_pays_a_bill(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+    await a_bill_of_robin(hass, purse, freezer, 10, 24, 7)
+    assert to_accounts(hass)[ROBIN] == ("2031-03-06", 20)
+    # Sam pays as much with a card: Robin's bill is still to come.
+    purse.pay(24, "sam")
+    await read(hass, freezer, "2031-03-06T13:30")
+    assert to_accounts(hass)[ROBIN] == ("2031-03-06", 20)
+
+
+async def test_with_the_same_amount_on_both_its_own_goes_first(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+    await a_bill_of_robin(hass, purse, freezer, 34, 24, 7)
+    assert ROBIN not in to_accounts(hass)
+    purse.pay(24, "sam")
+    purse.pay(24, "robin")  # the bill: 10 left, and nothing more to pay
+    await read(hass, freezer, "2031-03-06T13:30")
+    assert ROBIN not in to_accounts(hass)
+
+
+async def test_money_that_is_not_listed_is_only_the_income_of_its_account(
+    hass: HomeAssistant, purse: Purse, freezer  # noqa: F811
+) -> None:
+    # 10 and the allowance of 87 on the 7th, for a bill of 100 on the 10th.
+    await a_bill_of_robin(hass, purse, freezer, 10, 100, 10)
+    assert to_accounts(hass)[ROBIN] == ("2031-03-09", 10)
+    # As much on Sam's account isn't Robin's allowance.
+    purse.pay(-87, "sam")
+    await read(hass, freezer, "2031-03-06T13:30")
+    assert to_accounts(hass)[ROBIN] == ("2031-03-09", 10)
+    # On Robin's it is: in the balance, so not expected on top of it.
+    purse.pay(-87, "robin")
+    await read(hass, freezer, "2031-03-06T20:30")
+    assert to_accounts(hass)[ROBIN] == ("2031-03-09", 10)
+
+
+def to_savings(hass: HomeAssistant) -> list[tuple[str, float]]:
+    return [(one["date"], one["amount"]) for one in moves(hass) if one["to"] == "savings"]
+
+
+def planned(hass: HomeAssistant) -> list[str]:
+    plan = hass.states.get("sensor.household_savings").attributes["plan"]
+    return [row["date"] for row in plan if not row["done"]]
+
+
+OUT = raw(-350, "2031-03-06", "To savings", iban=sample.IBANS["savings"], ref="saved-out")
+IN = raw(350, "2031-03-06", "From joint", iban=sample.IBANS["joint"], ref="saved-in")
+
+
+@pytest.mark.parametrize("halfway", ["left", "arrived", "listed by the joint account"])
+async def test_a_saving_that_left_is_not_asked_again(hass: HomeAssistant, purse: Purse, freezer, halfway: str) -> None:  # noqa: F811
+    await read(hass, freezer, "2031-03-06T09:30")
+    assert to_savings(hass)[0] == ("2031-03-07", 350)
+    short = to_accounts(hass)
+    purse.pay(350)
+    if halfway == "arrived":
+        purse.pay(-350, "savings")
+    elif halfway != "left":
+        purse.book(OUT)
+    await read(hass, freezer, "2031-03-06T13:30")
+    assert to_savings(hass)[0][0] == "2031-03-21"
+    assert planned(hass)[0] == "2031-03-07"  # the plan waits for the bank
+    assert to_accounts(hass) == short  # nor is it taken off the joint account twice
+    if halfway != "arrived":
+        purse.pay(-350, "savings")
+    if halfway != "listed by the joint account":
+        purse.book(OUT)
+    purse.book(IN, account="savings")
+    await read(hass, freezer, "2031-03-07T09:30")
+    assert planned(hass)[0] == to_savings(hass)[0][0] == "2031-03-21"
+    assert to_savings(hass)[0] == ("2031-03-21", 600)
+    assert to_accounts(hass) == short
 
 
 async def short_joint(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
