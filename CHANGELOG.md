@@ -3,7 +3,10 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.14.0] — 2026-12-23
+
+What to move next, and one amount a day to keep to. The database doesn't change. 0.12.0 and
+0.13.0 are skipped: those numbers were used before.
 
 ### Added
 
