@@ -1,0 +1,83 @@
+"""What to move next: to savings, and to an account that can't pay what is still to come.
+
+Every current account is followed day by day through the pay period: its fixed costs, what
+is saved from it and the income it still gets. Where that takes it below zero, one move the
+day before covers the lowest point, so one transfer is enough until payday. Everyday
+spending isn't in it: nobody knows which account that comes from.
+
+No Home Assistant imports; unit-tested directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
+from math import ceil
+from typing import Any
+
+from .kinds import money
+
+MOST = 4  # moves listed, unless more accounts than that run short
+WHOLE = 10  # a move to an account is a multiple of this
+
+
+@dataclass(slots=True, frozen=True)
+class Expected:
+    """An amount (positive) that still leaves or reaches an account; None: nobody knows which."""
+
+    account: str | None
+    day: date
+    amount: float
+
+
+@dataclass(slots=True, frozen=True)
+class Short:
+    """An account that goes below zero, and what to move to it by when."""
+
+    account: str
+    day: date
+    lowest: float
+
+    @property
+    def amount(self) -> int:
+        return ceil(round(-self.lowest * 100) / (WHOLE * 100)) * WHOLE
+
+
+def short(
+    balances: Mapping[str, float], going_out: Iterable[Expected], coming_in: Iterable[Expected], today: date, last: date
+) -> list[Short]:
+    """The accounts in `balances` that go below zero from `today` through `last`. What should
+    have gone out before today goes today; what should have come in before today isn't
+    counted on. On one day the costs go first."""
+    steps = [(max(one.day, today), 0, one.account, -one.amount) for one in going_out]
+    steps += [(one.day, 1, one.account, one.amount) for one in coming_in if one.day >= today]
+    steps = sorted((step for step in steps if step[0] <= last), key=lambda step: step[:2])
+    found = []
+    for account, balance in balances.items():
+        left = lowest = money(balance)
+        first = today if left < 0 else None
+        for day, _, of, amount in steps:
+            if of != account:
+                continue
+            left = money(left + amount)
+            lowest = min(lowest, left)
+            if left < 0 and first is None:
+                first = day
+        if first is not None:
+            found.append(Short(account, max(today, first - timedelta(days=1)), lowest))
+    return found
+
+
+def upcoming(plan: Iterable[Mapping[str, Any]], accounts: Iterable[Short]) -> list[dict[str, Any]]:
+    """The next moves, soonest first, on one day the accounts first. Every account that runs
+    short is in it; the transfers of the savings `plan` that aren't done fill what is left."""
+    found: list[dict[str, Any]] = [
+        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account} for one in accounts
+    ]
+    to_savings = sorted((row for row in plan if not row["done"]), key=lambda row: row["date"])
+    found += [
+        {"date": row["date"], "amount": row["amount"], "to": "savings", "account": None}
+        for row in to_savings[: max(0, MOST - len(found))]
+    ]
+    return sorted(found, key=lambda move: (move["date"], move["to"] == "savings"))

@@ -62,6 +62,8 @@ class FixedCost:
     last_paid: date | None = None
     keys: frozenset[str] = field(default_factory=frozenset)  # the debits that paid it
     match: str = ""  # an added cost: the counterparty it's paid to, when that isn't its name
+    # The account that paid it last. Not in the repr: the kept day budgets go by that of the added costs.
+    account: str | None = field(default=None, repr=False)
 
 
 def _close(amount: float, typical: float) -> bool:
@@ -130,6 +132,7 @@ def detect(debits: Iterable[Debit], today: date) -> list[FixedCost]:
                 amount=money(typical),
                 last_paid=last.day,
                 keys=frozenset(d.key for d in items if _close(d.amount, typical)),
+                account=last.account or None,
             )
         )
     return sorted(found, key=lambda c: (c.name.lower(), c.day))
@@ -180,11 +183,13 @@ def apply(
     added = []
     for cost in edits.added:
         paid = _paid_by(cost, found_as, by_name)
+        last = max(paid, key=lambda d: d.day, default=None)
         added.append(
             replace(
                 cost,
-                last_paid=max((d.day for d in paid), default=None),
+                last_paid=last.day if last else None,
                 keys=frozenset(d.key for d in paid),
+                account=(last.account or None) if last else None,
             )
         )
     claimed = {key for cost in added for key in cost.keys}
