@@ -21,6 +21,8 @@ doesn't change, and no number that was there does.
 ### Changed
 
 - A salary or an allowance that was booked the day it was made keeps its `time`.
+- `note` is only what was written with a payment request, also when the bank puts its labels
+  around it.
 
 ## [0.15.1] — 2026-12-24
 

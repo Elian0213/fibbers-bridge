@@ -15,7 +15,7 @@ from typing import Any
 from ..const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .dates import made_on
-from .detail import detail, method
+from .detail import detail, method, own_note
 from .household import Household
 from .income import allowance_name
 from .merchants import (
@@ -122,7 +122,7 @@ def parties(tx: Mapping[str, Any], names: Names) -> tuple[str, str | None]:
         return own, None
     if request := payment_request(tx.get("shop"), tx.get("text")):
         person, note = request
-        return redact(person, names.pattern), redact(note, names.pattern) or None
+        return redact(person, names.pattern), own_note(note or "", names.pattern)
     for raw in (shop_name(tx), tx.get("text")):
         if name := merchant(mask(raw or "", names.pattern)):
             return name, None
@@ -155,7 +155,7 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "counterparty": counterparty,
         "title": title(counterparty),
         "note": note,
-        "detail": detail(tx, how, counterparty, note, names.banks, names.pattern),
+        "detail": detail(tx, how, counterparty, names.banks, names.pattern),
         "method": how,
         "category": category,
         "category_label": (names.labels.get(category) or category_label(category)) if category else None,

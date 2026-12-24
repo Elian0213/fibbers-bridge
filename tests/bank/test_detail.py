@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import pytest
@@ -80,7 +81,7 @@ def test_the_method_is_only_what_the_bank_says(text: str, method: str | None) ->
         ("Naam: Alex IBAN: NL..0112", None),
         ("concert tickets 02-03-2031 14:32", "concert tickets"),  # when it was made is in `date` and `time`
         ("concert tickets 02-03-2031", "concert tickets"),  # and so is the booking date
-        ("Naam: Alex Omschrijving: Savings account A5550123 holiday", "Savings account holiday"),
+        ("Naam: Alex Omschrijving: concert - 1234567890 - tickets", "concert tickets"),
     ],
 )
 def test_what_is_left_of_the_text(text: str, detail: str | None) -> None:
@@ -93,6 +94,89 @@ def test_a_long_text_is_cut_at_a_word() -> None:
     assert found == "concert tickets concert tickets concert tickets concert tickets concert tickets…"[: len(found) - 1] + "…"
     assert found[:-1].split()[-1] in ("concert", "tickets")
     assert len(said(f"{'concert ' * 12}", "Alex via bunq")[1] or "") <= 80  # a note too
+
+
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        ("Naar Oranje spaarrekening B12345678 Afronding Valutadatum: 01-11-2031", "Afronding"),
+        ("Van Oranje spaarrekening S12345678 Valutadatum: 01-11-2031", None),
+        ("Naar Oranje spaarrekening S12345678 Valutadatum: 01-11-2031", None),
+        ("Afronding Oranje spaarrekening B12345678", "Afronding"),  # only a small word goes with it
+        ("Naam: Sam Omschrijving: To savings account S12345678 holiday", "holiday"),
+    ],
+)
+def test_the_savings_account_is_on_the_row_already(text: str, detail: str | None) -> None:
+    found = item(text, "Sam", kind="savings")
+    assert (found["detail"], found["title"]) == (detail, f"Savings {'B' if 'B1' in text else 'S'}")
+
+
+def test_the_household_names_its_savings_accounts_its_own_way() -> None:
+    names = Names(pattern=re.compile(r"\bdeposit (\d{6})\b", re.IGNORECASE))
+    assert item("From Deposit 555012 round up", "Sam", kind="savings", names=names)["detail"] == "round up"
+    assert item("From Deposit 555012", "Sam", kind="savings", names=names)["detail"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        (
+            "Naam: Alex via Tikkie Omschrijving: RSM01a18c0a9f2a64a9a6dea70bf06 Snack Fresh NL00TEST0000000009 "
+            "IBAN: NL00TEST0000000009 Valutadatum: 30-11-2031",
+            "Snack Fresh",
+        ),
+        (
+            "Naam: Alex via Tikkie Omschrijving: 1234567890 0030001234567890 Concert NL00TEST0000000009 "
+            "IBAN: NL00TEST0000000009",
+            "Concert",
+        ),
+        ("Naam: Alex via Tikkie Omschrijving: 1234567890 IBAN: NL00TEST0000000009", None),
+    ],
+)
+def test_a_payment_request_with_the_labels_of_the_bank(text: str, words: str | None) -> None:
+    found = item(text, "Alex via Tikkie")
+    assert (found["method"], found["detail"], found["note"], found["title"]) == ("request", words, words, "Alex")
+
+
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        (
+            "Premie Haven Relatienummer 123456789 Periode 01-01-2031 - 01-02-2031",
+            "Premie Haven Periode 01-01-2031 - 01-02-2031",
+        ),
+        ("Premie Polisnr. HV-5550123 maart", "Premie maart"),
+        ("Premie - Factuurnummer: 2031555012 - maart", "Premie maart"),
+        ("Klantnummer 5550123 premie maart", "premie maart"),
+        ("Premie policy number 5550123", "Premie"),
+        ("Factuurnummer 1042 premie", "Factuurnummer 1042 premie"),  # a short number stays, so its label does
+        ("Welkom als klant", "Welkom als klant"),
+    ],
+)
+def test_a_label_goes_with_its_number(text: str, detail: str) -> None:
+    assert said(text, "Haven Verzekering") == (None, detail)
+    assert said(f"Naam: Haven Verzekering Omschrijving: {text} IBAN: NL..0114", "Haven Verzekering") == (None, detail)
+
+
+def test_a_period_that_starts_on_the_booking_date_stays_whole() -> None:
+    text = "Premie Haven Periode 01-01-2031 - 01-02-2031"
+    for day in ("2031-01-01", "2031-02-01"):
+        assert said(text, "Haven Verzekering", day=day) == (None, text)
+    assert said("Premie 01-01-2031", "Haven Verzekering", day="2031-01-01") == (None, "Premie")
+
+
+@pytest.mark.parametrize(
+    ("text", "shop", "detail"),
+    [
+        ("Shop", "Shop Payments Europe", None),
+        ("payments van SHOP", "Shop Payments Europe", None),
+        ("Shop maart", "Shop Payments Europe", "Shop maart"),
+        ("Haven 01-01-2031", "Haven Verzekering", "Haven 01-01-2031"),
+        ("Alex", "Alex Example via Tikkie", None),  # a request too
+    ],
+)
+def test_words_from_the_title_say_nothing_new(text: str, shop: str, detail: str | None) -> None:
+    assert item(f"Naam: {shop} Omschrijving: {text} IBAN: NL..0115", shop)["detail"] == detail
 
 
 def test_a_payment_request() -> None:

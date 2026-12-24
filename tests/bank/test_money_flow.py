@@ -125,6 +125,12 @@ def test_small_moves_of_one_day_are_one_row() -> None:
     ]
 
 
+def test_rounding_off_says_so_once() -> None:
+    text = "Naar Oranje spaarrekening B12345678 Afronding Valutadatum: 24-02-2031"
+    (found,) = rows([pay("Sam", amount, "2031-02-24", "savings", text=text) for amount in (-0.4, -0.75, -0.1)])
+    assert (found["detail"], found["count"], found["amount"]) == ("Afronding", 3, 1.25)
+
+
 def test_savings_and_other_own_accounts() -> None:
     day = "2031-02-24"
     pairs = [

@@ -367,7 +367,7 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 | `description` | the bank's text with every IBAN masked to country and last 4, savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references removed |
 | `counterparty` | always filled. An own account: its name (`Joint`, `Person A`, `Savings X`). A payment request (Tikkie, bunq, …): the person who sent it (`Alex`). Otherwise the shop without processor prefix, city, country code or terminal tail (`SumUp *Example Shop SOMETOWN NL` → `Example Shop`); `?` when the bank gives nothing usable |
 | `title` | `counterparty` cut to at most 40 characters (ending in `…`) |
-| `note` | a payment request's own text, masked; null otherwise |
+| `note` | what somebody wrote with a payment request, masked and without the bank's labels and references; null otherwise |
 | `detail` | what the bank says about it, short; see [detail and method](#detail-and-method). Null when nothing worth reading is left |
 | `method` | `card`, `debit`, `request` or `transfer` when the bank says so; null otherwise |
 | `category` | for `expense` and `reimbursement`: the category key; null otherwise |
@@ -407,14 +407,19 @@ it has a category but isn't taken off that category's spending.
 
 `detail` is at most 80 characters, cut at a word with `…`:
 
-- Of a payment request its `note`, of a card payment always null.
-- Else the text behind the bank's label for the description, up to the next label. Without
+- Of a card payment always null. Of a payment request the text that was written with it,
+  cleaned like any other; one that needs no cleaning stays, however short.
+- The text behind the bank's label for the description, up to the next label. Without
   that label the text up to the first one.
 - Without the title, the bank's own name, account numbers, "Betaling van <name> <account>" in
-  front, and references: words that mix letters and digits, and long numbers. A text without
-  labels also loses the day and time of the payment.
+  front, and references: words that mix letters and digits, and long numbers, with a label
+  like "Klantnummer" in front of them. A text without labels also loses the day and time of
+  the payment, but a period keeps both its days.
+- Without the savings account a move is to or from, as the household's *Savings account
+  pattern* finds it, and the "naar" or "from" before it.
 - What is left has a word of at least four letters or a date in it, else `detail` is null.
-  Small words like "naar" and "from" don't count, but stay when there is more.
+  Small words like "naar" and "from" don't count, but stay when there is more. Only words
+  of the title are null too.
 
 A payment at a shop that doesn't look like a card payment can show the shop's place. What
 `description` masks, `detail` masks too.

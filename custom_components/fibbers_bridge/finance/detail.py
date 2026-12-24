@@ -8,7 +8,7 @@ unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from datetime import date
 from functools import lru_cache
 import re
@@ -20,9 +20,11 @@ from .labels import (
     DIRECT_DEBIT_RE,
     LABEL_RE,
     NAME_RE,
+    NUMBER_LABEL_RE,
     SENT_BY_RE,
     SMALL_WORDS,
     TRANSFER_RE,
+    UNTIL,
 )
 from .merchants import SAVINGS_RE, payment_request
 from .redact import MASKED_RE, redact
@@ -102,50 +104,92 @@ def _without_references(text: str) -> str:
     """Those words gone, with the dash after or before them."""
     words = text.split()
     gone = {i for i, word in enumerate(words) if _is_reference(word)}
-    gone |= {i for i, word in enumerate(words) if word in _DASHES and gone & {i - 1, i + 1}}
+    dashes = {i for i, word in enumerate(words) if word in _DASHES}
+    gone |= {i for i in dashes if (gone | dashes) & {i - 1, i + 1}}
     return " ".join(word for i, word in enumerate(words) if i not in gone)
 
 
-def _says_something(text: str) -> bool:
+def _without_savings_account(text: str, pattern: re.Pattern[str]) -> str:
+    """Without the part that names a savings account and a small word before it, as in "Naar <account>"."""
+    out, at = "", 0
+    for match in pattern.finditer(text):
+        before = text[at : match.start()]
+        last = before.split()[-1:]
+        if last and last[0].lower() in SMALL_WORDS:
+            before = before.rstrip()[: -len(last[0])]
+        out, at = f"{out}{before} ", match.end()
+    return out + text[at:]
+
+
+def _without_day(text: str, days: Container[str]) -> str:
+    """Without a word that is one of the `days`, unless it's an end of a period."""
+    words = text.split()
+    return " ".join(
+        word
+        for i, word in enumerate(words)
+        if word not in days or any(near.lower() in UNTIL for near in (*words[max(0, i - 1) : i], *words[i + 1 : i + 2]))
+    )
+
+
+def _stripped(text: str) -> list[str]:
+    """Its words in small letters, without what is around them."""
+    return [word for part in text.split() if (word := part.strip(".,;:!?()'\"“”‘’-–—").lower())]
+
+
+def _says_something(text: str, name: str) -> bool:
+    """Whether there is a date or a word of some length, and something that isn't in the name."""
+    words = [word for word in _stripped(text) if word not in SMALL_WORDS]
+    if set(words) <= set(_stripped(name)):
+        return False
     if _DATE_RE.search(text):
         return True
-    stripped = (word.strip(".,;:!?()'\"“”‘’") for word in text.split())
-    words = (word for word in stripped if word.lower() not in SMALL_WORDS)
     # A web address is no word: it has a dot in it.
     parts = (re.split(r"[-/&'’]", word) for word in words)
     return any(all(p.isalpha() or not p for p in word) and max(map(len, word)) >= WORD_LETTERS for word in parts)
+
+
+def cleaned(text: str, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
+    """The text behind the bank's label for it, or up to the first label, without account
+    numbers, references and the moment of the payment."""
+    text = _without_savings_account(text, pattern)
+    text = NUMBER_LABEL_RE.sub(lambda match: " " if _is_reference(match["number"]) else match[0], text)
+    text = redact(text, pattern)
+    if about := ABOUT_RE.search(text):
+        text = text[about.end() :]
+    if following := LABEL_RE.search(text):
+        text = text[: following.start()]
+    text = MASKED_RE.sub(" ", SENT_BY_RE.sub("", text))
+    return _without_references(_MOMENT_RE.sub(" ", text)).strip(_EDGES)
+
+
+def own_note(text: str, pattern: re.Pattern[str] = SAVINGS_RE) -> str | None:
+    """What somebody wrote with a payment request, also when the bank put its labels around it."""
+    return (cleaned(text, pattern) if LABEL_RE.search(text) else redact(text, pattern)) or None
 
 
 def detail(
     tx: Mapping[str, Any],
     how: str | None,
     name: str,
-    note: str | None,
     banks: Iterable[str] = (),
     pattern: re.Pattern[str] = SAVINGS_RE,
 ) -> str | None:
-    """Of a payment request its `note`. Else the text behind the bank's label for it, or a text
-    without labels, without what is shown already: the `name`, the bank and the day. `how` is
-    the payment's `method`."""
-    if how == "request":
-        return _cut(note) if note and note != name and any(c.isalpha() for c in note) else None
+    """The `cleaned` text without what is shown already: the `name`, the bank and the day. Of a
+    payment request what was written with it. `how` is the payment's `method`."""
     if how == "card":
         return None
-    text = redact(tx.get("text"), pattern)
-    if about := ABOUT_RE.search(text):
-        text = text[about.end() :]
-    if following := LABEL_RE.search(text):
-        text = text[: following.start()]
-    text = MASKED_RE.sub(" ", SENT_BY_RE.sub("", text))
+    request = payment_request(tx.get("shop"), tx.get("text")) if how == "request" else None
+    written = (request[1] if request else tx.get("text")) or ""
+    text = cleaned(written, pattern)
+    if request and text == written.strip() and any(c.isalpha() for c in text) and not set(_stripped(text)) <= set(_stripped(name)):
+        return _cut(text)  # as somebody typed it, however short
     names = [name, *banks]
     shop = tx.get("shop") or ""
     if not (tx.get("text") or "").startswith(shop):  # else the bank gave no name, and it's the text itself
         names.append(redact(shop, pattern))
     for gone in sorted(filter(None, names), key=len, reverse=True):
         text = _name_re(gone).sub(" ", text)
-    text = _MOMENT_RE.sub(" ", text)
-    if not about:
-        days = _written(tx["d"]) | _written(made_on(tx))
-        text = " ".join(word for word in text.split() if word not in days)
-    text = _without_references(text).strip(_EDGES)
-    return _cut(text) if _says_something(text) else None
+    if not ABOUT_RE.search(written):
+        text = _without_day(text, _written(tx["d"]) | _written(made_on(tx)))
+    text = " ".join(text.split()).strip(_EDGES)
+    return _cut(text) if _says_something(text, name) else None
