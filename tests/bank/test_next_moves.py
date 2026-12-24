@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -11,10 +12,11 @@ import pytest
 
 from custom_components.fibbers_bridge.bank.api import EnableBankingError
 from custom_components.fibbers_bridge.const import HOUSEHOLD_UNIQUE_ID
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from . import sample_household as sample
-from .conftest import set_household, setup
+from .conftest import household, set_household, setup
 from .household_data import raw
 from .test_day_complete import read
 from .test_not_booked_yet import Purse, purse  # noqa: F401 - the fixture
@@ -29,6 +31,14 @@ def moves(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 def to_accounts(hass: HomeAssistant) -> dict[str, tuple[str, float]]:
     return {one["account"]: (one["date"], one["amount"]) for one in moves(hass) if one["to"] == "account"}
+
+
+def add_cost(hass: HomeAssistant, title: str, data: dict[str, Any]) -> None:
+    """A fixed cost, before the household is set up."""
+    entry = household(hass)
+    hass.config_entries.async_add_subentry(
+        entry, ConfigSubentry(data=MappingProxyType(data), subentry_type="fixed_cost", title=title, unique_id=None)
+    )
 
 
 async def start(hass: HomeAssistant, pem: str, client: Any, freezer: FrozenDateTimeFactory, **change: float) -> None:
@@ -115,6 +125,44 @@ async def test_a_cost_goes_from_the_account_that_paid_it_last(hass: HomeAssistan
     await setup(hass, sample.add_entries(hass, pem))
     # Sam has 36.15: 96.20 on the 12th, 8.99 and 2.95 later. The joint account no longer pays it.
     assert to_accounts(hass) == {"Sam": ("2031-03-11", 80)}
+
+
+INSURED = (("Sam", 24, 150.0), ("Robin", 27, 140.0))
+
+
+@pytest.mark.parametrize(
+    ("today", "short"),
+    [
+        ("2031-02-23", {"Sam": ("2031-02-23", 50), ROBIN: ("2031-02-26", 40)}),
+        ("2031-02-25", {ROBIN: ("2031-02-26", 40)}),
+        ("2031-02-28", {}),
+    ],
+    ids=["before", "after Sam", "after both"],
+)
+async def test_two_people_with_a_cost_at_one_company(
+    hass: HomeAssistant, pem: str, fake_client, freezer, monkeypatch, today: str, short: dict[str, tuple[str, float]]
+) -> None:
+    """Sam and Robin each have 100, and both pay the same insurer from their own account."""
+    freezer.move_to(f"{today}T12:00:00-08:00")
+    found = {uid: [tx for tx in rows if tx["booking_date"] <= today] for uid, rows in sample.payments().items()}
+    for who, day, amount in INSURED:
+        uid = f"uid-{who.lower()}"
+        # Nothing else of theirs is still to come.
+        monkeypatch.setattr(sample, "BILLS", [bill for bill in sample.BILLS if bill[1] != who])
+        found[uid] += [
+            raw(-amount, f"2031-{month}-{day}", "Harbour Health", ref=f"{who}-{month}")
+            for month in ("01", "02")
+            if f"2031-{month}-{day}" <= today
+        ]
+    fake_client.transactions = found
+    fake_client.balances = sample.balances({"uid-sam": 100 - 236.15, "uid-robin": 100 - 470.44})
+    first = sample.add_entries(hass, pem)
+    for who, day, amount in INSURED:
+        data = {"match": "Harbour Health", "day": day, "amount": amount, "owner": who, "ignore": False}
+        add_cost(hass, "Health insurance", data)
+    await setup(hass, first)
+    asked = to_accounts(hass)
+    assert {account: move for account, move in asked.items() if account != JOINT} == short
 
 
 # From here on the bridge knows what isn't booked yet. It's Wednesday 5 March; the insurance is

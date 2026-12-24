@@ -64,7 +64,7 @@ def test_a_normal_month_asks_each_cost_once() -> None:
 )
 def test_a_cost_not_paid_for_months_is_overdue_once(today: date, expected: list) -> None:
     paid = [fc.Debit("k", date(2026, 9, 10), 30.0, "Gym", "gym", None)]
-    (gym,) = fc.apply([], fc.Edits(added=(fc.FixedCost("Gym", None, 10, 30.0),)), paid)
+    (gym,) = fc.apply([], fc.Edits(added=(fc.FixedCost("Gym", None, 10, 30.0),)), paid, today=today)
     dues = fc.schedule([gym], paid, *PERIOD, today)
     assert [(due.day, due.status) for due in dues] == expected
 
@@ -85,7 +85,7 @@ def test_edits_leave_out_rename_and_add() -> None:
         rename={"landlord": "Rent"},
         added=(fc.FixedCost("Gym", "Person A", 5, 30), fc.FixedCost("Club", None, 31, 12.5)),
     )
-    costs = fc.apply(fc.detect(debits(), data.TODAY), edits, debits())
+    costs = fc.apply(fc.detect(debits(), data.TODAY), edits, debits(), today=data.TODAY)
     names = [c.name for c in costs]
     assert names == ["Club", "Energy Company", "Gym", "Insurer", "Phone Company", "Rent"]
     gym = next(c for c in costs if c.name == "Gym")
@@ -98,7 +98,7 @@ def test_edits_leave_out_rename_and_add() -> None:
 
 def test_an_added_cost_is_paid_by_debits_that_name_it() -> None:
     edits = fc.Edits(added=(fc.FixedCost("Pharmacy", None, 17, 25),))
-    (pharmacy,) = fc.apply([], edits, debits())
+    (pharmacy,) = fc.apply([], edits, debits(), today=data.TODAY)
     assert pharmacy.last_paid == date(2026, 12, 17)
 
 
@@ -242,7 +242,7 @@ def test_a_bill_that_moves_to_another_account_stays_one_bill() -> None:
 def test_an_added_cost_replaces_the_ones_its_payments_were_found_as() -> None:
     found = [*THREE, *_fee("A", "2026-12-11")]
     edits = fc.Edits(added=(fc.FixedCost("Bank fee", None, 12, 12.0),))
-    (cost,) = fc.apply(fc.detect(found, data.TODAY), edits, found)
+    (cost,) = fc.apply(fc.detect(found, data.TODAY), edits, found, today=data.TODAY)
     assert (cost.amount, cost.last_paid, len(cost.keys)) == (12, date(2026, 12, 14), 12)
 
 
@@ -251,7 +251,7 @@ def test_an_added_cost_is_paid_by_what_it_is_found_as() -> None:
 
     def paid(name: str, match: str = "") -> int:
         edits = fc.Edits(added=(fc.FixedCost(name, None, 11, 4.0, match=match),))
-        (cost,) = fc.apply([], edits, found)
+        (cost,) = fc.apply([], edits, found, today=data.TODAY)
         return len(cost.keys)
 
     assert paid("Account costs", match="Bank fee") == 2
@@ -274,11 +274,57 @@ def test_a_cost_knows_the_account_that_paid_it_last() -> None:
     debits = [paid(date(2026, 10, 10), "a"), paid(date(2026, 11, 10), "a"), paid(date(2026, 12, 10), "b")]
     assert [cost.account for cost in fc.detect(debits, data.TODAY)] == ["b"]
     added = fc.FixedCost("Gym", None, 10, 30.0)
-    assert fc.apply([], fc.Edits(added=(added,)), debits)[0].account == "b"
-    assert fc.apply([], fc.Edits(added=(added,)), [])[0].account is None
+    assert fc.apply([], fc.Edits(added=(added,)), debits, today=data.TODAY)[0].account == "b"
+    assert fc.apply([], fc.Edits(added=(added,)), [], today=data.TODAY)[0].account is None
     # One bank, a fee per account.
     fees = [fc.Debit(f"{who}{at}", date(2026, 12, at), much, "Fee", "fee", who, who) for who, at, much in (("a", 11, 3.45), ("b", 12, 2.95))]
-    costs = fc.apply([], fc.Edits(added=(fc.FixedCost("Fee", "a", 11, 3.45), fc.FixedCost("Fee", "b", 12, 2.95))), fees)
+    costs = fc.apply([], fc.Edits(added=(fc.FixedCost("Fee", "a", 11, 3.45), fc.FixedCost("Fee", "b", 12, 2.95))), fees, today=data.TODAY)
     assert [cost.account for cost in costs] == ["a", "b"]
     # The kept day budgets go by this text: another one would throw them away.
     assert "account" not in repr(added)
+
+
+def _insured(who: str | None, account: str, *days: str, amount: float) -> list[fc.Debit]:
+    return [
+        fc.Debit(f"{account}:{day}", date.fromisoformat(day), amount, "Harbour Health", "harbour health", who, account)
+        for day in days
+    ]
+
+
+def _payers(today: str, *costs: tuple[str | None, int, float], paid: list[fc.Debit]) -> list[str | None]:
+    """The account of each cost at the insurer, given as (owner, day, amount)."""
+    added = tuple(fc.FixedCost(f"Health {n}", *cost, match="Harbour Health") for n, cost in enumerate(costs))
+    now = date.fromisoformat(today)
+    found = fc.apply([], fc.Edits(added=added), [d for d in paid if d.day <= now], today=now)
+    return [cost.account for cost in found]
+
+
+@pytest.mark.parametrize("robins", [140, 150], ids=["another amount", "the same amount"])
+@pytest.mark.parametrize("today", ["2031-02-23", "2031-02-25", "2031-02-28"], ids=["before", "after Sam", "after both"])
+def test_two_people_with_a_cost_at_one_company(today: str, robins: float) -> None:
+    paid = [
+        *_insured("Sam", "sam", "2030-12-24", "2031-01-24", "2031-02-24", amount=150),
+        *_insured("Robin", "robin", "2030-12-27", "2031-01-27", "2031-02-27", amount=robins),
+    ]
+    assert _payers(today, ("Sam", 24, 150), ("Robin", 27, robins), paid=paid) == ["sam", "robin"]
+
+
+def test_a_cost_without_an_owner_goes_by_the_last_month() -> None:
+    paid = [
+        *_insured("Sam", "sam", "2031-01-24", "2031-02-24", amount=150),
+        *_insured(None, "joint", "2031-01-27", amount=140),
+    ]
+    assert _payers("2031-02-25", (None, 27, 140), paid=paid) == ["sam"]
+    assert _payers("2031-02-23", (None, 27, 140), paid=paid) == ["joint"]
+
+
+def test_a_cost_somebody_else_really_paid_moves_to_their_account() -> None:
+    paid = [
+        *_insured("Robin", "robin", "2030-12-27", "2031-01-27", amount=140),
+        *_insured("Sam", "sam", "2031-01-24", "2031-02-24", amount=140),
+    ]
+    # Sam has no cost there, so the last payment was for this one.
+    assert _payers("2031-03-03", ("Robin", 27, 140), paid=paid) == ["sam"]
+    assert _payers("2031-03-04", ("Robin", 27, 140), paid=paid) == ["sam"]
+    # Somebody who never paid it.
+    assert _payers("2031-02-25", ("Alex", 27, 140), paid=paid) == ["sam"]
