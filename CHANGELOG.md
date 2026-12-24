@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] — 2026-12-24
+
+What came in, went out and was moved in a pay period, and more about each payment. The database
+doesn't change, and no number that was there does.
+
+### Added
+
+- **`fibbers_bridge/money_flow`**: every payment of a pay period in one of three flows, with totals
+  that are the numbers of `spending_table`. A move between two accounts is one row, not two. See
+  [the command](docs/API.md#fibbers_bridgemoney_flow).
+- **`detail`, `method` and `income`** on every transaction: what the bank says about it without
+  the noise, how it was paid, and whether income is a salary, an allowance or something else.
+- `savings.after` in `spending_table`: what was in savings at the end of each column.
+- `came_in` in `spending_table`: the income plus what was paid back, with its usual amount.
+
+### Changed
+
+- A salary or an allowance that was booked the day it was made keeps its `time`.
+
 ## [0.15.1] — 2026-12-24
 
 Fixed costs of two people at the same company. The day budget only changes where a payment paid
