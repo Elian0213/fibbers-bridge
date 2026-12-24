@@ -36,7 +36,7 @@ ITEM_FIELDS = {
     "description",
     "counterparty",
     "title",
-    "note",
+    "note", "detail", "method", "income",
     "category",
     "category_label",
     "category_source",

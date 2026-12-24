@@ -35,6 +35,7 @@ from ..finance import (
     income,
     insights,
     merchants,
+    money_flow,
     moves,
     payday,
     periods,
@@ -423,6 +424,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             "first_day": data.since.isoformat() if data.since else None,
             "currency": data.currency,
         }
+
+    def money_flow(self, start: date, end: date) -> list[money_flow.Entry]:
+        """Every payment in the flow it belongs to, a move once, on the days from `start` to `end`."""
+        accounts = {account.iban: account.key for account in self.home.accounts if account.iban}
+        return money_flow.between(
+            money_flow.entries(self.data.pairs, accounts, self.config.savings_pattern), start, end
+        )
 
     def _share_period(self, period: Period) -> None:
         """Every bank's period-based numbers follow the household's period."""
@@ -980,6 +988,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             data.flows,
             self._usual(data, by_month=by_month),
             due_months=data.due_months if due else None,
+            balance=data.savings["balance"],
             pct=settings.table_pct,
             minimum=settings.table_min,
             total_pct=settings.table_total_pct,

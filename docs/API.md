@@ -344,10 +344,13 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
   "counterparty": "Example Shop",
   "title": "Example Shop",
   "note": null,
+  "detail": null,
+  "method": "card",
   "category": "winkelen",
   "category_label": "Shopping",
   "category_source": "rule",
   "kind": "expense",
+  "income": null,
   "transfer_account": null,
   "pending": false,
   "account": "Person A"
@@ -364,11 +367,14 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 | `description` | the bank's text with every IBAN masked to country and last 4, savings numbers masked (`X ···· 2222`), and card numbers, terminal ids and transaction references removed |
 | `counterparty` | always filled. An own account: its name (`Joint`, `Person A`, `Savings X`). A payment request (Tikkie, bunq, …): the person who sent it (`Alex`). Otherwise the shop without processor prefix, city, country code or terminal tail (`SumUp *Example Shop SOMETOWN NL` → `Example Shop`); `?` when the bank gives nothing usable |
 | `title` | `counterparty` cut to at most 40 characters (ending in `…`) |
-| `note` | a payment request's own text, masked; null otherwise |
+| `note` | what somebody wrote with a payment request, masked and without the bank's labels and references; null otherwise |
+| `detail` | what the bank says about it, short; see [detail and method](#detail-and-method). Null when nothing worth reading is left |
+| `method` | `card`, `debit`, `request` or `transfer` when the bank says so; null otherwise |
 | `category` | for `expense` and `reimbursement`: the category key; null otherwise |
 | `category_label` | the category's name as the household has it (the category subentry's title); null without a category |
 | `category_source` | `rule` (the rules or the MCC code decided) or `override` (set with `set_category`); null without a category |
 | `kind` | `expense`, `income`, `transfer` or `reimbursement` |
+| `income` | for `income`: `salary`, `allowance` or `extra`; null otherwise |
 | `transfer_account` | for `transfer`: the own account on the other side, by name; null when the bridge can't name it |
 | `pending` | always `false`: only booked transactions are kept |
 | `account` | the account it's on, named the same way |
@@ -388,12 +394,42 @@ it has a category but isn't taken off that category's spending.
 | `own`, `savings` | `transfer` |
 | `salary`, `extra_income` | `income` |
 
+#### Detail and method
+
+`method` is only what the bank's text says, never a guess:
+
+| `method` | When |
+| --- | --- |
+| `request` | a payment request (Tikkie, bunq, …) |
+| `card` | the text has no name label, and a country code, a masked card number or a phone wallet is in it or the payment has a merchant category code |
+| `debit` | the text names a mandate or a direct debit |
+| `transfer` | the text says it's a SEPA transfer |
+
+`detail` is at most 80 characters, cut at a word with `…`:
+
+- Of a card payment always null. Of a payment request the text that was written with it,
+  cleaned like any other; one that needs no cleaning stays, however short.
+- The text behind the bank's label for the description, up to the next label. Without
+  that label the text up to the first one.
+- Without the title, the bank's own name, account numbers, "Betaling van <name> <account>" in
+  front, and references: words that mix letters and digits, and long numbers, with a label
+  like "Klantnummer" in front of them. A text without labels also loses the day and time of
+  the payment, but a period keeps both its days.
+- Without the savings account a move is to or from, as the household's *Savings account
+  pattern* finds it, and the "naar" or "from" before it.
+- What is left has a word of at least four letters or a date in it, else `detail` is null.
+  Small words like "naar" and "from" don't count, but stay when there is more. Only words
+  of the title are null too.
+
+A payment at a shop that doesn't look like a card payment can show the shop's place. What
+`description` masks, `detail` masks too.
+
 #### Which date
 
 A bank books a card payment a day or more after it was made. `date` is the day it was
 made: from the bank's own field, else from a date with a time in the description, up to
 seven days before the booking. When neither says so, `date` is the booking date and
-`time` null. A direct debit is always on its booking date.
+`time` null. A salary or an allowance has a time only when it was made on the day it was booked. A direct debit is always on its booking date.
 
 | By the day it was made | By the booking date |
 | --- | --- |
@@ -924,6 +960,7 @@ category's name as the household has it.
 | — | `transactions` | any user | `{transactions, has_more}` |
 | — | `categories` | any user | `{categories}` |
 | — | `spending_table` | any user | the table |
+| — | `money_flow` | any user | `{since, totals, transactions, has_more}` |
 | — | `days` | any user | the days |
 | — | `savings_accounts` | any user | `{accounts}` |
 
@@ -953,7 +990,7 @@ goal and day budget are the same either way.
 | `no_household` | no Household entry, or it has worked nothing out yet |
 | `no_account` | `account` isn't a savings account or choice of any bank |
 | `no_category` | `category` isn't one of the household's |
-| `no_transaction` | no transaction with that id (`set_category`, `before`) |
+| `no_transaction` | no transaction with that id (`set_category`, `before`), or none in this flow |
 | `no_question` | no open question with that id |
 | `not_yes_or_no` | `answer_question` for a question of kind `category` |
 | `bad_query` | a period that isn't known, or a range that ends before it starts |
@@ -1166,7 +1203,10 @@ user.
             "total": 50.0, "total_with_partial": 55.0, "average": 25.0},
   "income": {"values": [3000.0, 3150.0, 0.0], "flags": ["normal", "normal", null],
              "total": 6150.0, "total_with_partial": 6150.0, "average": 3075.0},
+  "came_in": {"values": [3000.0, 3170.0, 0.0], "flags": ["normal", "normal", null],
+              "total": 6170.0, "total_with_partial": 6170.0, "average": 3085.0},
   "savings": {"values": [300.0, -50.0, 0.0], "in": [300.0, 0.0, 0.0], "out": [0.0, 50.0, 0.0],
+              "after": [5050.0, 5000.0, 5000.0],
               "flags": ["above", "below", null], "total": 250.0, "total_with_partial": 250.0, "average": 125.0},
   "reimbursed": {"values": [0.0, 20.0, 0.0]},
   "other_pots": {"values": [100.0, 0.0, 0.0]},
@@ -1192,8 +1232,10 @@ user.
   `threshold.pct` percent of it (`threshold.total_pct` for the total row) and
   `threshold.min`, else `normal`. The partial column is always `null`, and so is one
   from before the months that count. The thresholds are household options.
-- The income row is salary and extra income per column.
-- The savings row is net into savings (positive is saved), with `in` and `out`.
+- The income row is salary and extra income per column, `came_in` that plus `reimbursed`.
+- The savings row is net into savings (positive is saved), with `in` and `out`. `after` is
+  what was in savings at the end of each column, back from the state of
+  `sensor.household_savings`; null in every column while that isn't known.
 - `reimbursed` is what others paid back, `other_pots` the net into own accounts that
   aren't the savings (positive is put in).
 - `left` is what each column did to the current accounts, personal and joint. Its signed
@@ -1202,6 +1244,50 @@ user.
   only on a current account: interest on the savings isn't in it. A transfer between two
   current accounts is in `other_pots` twice, so only shows when it arrives in the next
   column.
+
+#### `fibbers_bridge/money_flow`
+
+Everything on the current accounts in one pay period, in three flows. Any logged-in user.
+
+| Field | | |
+| --- | --- | --- |
+| `flow` | `in`, `out`, `moved` or `all` | which rows; `all` is the three in one list |
+| `period` | default 0, back to −12 | 0 is the running pay period, −1 the one before |
+| `limit` | default 50, 1–500 | rows at a time |
+| `before` | optional | a date or a row's `id`: the rows older than that |
+| `search` | optional | a shop, a category, an account of a move or an amount |
+
+→ `{ since, totals: { in, out, moved }, transactions: [row, …], has_more }`, newest first.
+`since` is the period's first day.
+
+| Flow | What | Total |
+| --- | --- | --- |
+| `out` | `expense`, also a refund, which makes it smaller | the `total` of the period's column in `spending_table`, negative |
+| `in` | `income` and `reimbursement` | that column's `came_in` |
+| `moved` | `transfer`, and what is in the category `sparen` | the sum of its rows |
+
+- Every payment is in one flow, on the same day as in the table, and the rows of a flow add
+  up to its total. `limit`, `before` and `search` don't change the totals.
+- A row is a [transaction item](#transaction-item) with `flow` and `question`: `{id, name}`
+  when `questions` asks for a category for this shop, else null.
+- A move is one row, also when both accounts list it, with these fields:
+
+| Field | |
+| --- | --- |
+| `amount` | what was moved, always positive |
+| `from`, `to` | the accounts, or the name on the payment for one that isn't the household's; null when nothing says |
+| `savings` | `in` or `out` when it went into or out of the savings that count, else null |
+| `count` | how many moves it is: those below 5.00 on one day, between the same accounts in the same direction, are one row |
+
+- The two sides of a move may be booked up to three days apart. It counts once, on the day
+  and in the period the money left, and stays one row when the other side comes in later.
+
+```js
+const { totals, transactions } = await hass.callWS({ type: "fibbers_bridge/money_flow", flow: "out", limit: 15 });
+// totals: { in: 3000.0, out: -40.0, moved: 300.0 }
+const older = await hass.callWS({ type: "fibbers_bridge/money_flow", flow: "out", limit: 25,
+                                  before: transactions.at(-1).id });
+```
 
 #### `bank_periods`
 

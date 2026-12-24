@@ -22,7 +22,7 @@ _FIELD_RE = re.compile(
 )
 _CARD_RE = re.compile(r"\b\d{4,6}[ *xX]*[*xX]{4,}[ *xX]*\d{0,4}\b|[*xX]{4,}\s?\d{4}\b")
 _LONG_NUMBER_RE = re.compile(r"(?<![\d.,:-])\d{8,}(?![\d.,:-])")
-_MASKED_RE = re.compile(r"\b[A-Z]{2}\.\.\w{4}\b|(?:\b[A-Z] )?····\s?\w{4}\b", re.IGNORECASE)
+MASKED_RE = re.compile(r"\b[A-Z]{2}\.\.\w{4}\b|(?:\b[A-Z] )?····\s?\w{4}\b", re.IGNORECASE)
 _SPACES_RE = re.compile(r"\s{2,}")
 
 
@@ -66,4 +66,4 @@ def redact(text: str | None, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
 @lru_cache(maxsize=8192)
 def without_numbers(text: str | None) -> str:
     """`redact`, with what it masked gone too: for a name to show on its own."""
-    return _SPACES_RE.sub(" ", _MASKED_RE.sub("", redact(text))).strip(" ,;")
+    return _SPACES_RE.sub(" ", MASKED_RE.sub("", redact(text))).strip(" ,;")

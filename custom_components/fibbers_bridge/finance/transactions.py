@@ -15,7 +15,9 @@ from typing import Any
 from ..const import DEFAULT_SAVINGS_NAME
 from .classify import Classified
 from .dates import made_on
+from .detail import detail, method, own_note
 from .household import Household
+from .income import allowance_name
 from .merchants import (
     SAVINGS_RE,
     merchant,
@@ -26,6 +28,7 @@ from .merchants import (
     title,
 )
 from .redact import mask as mask, mask_iban as mask_iban, redact
+from .rules import matches_any
 
 RECENT = 25
 DESCRIPTION_CAP = 100
@@ -58,6 +61,8 @@ class Names:
     savings_prefix: str = DEFAULT_SAVINGS_NAME
     labels: Mapping[str, str] = field(default_factory=dict)  # category key → label
     savings_names: Mapping[str, str] = field(default_factory=dict)  # savings account id → name
+    banks: tuple[str, ...] = ()  # what the household's banks are called
+    allowances: tuple[str, ...] = ()  # the keywords of the allowances set up by hand
 
     def account(self, key: str) -> str | None:
         return self.by_key.get(key)
@@ -74,6 +79,8 @@ def names(
     pattern: re.Pattern[str] = SAVINGS_RE,
     labels: Mapping[str, str] | None = None,
     savings_names: Mapping[str, str] | None = None,
+    banks: Iterable[str] = (),
+    allowances: Iterable[str] = (),
 ) -> Names:
     by_key: dict[str, str] = {}
     by_iban: dict[str, str] = {}
@@ -87,7 +94,16 @@ def names(
         by_key[account.key] = name
         if account.iban:
             by_iban[account.iban] = name
-    return Names(by_key, by_iban, pattern, home.savings_name, dict(labels or {}), dict(savings_names or {}))
+    return Names(
+        by_key,
+        by_iban,
+        pattern,
+        home.savings_name,
+        dict(labels or {}),
+        dict(savings_names or {}),
+        tuple(sorted(set(banks))),
+        tuple(allowances),
+    )
 
 
 def item_id(key: str) -> str:
@@ -106,11 +122,20 @@ def parties(tx: Mapping[str, Any], names: Names) -> tuple[str, str | None]:
         return own, None
     if request := payment_request(tx.get("shop"), tx.get("text")):
         person, note = request
-        return redact(person, names.pattern), redact(note, names.pattern) or None
+        return redact(person, names.pattern), own_note(note or "", names.pattern)
     for raw in (shop_name(tx), tx.get("text")):
         if name := merchant(mask(raw or "", names.pattern)):
             return name, None
     return "?", None
+
+
+def income_of(item: Classified, names: Names) -> str | None:
+    """`salary`, `allowance` or `extra` for income. An allowance has a keyword like a salary."""
+    if KINDS[item.kind] != "income":
+        return None
+    if allowance_name(item.tx) or matches_any(item.tx, names.allowances):
+        return "allowance"
+    return "salary" if item.kind == "salary" else "extra"
 
 
 def to_item(account: str, item: Classified, names: Names, currency: str) -> dict[str, Any]:
@@ -118,6 +143,7 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
     kind = KINDS[item.kind]
     category = item.category if kind in ("expense", "reimbursement") else None
     counterparty, note = parties(tx, names)
+    how = method(tx)
     return {
         "id": item_id(item.key),
         "date": made_on(tx),
@@ -129,10 +155,13 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "counterparty": counterparty,
         "title": title(counterparty),
         "note": note,
+        "detail": detail(tx, how, counterparty, names.banks, names.pattern),
+        "method": how,
         "category": category,
         "category_label": (names.labels.get(category) or category_label(category)) if category else None,
         "category_source": item.source if category else None,
         "kind": kind,
+        "income": income_of(item, names),
         "transfer_account": names.counterparty(tx) if kind == "transfer" else None,
         "pending": False,
         "account": names.account(account),
@@ -183,8 +212,8 @@ def _is_amount(text: str, amount: float) -> bool:
 
 
 def _found(row: Mapping[str, Any], search: str) -> bool:
-    """In the shop or the category's name, or as the amount."""
-    named = f"{row['counterparty']}\n{row['category_label'] or ''}".lower()
+    """In the shop or the category's name, an account a move is between, or as the amount."""
+    named = "\n".join(row.get(field) or "" for field in ("counterparty", "category_label", "from", "to")).lower()
     return search in named or _is_amount(search, row["amount"])
 
 

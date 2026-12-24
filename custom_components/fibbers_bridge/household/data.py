@@ -20,7 +20,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util.hass_dict import HassKey
 
 from ..bank.store import FILENAME, TransactionStore
-from ..const import CONF_ACCOUNTS, CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
+from ..const import CONF_ACCOUNTS, CONF_ASPSP, CONF_KIND, DOMAIN, KIND_BANK, KIND_HOUSEHOLD
 from ..finance.household import Household, account_key, build
 from ..finance.merchants import masked_number
 from ..finance.payday import Period
@@ -189,8 +189,14 @@ def account_names(hass: HomeAssistant) -> Names:
     """How transactions name the household's accounts and categories."""
     data = hass.data.get(FINANCE)
     settings = config(hass)
+    banks = list(data.banks.values()) if data else []
     return names(
-        data.home if data else Household(), settings.savings_pattern, settings.labels(), settings.savings_names
+        data.home if data else Household(),
+        settings.savings_pattern,
+        settings.labels(),
+        settings.savings_names,
+        (str(bank.config_entry.data.get(CONF_ASPSP) or "") for bank in banks),
+        (word for bank in banks for rule in bank.income_rules if rule.kind == "allowance" for word in rule.keywords),
     )
 
 
