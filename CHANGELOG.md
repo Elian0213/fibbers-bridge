@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.16.1] — Unreleased
+## [0.16.1] — 2026-12-24
 
 Expense claims an employer pays back no longer change the pay period. The database doesn't change,
 and what came in in all stays the same.
