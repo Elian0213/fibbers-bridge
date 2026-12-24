@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.1] — Unreleased
+
+Expense claims an employer pays back no longer change the pay period. The database doesn't change,
+and what came in in all stays the same.
+
+### Fixed
+
+- **A pay period starts only with the regular salary**, however many expense claims or other small
+  payments come from the same employer. The typical salary is now the median of the largest payment
+  of each month. The next payday, the expected amount and each bank's own period go by the same days.
+- A new employer that pays less than 60% of the salary before starts a period from the first month.
+- A payment that says it's an expense claim is `extra` income, not `salary`. It then also counts in
+  the bank's *extra income* sensor, for claims since the bank was added.
+- `detail` of a monthly allowance from the tax office is "Voorschot zorgtoeslag jan. 2031", without
+  the number, the name and the web address.
+
+A pay period that started on a wrong day moves to the right one after the update. The day budgets
+kept since the running period started are then worked out again.
+
 ## [0.16.0] — 2026-12-24
 
 What came in, went out and was moved in a pay period, and more about each payment. The database
