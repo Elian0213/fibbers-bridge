@@ -798,8 +798,14 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             ),
             key=lambda i: i.tx["d"],
         )
-        salary_days = [date.fromisoformat(i.tx["d"]) for i in salaries]
         own = income.expected(self.income_rules[0], (i.tx for i in salaries), today, self.is_holiday)
+        # Holiday pay and an expense claim are salary by their keyword, but start no period.
+        salary_days = list(own.starts) if own else []
+        last = max(
+            (i.tx for i in salaries if salary_days and i.tx["d"] == salary_days[-1].isoformat()),
+            key=lambda tx: tx["a"],
+            default=None,
+        )
         period = payday.current_period(
             today,
             salary_days,
@@ -845,7 +851,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             last_error=self.last_error,
             valid_until=self.valid_until,
             period=period,
-            employer=merchants.clean_name(salaries[-1].tx["shop"]) if salaries else None,
+            employer=merchants.clean_name(last["shop"]) if last else None,
             periods_seen=len(payday.salary_starts(salary_days)) if period.from_salary else 0,
             recent={key: txview.recent(rows) for key, rows in self._account_rows.items()},
         )

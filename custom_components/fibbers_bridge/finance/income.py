@@ -31,7 +31,8 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from .classify import Classified, counterparty
+from .classify import Classified, counterparty, is_claim
+from .dates import as_booked
 from .kinds import money
 from .payday import (
     DEFAULT_RULE,
@@ -53,10 +54,12 @@ AMOUNTS = ("last", "median")
 MEDIAN_OF = 6
 LEARN_FROM = 6  # the last salaries of an employer
 # A salary payment opens a household period only when it's at least this share of
-# the typical salary and this many days after the last one: a bonus, holiday pay
-# or an advance stays income inside the period.
+# the typical salary and this many days after the last one: a bonus, holiday pay,
+# an advance or an expense claim stays income inside the period.
 REGULAR_SHARE = 0.6
 SALARY_GAP_DAYS = 20
+TYPICAL_OF = 12  # months
+NEW_EMPLOYER_SHARE = 1 / 3  # of the salary before it, for a first payment to be one
 
 ALLOWANCE_SOURCES = ("belastingdienst",)
 ALLOWANCE_NAMES = (
@@ -160,11 +163,11 @@ def assign(
     """The payments each rule gets, by transaction key, from what its bank received.
 
     One that several rules match goes to the longest keyword, then to a rule that
-    has none to itself, then to the first."""
+    has none to itself, then to the first. An expense claim is nobody's income."""
     matches: dict[str, dict[int, int]] = {}  # transaction key → {rule: match length}
     for index, (rule, payments) in enumerate(received):
         for key, tx in payments.items():
-            if tx["a"] > 0 and (length := longest_match(tx, rule.keywords)):
+            if tx["a"] > 0 and not is_claim(tx) and (length := longest_match(tx, rule.keywords)):
                 matches.setdefault(key, {})[index] = length
     has_own = {index for found in matches.values() if len(found) == 1 for index in found}
     out: list[dict[str, Mapping[str, Any]]] = [{} for _ in received]
@@ -196,11 +199,11 @@ def expected(
     """The income a rule finds; None for a rule without keywords."""
     if not rule.keywords:
         return None
-    matching = [tx for tx in transactions if tx["a"] > 0 and matches_any(tx, rule.keywords)]
+    matching = [tx for tx in transactions if tx["a"] > 0 and matches_any(tx, rule.keywords) and not is_claim(tx)]
     if rule.kind == "salary":
-        paid = _per_day(matching)
+        paid = _salaries(matching, max(rule.min_gap_days, SALARY_GAP_DAYS))
         regular = set(paid)
-        starts = regular_starts(sorted(paid.items()), max(rule.min_gap_days, SALARY_GAP_DAYS))
+        starts = sorted(paid)
         opening = {day.isoformat() for day in starts}
         rule = replace(rule, payday=learned(rule.payday, (tx for tx in matching if tx["d"] in opening), is_holiday))
     else:
@@ -227,25 +230,104 @@ def expected(
     )
 
 
-def regular_starts(paid: list[tuple[date, float]], min_gap: int = SALARY_GAP_DAYS) -> list[date]:
-    """The days the regular salary came: payments of at least `REGULAR_SHARE` of
-    the typical amount, `min_gap` days apart; of two within the gap the one
-    nearer the typical amount counts (the later on a tie)."""
-    if not paid:
-        return []
-    typical = median(a for _, a in paid[-12:])
-    starts: list[tuple[date, float]] = []
+def _month(day: date) -> tuple[int, int]:
+    return day.year, day.month
+
+
+def _typical(paid: Iterable[tuple[date, float]]) -> dict[tuple[int, int], float]:
+    """{month: the typical salary then}: the median of the largest payment of twelve months,
+    up to that one, or the first twelve. What else comes in a month doesn't count, however
+    often, and a raise later on changes nothing before it."""
+    largest: dict[tuple[int, int], float] = {}
     for day, amount in paid:
-        if amount < REGULAR_SHARE * typical:
+        largest[_month(day)] = max(amount, largest.get(_month(day), 0.0))
+    months = sorted(largest)
+    return {
+        month: median(largest[m] for m in months[max(0, i + 1 - TYPICAL_OF) :][:TYPICAL_OF])
+        for i, month in enumerate(months)
+    }
+
+
+@dataclass(slots=True, frozen=True)
+class _Paid:
+    day: date
+    amount: float
+    typical: float
+
+    @property
+    def off(self) -> float:
+        return abs(self.amount - self.typical)
+
+
+def _apart(paid: Iterable[_Paid], min_gap: int) -> list[_Paid]:
+    """Those at least `min_gap` days apart; of two within the gap the one nearer the
+    typical amount counts (the later on a tie)."""
+    starts: list[_Paid] = []
+    for one in sorted(paid, key=lambda p: p.day):
+        if starts and (one.day - starts[-1].day).days < min_gap:
+            if one.off <= starts[-1].off and (len(starts) < 2 or (one.day - starts[-2].day).days >= min_gap):
+                starts[-1] = one
             continue
-        if starts and (day - starts[-1][0]).days < min_gap:
-            if abs(amount - typical) <= abs(starts[-1][1] - typical):
-                previous = starts[-2][0] if len(starts) > 1 else None
-                if previous is None or (day - previous).days >= min_gap:
-                    starts[-1] = (day, amount)
-            continue
-        starts.append((day, amount))
-    return [d for d, _ in starts]
+        starts.append(one)
+    return starts
+
+
+def _regular(paid: Iterable[tuple[date, float]]) -> list[_Paid]:
+    """The payments of at least `REGULAR_SHARE` of the typical amount."""
+    paid = list(paid)
+    typical = _typical(paid)
+    found = (_Paid(day, amount, typical[_month(day)]) for day, amount in paid)
+    return [one for one in found if one.amount >= REGULAR_SHARE * one.typical]
+
+
+def regular_starts(paid: list[tuple[date, float]], min_gap: int = SALARY_GAP_DAYS) -> list[date]:
+    """The days the regular salary of one employer came."""
+    return [one.day for one in _apart(_regular(paid), min_gap)]
+
+
+def _of_employer(transactions: list[Mapping[str, Any]]) -> list[_Paid]:
+    """An employer's regular payments, an amount per day. What comes with the salary on one
+    day is part of it when that is nearer the typical amount: a second part, not a claim."""
+    total = _per_day(transactions)
+    largest: dict[date, float] = {}
+    for tx in transactions:
+        day = date.fromisoformat(tx["d"])
+        largest[day] = max(tx["a"], largest.get(day, 0.0))
+    typical = _typical(total.items())
+    return _regular(
+        (day, min(total[day], largest[day], key=lambda amount: abs(amount - typical[_month(day)]))) for day in total
+    )
+
+
+def _is_side_job(own: list[_Paid], others: Iterable[list[_Paid]]) -> bool:
+    """Whether another employer pays more in most of the same months. With one month to go
+    by, a first payment far below the salary before it is none either."""
+    months = {_month(one.day) for one in own}
+    usual = median(one.amount for one in own)
+    for other in others:
+        same = months & {_month(one.day) for one in other}
+        if len(same) > len(months) / 2 and median(one.amount for one in other) > usual:
+            return True
+        before = [one.amount for one in other if one.day < own[0].day]
+        if len(months) == 1 and before and usual < before[-1] * NEW_EMPLOYER_SHARE:
+            return True
+    return False
+
+
+def _salaries(transactions: Iterable[Mapping[str, Any]], min_gap: int) -> dict[date, float]:
+    """{day: amount} of the regular salaries, `min_gap` days apart. The typical amount is each
+    employer's own, so a new one that pays less counts from the first month."""
+    by_employer: dict[str, list[Mapping[str, Any]]] = {}
+    for tx in transactions:
+        by_employer.setdefault(counterparty(tx), []).append(tx)
+    regular = [_of_employer(paid) for paid in by_employer.values()]
+    found = [
+        one
+        for i, own in enumerate(regular)
+        if not _is_side_job(own, (other for n, other in enumerate(regular) if n != i))
+        for one in own
+    ]
+    return {one.day: one.amount for one in _apart(found, min_gap)}
 
 
 def main_earner(incomes: Iterable[Income], chosen: str | None = None) -> Income | None:
@@ -289,7 +371,7 @@ def when_booked(item: Classified) -> Classified:
     booking date; one made that same day keeps its time. Any other payment as it is."""
     if item.tx.get("made") in (None, item.tx["d"]) or not (item.kind == "salary" or allowance_name(item.tx)):
         return item
-    return replace(item, tx={key: value for key, value in item.tx.items() if key not in ("made", "t")})
+    return replace(item, tx=as_booked(item.tx))
 
 
 def detect_allowances(

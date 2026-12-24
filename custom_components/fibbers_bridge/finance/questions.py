@@ -26,7 +26,7 @@ import re
 from statistics import median
 from typing import Any
 
-from .classify import Classified, counterparty
+from .classify import Classified, counterparty, is_claim
 from .dates import made_day, made_on
 from .income import REGULAR_SHARE, Income, allowance_name
 from .kinds import SAVINGS_CATEGORY, SPEND_KINDS, money
@@ -117,7 +117,7 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
         if not amount:
             continue
         for item in one.received:
-            if item.kind != "extra_income" or allowance_name(item.tx) is not None:
+            if item.kind != "extra_income" or allowance_name(item.tx) is not None or is_claim(item.tx):
                 continue
             day, received = date.fromisoformat(item.tx["d"]), item.tx["a"]
             off = abs((day - income.next_date).days)

@@ -19,6 +19,7 @@ from .labels import (
     ABOUT_RE,
     DIRECT_DEBIT_RE,
     LABEL_RE,
+    MONTHLY_ALLOWANCE_RE,
     NAME_RE,
     NUMBER_LABEL_RE,
     SENT_BY_RE,
@@ -178,6 +179,8 @@ def detail(
     payment request what was written with it. `how` is the payment's `method`."""
     if how == "card":
         return None
+    if monthly := MONTHLY_ALLOWANCE_RE.search(redact(tx.get("text"), pattern)):
+        return _cut(f"{monthly['what'].capitalize()} {monthly['month'].lower()} {monthly['year']}")
     request = payment_request(tx.get("shop"), tx.get("text")) if how == "request" else None
     written = (request[1] if request else tx.get("text")) or ""
     text = cleaned(written, pattern)

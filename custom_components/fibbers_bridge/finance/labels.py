@@ -39,3 +39,13 @@ UNTIL = frozenset({"-", "–", "—", "t/m", "tot", "until", "to"})
 
 # Words that say nothing on their own, as in "Naar <account>".
 SMALL_WORDS = frozenset({"naar", "van", "voor", "aan", "door", "from", "to", "for", "by", "with"})
+
+# What an employer pays back, unless the text also says it's the salary.
+CLAIM_WORDS = ("declaratie*", "onkosten*", "expense claim*")
+SALARY_WORDS = ("salaris*", "loon", "salary", "wage*", "payroll")
+
+# How the tax office writes a monthly allowance, all in capitals: "MAAND JAN. NR.<number>
+# VOORSCHOT ZORGTOESLAG 2031 (<name>) MEER INFO OP …".
+MONTHLY_ALLOWANCE_RE = re.compile(
+    r"\bMAAND (?P<month>[A-Z]{3,9}\.?) (?:NR\.? ?(?:\S*\d\S* )?)?(?P<what>[A-Z][A-Z ]*?) (?P<year>\d{4})\b"
+)
