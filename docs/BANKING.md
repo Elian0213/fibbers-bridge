@@ -392,6 +392,12 @@ For the pay period the household makes one list of every expected payment:
 - `late` once the expected day is more than 3 days past without a payment.
 - `open` otherwise.
 
+When two people have a cost at the same company, a payment pays its own person's cost first. What
+is left over can pay one that is still open, from any account, but from somebody with a cost of
+their own there only for an amount up to 30% different. When several fit, the one for the same month
+goes first, then the closest amount, then the closest day; what a cost is called never matters. An
+open cost stays on its owner's account, however late it is, until another account really paid it.
+
 A payment expected just before the period belongs to it while unpaid. A cost that
 wasn't paid for months is overdue once, for its newest payment. The day
 budget, money health and the `fixed_costs_due` / `fixed_costs_summary`

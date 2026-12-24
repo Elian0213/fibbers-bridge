@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.15.1] — 2026-12-24
+
+Fixed costs of two people at the same company. The day budget only changes where a payment paid
+the wrong person's cost; budgets kept of past days stay.
+
+### Fixed
+
+- **A payment pays its own person's cost first**, whatever the costs are called. What is left over
+  can pay one that is still open, from any account: the closest amount first, then the closest day.
+- **An open fixed cost with an owner stays on the owner's account**, also when it's late, until
+  another account really paid it. `moves` could ask for its amount on somebody else's account.
+
 ## [0.15.0] — 2026-12-24
 
 A savings account can be set aside for the rent or for all fixed costs. The database doesn't

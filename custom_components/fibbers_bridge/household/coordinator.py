@@ -519,7 +519,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             bounds = payday.day_number_bounds(today, fallback, BANK_MAX_PERIODS)
 
         debits = [debit for day, debit in known.debits if not as_of or day <= today]
-        costs = fixed_costs.apply(fixed_costs.detect(debits, today), config.fixed_edits, debits, known.named)
+        costs = fixed_costs.apply(fixed_costs.detect(debits, today), config.fixed_edits, debits, known.named, today=today)
         dues = fixed_costs.schedule(costs, debits, period.start, period.last_day(today), today)
         groups = fixed_costs.groups(costs, {key: item.category for key, (_, item) in pairs.items()})
         in_it, for_it = self._set_aside(known, balances, dues, groups, period, today)

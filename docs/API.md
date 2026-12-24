@@ -769,7 +769,8 @@ still to come.
 - `to: "savings"`: the rows of `plan` that aren't done.
 - `to: "account"`: a linked current account that goes below 0 before the period ends, at most
   once each. From today's balance go its unpaid fixed costs on their day (a late one today, from the
-  account that paid it last) and what is still saved this period (from the account the last
+  account that paid it last; a payment of somebody else's cost at the same company doesn't count) and
+  what is still saved this period (from the account the last
   transfer to savings left); an expected income comes in where it last did. On one day the costs
   go first, and a late income doesn't count. `amount` covers the lowest point, rounded up to a
   whole 10; `date` is the day before it first goes below 0, or today.
