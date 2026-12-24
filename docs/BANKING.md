@@ -308,10 +308,21 @@ of `bank_transactions`, and savings per period. A second earner's salary is
 income inside the period, not a boundary.
 
 Only the regular salary opens a period: a payment of at least 60% of the typical
-salary (the median of the last 12), at least 20 days (or the *days between two
-salaries*, when larger) after the last one. A bonus, holiday pay or an advance
-stays income inside the period; of two salary-like payments within those days,
-the one nearer the typical amount counts. Before any salary is seen, the period
+salary, at least 20 days (or the *days between two salaries*, when larger) after the
+last one. The typical salary is the median of the largest payment of each of twelve
+months, so what else an employer pays in a month never changes it. A bonus, holiday
+pay, an advance or an expense claim stays income inside the period; of two salary-like
+payments within those days, the one nearer the typical amount counts.
+
+Each employer has a typical salary of its own: a new one that pays less counts from the
+first month, once that is at least a third of the salary before it. An employer that pays
+less than another one in most of the same months is a side job, and opens no period.
+
+A payment that a salary keyword finds and whose text says it's a claim (*declaratie*,
+*onkosten*, *expense claim*) is extra income, unless the text also has a word for salary:
+"Salaris maart incl. onkostenvergoeding" is the salary.
+
+Before any salary is seen, the period
 runs from the main earner's payday number to the day before the next one.
 
 The next payday is predicted from the person's payday options:

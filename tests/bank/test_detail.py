@@ -158,6 +158,30 @@ def test_a_label_goes_with_its_number(text: str, detail: str) -> None:
     assert said(f"Naam: Haven Verzekering Omschrijving: {text} IBAN: NL..0114", "Haven Verzekering") == (None, detail)
 
 
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        (
+            "MAAND JAN. NR. VOORSCHOT ZORGTOESLAG 2031 (NAME ) MEER INFO OP WWW.TOESLAGEN.NL",
+            "Voorschot zorgtoeslag jan. 2031",
+        ),
+        (
+            "MAAND FEB. NR.5550123T12 VOORSCHOT HUURTOESLAG 2031 (S EXAMPLE ) MEER INFO OP WWW.TOESLAGEN.NL",
+            "Voorschot huurtoeslag feb. 2031",
+        ),
+        (
+            "Naam: Belastingdienst Omschrijving: MAAND MEI NR. 5550123456 VOORSCHOT KINDGEBONDEN BUDGET 2031 "
+            "(S EXAMPLE) MEER INFO OP WWW.TOESLAGEN.NL IBAN: NL00TEST0000000115",
+            "Voorschot kindgebonden budget mei 2031",
+        ),
+        ("Voorschot huur maand jan. 2031", "Voorschot huur maand jan. 2031"),  # somebody's own words
+    ],
+)
+def test_an_allowance_of_the_tax_office(text: str, detail: str) -> None:
+    found = item(text, "Belastingdienst", amount=87.0, kind="extra_income")
+    assert (found["detail"], found["income"]) == (detail, "allowance")
+
+
 def test_a_period_that_starts_on_the_booking_date_stays_whole() -> None:
     text = "Premie Haven Periode 01-01-2031 - 01-02-2031"
     for day in ("2031-01-01", "2031-02-01"):

@@ -374,7 +374,7 @@ One shape for `recent_transactions`, `fibbers_bridge/transactions` and
 | `category_label` | the category's name as the household has it (the category subentry's title); null without a category |
 | `category_source` | `rule` (the rules or the MCC code decided) or `override` (set with `set_category`); null without a category |
 | `kind` | `expense`, `income`, `transfer` or `reimbursement` |
-| `income` | for `income`: `salary`, `allowance` or `extra`; null otherwise |
+| `income` | for `income`: `salary`, `allowance` or `extra`, which an expense claim is too, also from the employer; null otherwise |
 | `transfer_account` | for `transfer`: the own account on the other side, by name; null when the bridge can't name it |
 | `pending` | always `false`: only booked transactions are kept |
 | `account` | the account it's on, named the same way |
@@ -411,6 +411,7 @@ it has a category but isn't taken off that category's spending.
   cleaned like any other; one that needs no cleaning stays, however short.
 - The text behind the bank's label for the description, up to the next label. Without
   that label the text up to the first one.
+- The line of a monthly allowance from the tax office becomes "Voorschot zorgtoeslag jan. 2031".
 - Without the title, the bank's own name, account numbers, "Betaling van <name> <account>" in
   front, and references: words that mix letters and digits, and long numbers, with a label
   like "Klantnummer" in front of them. A text without labels also loses the day and time of

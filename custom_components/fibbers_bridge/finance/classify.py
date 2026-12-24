@@ -13,8 +13,9 @@ import hashlib
 import re
 from typing import Any
 
-from .dates import find_made, made_day, made_on
+from .dates import as_booked, find_made, made_day, made_on
 from .kinds import DEFAULT_CURRENCY, SPEND_KINDS, money
+from .labels import CLAIM_WORDS, SALARY_WORDS
 from .merchants import SAVINGS_RE, clean_name, person_key, savings_key, savings_number, shop_name
 from .redact import redact
 from .rules import FALLBACK_CATEGORY, Rules, matches_any
@@ -186,6 +187,12 @@ REFUND_DAYS = 120  # a refund comes from a counterparty paid within this many da
 REVERSAL_DAYS = 7  # or reverses a payment of the same amount this recently
 
 
+def is_claim(tx: Mapping[str, Any]) -> bool:
+    """Whether the text says an expense claim is paid back, and not that it's the salary."""
+    text = {"text": tx.get("text")}
+    return matches_any(text, CLAIM_WORDS) and not matches_any(text, SALARY_WORDS)
+
+
 def counterparty(tx: Mapping[str, Any]) -> str:
     return tx.get("iban") or clean_name(shop_name(tx)).lower()
 
@@ -243,6 +250,10 @@ class Sorting:
         if tx["a"] < 0:
             return Classified(key, tx, "spend", self.rules.categorize(tx))
         if matches_any(tx, self.salary_keywords):
+            if is_claim(tx):
+                # On its booking date like a salary, so no period gets another total.
+                late = tx.get("made") not in (None, tx["d"])
+                return Classified(key, as_booked(tx) if late else tx, "extra_income", None)
             return Classified(key, tx, "salary", None)
         category = self.rules.categorize(tx)
         if category != FALLBACK_CATEGORY:

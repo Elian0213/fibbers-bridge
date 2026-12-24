@@ -36,6 +36,11 @@ def made_on(tx: Mapping[str, Any]) -> str:
     return tx.get("made") or tx["d"]
 
 
+def as_booked(tx: Mapping[str, Any]) -> dict[str, Any]:
+    """Without the day and time it was made, so it goes by its booking date."""
+    return {key: value for key, value in tx.items() if key not in ("made", "t")}
+
+
 def made_day(tx: Mapping[str, Any]) -> date:
     return date.fromisoformat(made_on(tx))
 
