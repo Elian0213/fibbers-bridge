@@ -5,7 +5,8 @@ over the complete columns and an average: the usual month. That is the same numb
 whatever columns are asked, over the last twelve complete ones, with a bill in the
 month it was for. Each cell has a flag against it. The running month or period is
 `partial`: shown, never flagged and not in the total or the average. A total row, an
-income row and a savings row (into savings positive) close the table.
+income row, a row with what came in (also what was paid back) and a savings row (into
+savings positive) close the table.
 
 `left` is what a column did to the current accounts, so its columns add up to the
 change in their total: what was there with every payment made by then taken off,
@@ -84,12 +85,17 @@ class _Amounts:
 
     spent: dict[str, list[float]]
     income: list[float]
+    paid_back: list[float]
     into: list[float]
     out_of: list[float]
 
     @property
     def total(self) -> list[float]:
         return [sum(values[i] for values in self.spent.values()) for i in range(len(self.income))]
+
+    @property
+    def came_in(self) -> list[float]:
+        return [a + b for a, b in zip(self.income, self.paid_back)]
 
     @property
     def saved(self) -> list[float]:
@@ -123,7 +129,7 @@ def _amounts(
     def zeros() -> list[float]:
         return [0.0] * len(columns)
 
-    out = _Amounts({category: zeros() for category in categories}, zeros(), zeros(), zeros())
+    out = _Amounts({category: zeros() for category in categories}, zeros(), zeros(), zeros(), zeros())
     for _, item in pairs:
         month = due_months.get(item.key)
         i = column_of(made_on(item.tx)) if month is None else index.get(month)
@@ -131,6 +137,8 @@ def _amounts(
             continue
         if item.kind in INCOME_KINDS:
             out.income[i] += item.tx["a"]
+        elif item.kind == "reimbursement" and item.category != SAVINGS_CATEGORY:
+            out.paid_back[i] += item.tx["a"]
         elif item.kind in SPEND_KINDS and item.category != SAVINGS_CATEGORY:
             out.spent.setdefault(item.category or FALLBACK_CATEGORY, zeros())[i] -= item.tx["a"]
     for day, amount in flows:
@@ -154,6 +162,7 @@ class Usual:
     categories: Mapping[str, float]
     total: float
     income: float
+    came_in: float  # with what was paid back
     savings: float
 
 
@@ -178,6 +187,7 @@ def usual(
         categories={category: _average(values) for category, values in found.spent.items()},
         total=_average(found.total),
         income=_average(found.income),
+        came_in=_average(found.came_in),
         savings=_average(found.saved),
     )
 
@@ -221,6 +231,17 @@ def _left(pairs: Iterable[tuple[str, Classified]], columns: Sequence[Column]) ->
     return {"values": [money(sum(parts)) for parts in zip(*rounded.values())], "lines": rounded}
 
 
+def _after(balance: float | None, saved: Sequence[float]) -> list[float | None]:
+    """The savings at the end of each column, back from the `balance` now."""
+    if balance is None:
+        return [None] * len(saved)
+    out: list[float | None] = []
+    for amount in reversed(saved):
+        out.append(money(balance))
+        balance -= amount
+    return out[::-1]
+
+
 def spending_table(
     pairs: Iterable[tuple[str, Classified]],
     columns: Sequence[Column],
@@ -229,12 +250,13 @@ def spending_table(
     usual: Usual | None = None,
     *,
     due_months: Mapping[str, str] | None = None,
+    balance: float | None = None,
     pct: float = DEFAULT_PCT,
     minimum: float = DEFAULT_MIN,
     total_pct: float = DEFAULT_TOTAL_PCT,
 ) -> dict[str, Any]:
     """The table over `columns`, next to `usual`. The total row is flagged from
-    `total_pct`, the others from `pct`."""
+    `total_pct`, the others from `pct`. `balance` is what is in savings now."""
     pairs = list(pairs)
     found = _amounts(pairs, columns, flows, due_months, categories)
 
@@ -259,10 +281,12 @@ def spending_table(
         ],
         "total": row(found.total, usual.total if usual else None, total_pct),
         "income": row(found.income, usual.income if usual else None),
+        "came_in": row(found.came_in, usual.came_in if usual else None),
         "savings": {
             **row(found.saved, usual.savings if usual else None),
             "in": [money(v) for v in found.into],
             "out": [money(v) for v in found.out_of],
+            "after": _after(balance, found.saved),
         },
         "reimbursed": {"values": left["lines"]["reimbursed"]},
         "other_pots": {"values": [money(-v) for v in left["lines"]["other_pots"]]},

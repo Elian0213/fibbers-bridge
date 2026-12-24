@@ -11,6 +11,8 @@ from datetime import date
 import re
 from typing import Any
 
+from .labels import DIRECT_DEBIT_RE
+
 BOOKED_WITHIN_DAYS = 7  # a date in the text further before the booking is about something else
 
 # "21-12-2030 14:32", "Datum: 21-12-2030 Tijd: 14:32". Without a time next to it a date
@@ -23,10 +25,6 @@ _WRITTEN_RE = re.compile(
     re.IGNORECASE,
 )
 _VALUE_DATE_RE = re.compile(r"(?:valutadatum|value date)\s*:?\s*$", re.IGNORECASE)
-# The bank takes a direct debit on the day it books it; a date in its text is the biller's.
-_DIRECT_DEBIT_RE = re.compile(
-    r"\b(?:machtiging|incassant|mandate|creditor) ?id\b|\bsepa (?:incasso|direct debit)\b", re.IGNORECASE
-)
 _FIELD_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?")
 _FIELDS = ("transaction_datetime", "transaction_date")
 
@@ -76,7 +74,8 @@ def find_made(text: str, booked: str, raw: Mapping[str, Any] | None = None) -> M
     """When a payment booked on `booked` was made, or None when nothing says so. A time
     only ever goes with the date it stands next to."""
     booked_day = _day(booked)
-    if booked_day is None or _DIRECT_DEBIT_RE.search(text):
+    # The bank takes a direct debit on the day it books it; a date in its text is the biller's.
+    if booked_day is None or DIRECT_DEBIT_RE.search(text):
         return None
     written = next(_written(text, booked_day), None)
     given = _given(raw or {}, booked_day)

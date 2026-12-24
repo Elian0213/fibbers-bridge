@@ -259,3 +259,27 @@ def test_what_left_is_made_of() -> None:
         "lines": {"income": [1000], "reimbursed": [20], "spent": [-270], "savings": [-200], "other_pots": [-60]},
     }
     assert (result["total"]["values"], result["reimbursed"], result["other_pots"]) == ([270], {"values": [20]}, {"values": [60]})
+
+
+def test_savings_after_goes_back_from_the_balance() -> None:
+    columns = t.month_columns(TODAY, 4)
+    flows = [(date(2026, 10, 5), 300.0), (date(2026, 11, 3), -200.1), (date(2026, 12, 1), 50.05)]
+    known = t.spending_table([], columns, [], flows, balance=1000.0)["savings"]
+    assert known["values"] == [0, 300, -200.1, 50.05]
+    assert known["after"] == [850.05, 1150.05, 949.95, 1000]
+    assert t.spending_table([], columns, [], flows)["savings"]["after"] == [None] * 4
+
+
+def test_came_in_is_the_income_and_what_was_paid_back() -> None:
+    columns = t.month_columns(TODAY, 3)
+    pairs = [
+        spend("a", "2026-10-05", -100, "", "salary"),
+        spend("b", "2026-11-05", -100, "", "extra_income"),
+        spend("c", "2026-11-06", -50, "hobby", "reimbursement"),
+        spend("d", "2026-11-07", -7, "sparen", "reimbursement"),  # from the savings, so it didn't come in
+        spend("e", "2026-11-08", -9, "hobby", "refund"),
+    ]
+    found = t.spending_table(pairs, columns, ["hobby"], [], usual_from(pairs, "2026-10-01"))
+    assert found["came_in"]["values"] == [100, 150, 0]
+    assert found["came_in"]["average"] == 125
+    assert found["income"]["values"] == [100, 100, 0]

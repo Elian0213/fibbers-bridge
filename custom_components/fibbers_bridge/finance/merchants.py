@@ -12,6 +12,8 @@ import hashlib
 import re
 from typing import Any
 
+from .labels import LABEL_RE, NAME_RE
+
 # Payment-terminal and PSP prefixes in front of the merchant name.
 _PREFIX_RE = re.compile(r"^(bck|ccv|sumup|zettle|sns|ideal)[ _]+")
 _LEADING_NUMBER_RE = re.compile(r"^[0-9]+ ")
@@ -98,18 +100,13 @@ FIELD = (
 )
 _NUMBERED_RE = re.compile(rf"{FIELD}(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*", re.I)
 _MOMENT_RE = re.compile(r"\b\d{2}[-/.]\d{2}[-/.]\d{4}\b(?:\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?\b)?")
-_LABEL_RE = re.compile(
-    r"\b(?:naam|name|omschrijving|description|iban|kenmerk|(?:valuta)?datum(?:/tijd)?|tijd|"
-    r"pasvolgnr|transactie|term)\s*:\s*", re.I
-)
-_NAMED_RE = re.compile(r"\b(?:naam|name)\s*:\s*", re.I)
 _ACCOUNT_RE = re.compile(r"\b[A-Z]{2}\d{2} ?[A-Z]{4}(?: ?\d){6,14}\b", re.I)
 _PHONE_PAY_RE = re.compile(r"^(?:apple|google) pay$", re.I)
 
 
 def _parts(text: str) -> list[str]:
     """The pieces of a description with words in them, without numbered fields and accounts."""
-    for noise in (_NUMBERED_RE, _MOMENT_RE, _LABEL_RE, _ACCOUNT_RE):
+    for noise in (_NUMBERED_RE, _MOMENT_RE, LABEL_RE, _ACCOUNT_RE):
         text = noise.sub("  ", text)
     parts = [part.strip() for part in _COLUMNS_RE.split(text)]
     return [part for part in parts if any(c.isalpha() for c in part)]
@@ -122,7 +119,7 @@ def shop_name(tx: Mapping[str, Any]) -> str:
     shop, text = tx.get("shop") or "", tx.get("text") or ""
     if not _ONLY_PROVIDER_RE.fullmatch(shop):
         return shop
-    for before_name in (_NAMED_RE, _AFTER_PROVIDER_RE):
+    for before_name in (NAME_RE, _AFTER_PROVIDER_RE):
         if (match := before_name.search(text)) and (found := _parts(text[match.end() :])):
             return found[0]
     parts = _parts(text)

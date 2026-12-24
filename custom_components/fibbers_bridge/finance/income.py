@@ -286,8 +286,8 @@ def allowance_name(tx: Mapping[str, Any]) -> str | None:
 
 def when_booked(item: Classified) -> Classified:
     """A salary or an allowance without the day it was made, so everything goes by its
-    booking date; any other payment as it is."""
-    if "made" not in item.tx or not (item.kind == "salary" or allowance_name(item.tx)):
+    booking date; one made that same day keeps its time. Any other payment as it is."""
+    if item.tx.get("made") in (None, item.tx["d"]) or not (item.kind == "salary" or allowance_name(item.tx)):
         return item
     return replace(item, tx={key: value for key, value in item.tx.items() if key not in ("made", "t")})
 

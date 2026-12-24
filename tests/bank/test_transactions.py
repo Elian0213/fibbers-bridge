@@ -11,8 +11,10 @@ import pytest
 from custom_components.fibbers_bridge.finance import household as hh, transactions as tv
 from custom_components.fibbers_bridge.finance.classify import Classified
 from custom_components.fibbers_bridge.household.data import finance
+from homeassistant.components.recorder.db_schema import StateAttributes
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 from . import household_data as data
@@ -86,6 +88,17 @@ def _entity(hass: HomeAssistant, entry: str, account: str) -> str:
     entity_id = er.async_get(hass).async_get_entity_id("sensor", "fibbers_bridge", f"{entry}_balance_{account}")
     assert entity_id
     return entity_id
+
+
+async def test_the_payments_stay_out_of_the_recorder(hass: HomeAssistant, household) -> None:
+    state = hass.states.get(_entity(hass, "entry-a", "hash-a"))
+    assert state.attributes["recent_transactions"]
+    stored = json.loads(StateAttributes.shared_attrs_bytes_from_event(_changed(state), None))
+    assert stored["account_type"] == "CACC" and "recent_transactions" not in stored
+
+
+def _changed(state: State) -> Event[EventStateChangedData]:
+    return Event(EVENT_STATE_CHANGED, {"entity_id": state.entity_id, "old_state": None, "new_state": state})
 
 
 async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, household) -> None:
@@ -250,13 +263,13 @@ def _classified(n: int, *, text: str = "x" * 200, shop: str = "y" * 80) -> list[
     ]
 
 
-def test_the_attribute_stays_well_under_the_recorder_limit() -> None:
+def test_the_attribute_stays_small() -> None:
     names = tv.names(hh.build([hh.Member("entry-a", "Person A" * 4, (data.ACCOUNT_A,))]))
     rows = tv.items(_classified(60), names, "EUR")
     recent = tv.recent(rows)
     assert len(recent) == 25
-    # Every field at its longest: under the 16 KB the recorder allows (it is unrecorded anyway).
-    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 16_000
+    # Every field at its longest. It is unrecorded, so the recorder's 16 KB doesn't count for it.
+    assert len(json.dumps({"account_type": "CACC", "recent_transactions": recent})) < 20_000
     assert len(rows[0]["description"]) == 200 and len(recent[0]["description"]) == 100
 
 

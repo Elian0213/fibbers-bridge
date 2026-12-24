@@ -250,6 +250,11 @@ def test_an_income_counts_when_it_is_booked() -> None:
     assert income.when_booked(gift) is gift
 
 
+def test_an_income_booked_the_day_it_was_made_keeps_its_time() -> None:
+    salary = Classified("s", {"d": "2031-02-28", "made": "2031-02-28", "t": "08:12", "a": 10.0, "shop": "Employer"}, "salary", None)
+    assert income.when_booked(salary).tx["t"] == "08:12"
+
+
 def test_the_newest_is_the_last_one_made() -> None:
     late, early = spend("late", "2031-03-03", "2031-02-28"), spend("early", "2031-03-01")
     noon = spend("noon", "2031-03-03", "2031-02-28", t="12:00")

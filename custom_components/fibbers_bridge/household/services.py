@@ -25,7 +25,7 @@ from ..const import (
     SUB_OWN_ACCOUNT,
     SUB_SAVINGS_ACCOUNT,
 )
-from ..finance import query, savings, table, transactions as txview
+from ..finance import money_flow, query, savings, table, transactions as txview
 from ..finance.classify import DEFAULT_SALARY_KEYWORDS
 from ..finance.kinds import KINDS
 from ..finance.periods import comparison, periods_table
@@ -34,6 +34,7 @@ from ..finance.rules import DEFAULT_CATEGORIES, ONE_OFF_CATEGORY, slug
 from ..finance.set_aside import PURPOSES
 from .config import PURPOSE, UNNAMED, set_aside_data, set_aside_problem
 from .data import (
+    account_names,
     async_finance,
     async_rebuild_home,
     config,
@@ -91,6 +92,13 @@ _TABLE_FIELDS = {
     vol.Exclusive("months", "columns"): _PERIODS,
     vol.Exclusive("periods", "columns"): _PERIODS,
     vol.Optional("month_basis", default="paid"): vol.In(query.MONTH_BASES),
+}
+_FLOW_FIELDS = {
+    vol.Required("flow"): vol.In((*money_flow.FLOWS, "all")),
+    vol.Optional("period", default=0): vol.All(vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0)),
+    vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+    vol.Optional("before"): cv.string,
+    vol.Optional("search"): cv.string,
 }
 _RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
 _SET_ASIDE_FIELDS = {
@@ -208,6 +216,39 @@ async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Co
     due = by_month and data["month_basis"] == "due"
     result = household.spending_table(home, columns, by_month=by_month, due=due)
     return {"basis": "month" if by_month else "period", "month_basis": data["month_basis"], **result}
+
+
+async def _money_flow(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """What came in, went out or was moved in a pay period, newest first, a page at a time,
+    with the totals of the whole period."""
+    household = loaded_household(hass)
+    home = household.data
+    try:
+        start, end = query.resolve_range({"period": data["period"]}, home.bounds, home.today)
+    except query.QueryError as err:
+        raise _invalid("bad_query", error=str(err)) from err
+    entries = household.money_flow(start, end)
+    shown = [entry for entry in entries if data["flow"] in ("all", entry.flow)]
+    names = account_names(hass)
+    known = {row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(None, home.today)}
+    items = {
+        item.key: known.get(txview.item_id(item.key)) or txview.to_item(account, item, names, home.currency)
+        for entry in shown
+        for part in (entry, *entry.more)
+        for account, item in part.listed
+    }
+    asked = {key: question for question in home.questions if question.kind == "category" for key in question.keys}
+    rows = txview.newest_first(money_flow.row(entry, items, names, asked) for entry in shown)
+    try:
+        page, more = txview.page(txview.select(rows, search=data.get("search")), data["limit"], data.get("before"))
+    except KeyError as err:
+        raise _invalid("no_transaction", id=data["before"]) from err
+    return {
+        "since": start.isoformat(),
+        "totals": money_flow.totals(entries),
+        "transactions": page,
+        "has_more": more,
+    }
 
 
 async def _set_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
@@ -408,6 +449,7 @@ WS_COMMANDS = (
     ws_twin("days", _DAYS_FIELDS, _days),
     ws_twin("bank_savings", _SAVINGS_FIELDS, _savings, admin=True),
     ws_twin("spending_table", _TABLE_FIELDS, _spending_table),
+    ws_twin("money_flow", _FLOW_FIELDS, _money_flow),
     ws_twin("savings_accounts", {}, _savings_list),
     ws_twin("set_category", _SET_CATEGORY_FIELDS, _set_category, admin=True),
     ws_twin("rename_savings_account", _RENAME_FIELDS, _rename_savings_account, admin=True),
