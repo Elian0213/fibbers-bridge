@@ -42,7 +42,9 @@ def async_correct_keywords(hass: HomeAssistant, entry: HouseholdConfigEntry) -> 
         after = [NOW_WHOLE_WORDS.get(keyword, keyword) for keyword in before]
         after += [k for k in ADDED_KEYWORDS.get(subentry.data["key"], ()) if k not in known]
         if after != before:
-            hass.config_entries.async_update_subentry(entry, subentry, data={**subentry.data, "keywords": after})
+            hass.config_entries.async_update_subentry(
+                entry, subentry, data={**subentry.data, "keywords": after}
+            )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HouseholdConfigEntry) -> bool:

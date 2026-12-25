@@ -31,9 +31,7 @@ def _fake_hub(*, pairing: bool = True) -> MagicMock:
 
 async def test_add_base_bridge(hass: HomeAssistant) -> None:
     """The menu → bridge path creates the input-less services entry."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": "user"}
-    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] == FlowResultType.MENU
 
     result = await hass.config_entries.flow.async_configure(
@@ -48,9 +46,7 @@ async def test_pair_philips_tv(hass: HomeAssistant) -> None:
     """Full PIN handshake → an entry carrying host + granted credentials."""
     hub = _fake_hub()
     with patch("haphilipsjs.PhilipsTV", return_value=hub):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"next_step_id": "philips"}
         )
@@ -86,13 +82,9 @@ async def test_pair_philips_wrong_pin_shows_error(hass: HomeAssistant) -> None:
     from haphilipsjs import PairingFailure
 
     hub = _fake_hub()
-    hub.pairGrant = AsyncMock(
-        side_effect=PairingFailure({"error_id": "INVALID_PIN"})
-    )
+    hub.pairGrant = AsyncMock(side_effect=PairingFailure({"error_id": "INVALID_PIN"}))
     with patch("haphilipsjs.PhilipsTV", return_value=hub):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"next_step_id": "philips"}
         )
@@ -114,9 +106,7 @@ async def test_cannot_connect_shows_error(hass: HomeAssistant) -> None:
     hub.getSystem = AsyncMock(side_effect=Exception("no route"))
     hub.system = None
     with patch("haphilipsjs.PhilipsTV", return_value=hub):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"next_step_id": "philips"}
         )

@@ -57,14 +57,24 @@ def to_pay(
 ) -> list[Due]:
     """The unpaid costs it is for in this period, the earliest first."""
     return sorted(
-        (due for due in dues if due.unpaid and max(due.day, today) <= last and (purpose == FIXED_COSTS or due.cost in rent)),
+        (
+            due
+            for due in dues
+            if due.unpaid
+            and max(due.day, today) <= last
+            and (purpose == FIXED_COSTS or due.cost in rent)
+        ),
         key=lambda due: due.day,
     )
 
 
 def amounts(costs: Sequence[Due]) -> list[float]:
     """What a transfer for these costs can be: all of them together, or one of them."""
-    return [money(sum(due.amount for due in costs)), *(money(due.amount) for due in costs)] if costs else []
+    return (
+        [money(sum(due.amount for due in costs)), *(money(due.amount) for due in costs)]
+        if costs
+        else []
+    )
 
 
 def fits(amount: float, costs: Sequence[Due]) -> bool:
@@ -107,7 +117,12 @@ def on_its_way(
     return Pot(max(0.0, balance), max(0.0, leaving), to_current)
 
 
-def cover(dues: Iterable[Due], costs: Sequence[Due], balance: float, paid: Iterable[tuple[str | None, float]] = ()) -> list[Due]:
+def cover(
+    dues: Iterable[Due],
+    costs: Sequence[Due],
+    balance: float,
+    paid: Iterable[tuple[str | None, float]] = (),
+) -> list[Due]:
     """The dues with what the account covers of each of `costs`. `paid`: (account, amount) that
     left for a cost and isn't booked yet; that one needs nothing more."""
     wanted = list(costs)

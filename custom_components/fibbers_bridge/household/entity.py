@@ -18,7 +18,9 @@ class HouseholdEntity(CoordinatorEntity[HouseholdCoordinator]):
         super().__init__(coordinator)
         self._attr_unique_id = f"household_{key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "household")}, name="Household", entry_type=DeviceEntryType.SERVICE
+            identifiers={(DOMAIN, "household")},
+            name="Household",
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     @property

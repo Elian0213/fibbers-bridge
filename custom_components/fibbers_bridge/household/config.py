@@ -84,10 +84,14 @@ class HouseholdConfig:
     set_aside: set_aside.SetAside | None = None
     fixed_edits: fixed_costs.Edits = field(default_factory=fixed_costs.Edits)
 
-    def goal(self, today: date, amount: float | None = None, when: date | None = None) -> savings.Goal | None:
+    def goal(
+        self, today: date, amount: float | None = None, when: date | None = None
+    ) -> savings.Goal | None:
         amount = self.goal_amount if amount is None else amount
         when = when or self.goal_date
-        return savings.Goal(amount, when) if amount > 0 and when is not None and when > today else None
+        return (
+            savings.Goal(amount, when) if amount > 0 and when is not None and when > today else None
+        )
 
     def labels(self) -> dict[str, str]:
         return {c.key: c.label for c in self.rules.categories}
@@ -180,14 +184,19 @@ def set_aside_problem(
     """Why this account can't be set aside, as an error key; None when it can."""
     if account == goal_account(entry):
         return "set_aside_goal"
-    if any(s.data.get(PURPOSE) and s.data["account"] != account for s in _of(entry, SUB_SAVINGS_ACCOUNT)):
+    if any(
+        s.data.get(PURPOSE) and s.data["account"] != account
+        for s in _of(entry, SUB_SAVINGS_ACCOUNT)
+    ):
         return "set_aside_taken"
     if not linked and (balance is None or _date(day) is None):
         return "set_aside_balance"
     return None
 
 
-def set_aside_data(purpose: str | None, balance: float | None, day: Any, *, linked: bool) -> dict[str, Any]:
+def set_aside_data(
+    purpose: str | None, balance: float | None, day: Any, *, linked: bool
+) -> dict[str, Any]:
     """What the subentry keeps of it. The bank knows the balance of a linked account."""
     if not purpose:
         return {}
@@ -201,7 +210,13 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
     anchor_day = _date(options.get(OPT_SAVINGS_ANCHOR_DATE))
     accounts = _of(entry, SUB_OWN_ACCOUNT)
     own = [m for s in accounts for m in s.data.get("match") or ()]
-    people = {m for s in accounts if s.data.get("whole_name") for m in s.data.get("match") or () if not is_iban(m)}
+    people = {
+        m
+        for s in accounts
+        if s.data.get("whole_name")
+        for m in s.data.get("match") or ()
+        if not is_iban(m)
+    }
     stores = _of(entry, SUB_STORE)
     return HouseholdConfig(
         goal_amount=float(options.get(OPT_GOAL_AMOUNT) or 0),
@@ -212,19 +227,27 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
         tight_threshold=float(options.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)),
         joint_name=str(options.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
         savings_prefix=str(options.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
-        anchor=None if anchor_day is None else savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), anchor_day),
+        anchor=None
+        if anchor_day is None
+        else savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), anchor_day),
         savings_pattern=_pattern(options.get(OPT_SAVINGS_PATTERN)),
         table_pct=float(options.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
         table_min=float(options.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
         table_total_pct=float(options.get(OPT_TABLE_TOTAL_PCT, table.DEFAULT_TOTAL_PCT)),
         rules=_rules(_of(entry, SUB_CATEGORY), _of(entry, SUB_AMOUNT_RULE)),
-        brands=merchants.brands((needle, s.title) for s in stores for needle in s.data.get("needles") or ())
+        brands=merchants.brands(
+            (needle, s.title) for s in stores for needle in s.data.get("needles") or ()
+        )
         if stores
         else merchants.STORE_BRANDS,
         own_ibans="\n".join(m.replace(" ", "").upper() for m in own if is_iban(m)),
         own_names=tuple(m.lower() for m in own if not is_iban(m) and m not in people),
         own_people=frozenset(merchants.person_key(m) for m in people),
-        savings_names={s.data["account"]: s.title for s in _of(entry, SUB_SAVINGS_ACCOUNT) if not s.data.get(UNNAMED)},
+        savings_names={
+            s.data["account"]: s.title
+            for s in _of(entry, SUB_SAVINGS_ACCOUNT)
+            if not s.data.get(UNNAMED)
+        },
         set_aside=_set_aside(entry),
         fixed_edits=_edits(_of(entry, SUB_FIXED_COST)),
     )

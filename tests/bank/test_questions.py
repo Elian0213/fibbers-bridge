@@ -31,15 +31,28 @@ IBAN = "NL00TEST0000000166"
 DAYS = ("2030-12-27", "2031-01-27", "2031-02-27")
 
 
-def _paid(name: str = "Rainy Day Savings", days=DAYS, category: str = "overig", **fields: Any) -> list[Classified]:
+def _paid(
+    name: str = "Rainy Day Savings", days=DAYS, category: str = "overig", **fields: Any
+) -> list[Classified]:
     return [
-        Classified(f"{name}{day}", {"d": day, "a": -50.0, "shop": name, "text": "", "iban": IBAN}, "spend", category, **fields)
+        Classified(
+            f"{name}{day}",
+            {"d": day, "a": -50.0, "shop": name, "text": "", "iban": IBAN},
+            "spend",
+            category,
+            **fields,
+        )
         for day in days
     ]
 
 
 def test_regular_money_to_what_looks_like_savings_is_a_question() -> None:
-    back = Classified("back", {"d": "2031-02-28", "a": 20.0, "shop": "Rainy Day", "text": "", "iban": IBAN}, "extra_income", None)
+    back = Classified(
+        "back",
+        {"d": "2031-02-28", "a": 20.0, "shop": "Rainy Day", "text": "", "iban": IBAN},
+        "extra_income",
+        None,
+    )
     (question,) = own_accounts([*_paid(), back], set())
     assert question.keys == {"back", *(f"Rainy Day Savings{day}" for day in DAYS)}
     assert (question.total, question.iban) == (130, IBAN)
@@ -62,7 +75,15 @@ def test_regular_money_to_what_looks_like_savings_is_a_question() -> None:
         [Classified(i.key, {**i.tx, "iban": None}, i.kind, i.category) for i in _paid()],
         [Classified(i.key, i.tx, "own", None) for i in _paid()],
     ],
-    ids=["another name", "two months", "one month", "a bill", "category by hand", "no account", "own already"],
+    ids=[
+        "another name",
+        "two months",
+        "one month",
+        "a bill",
+        "category by hand",
+        "no account",
+        "own already",
+    ],
 )
 def test_what_is_no_question(items: list[Classified]) -> None:
     assert own_accounts(items, set()) == []
@@ -92,12 +113,20 @@ def _income(person: str = "Robin", amount: float | None = 2000, due: str = "2031
 
 
 def _received(
-    amount: float = 2000, day: str = "2031-02-28", shop: str = "New Works Ltd", kind: str = "extra_income", key: str = "in"
+    amount: float = 2000,
+    day: str = "2031-02-28",
+    shop: str = "New Works Ltd",
+    kind: str = "extra_income",
+    key: str = "in",
 ) -> Classified:
-    return Classified(key, {"d": day, "a": amount, "shop": shop, "text": "", "iban": None}, kind, None)
+    return Classified(
+        key, {"d": day, "a": amount, "shop": shop, "text": "", "iban": None}, kind, None
+    )
 
 
-def _asked(*received: Classified, income: Income | None = None, declined: frozenset[str] = frozenset()):
+def _asked(
+    *received: Classified, income: Income | None = None, declined: frozenset[str] = frozenset()
+):
     return salaries([Awaited("entry", income or _income(), received)], declined)
 
 
@@ -165,13 +194,21 @@ def test_the_keyword_finds_the_payment(shop: str, keyword: str) -> None:
 # --- one-offs and shops --------------------------------------------------------------
 
 
-def _bought(*amounts: float, shop: str = "Example Garage", category: str = "vervoer", **fields: Any) -> list[Classified]:
+def _bought(
+    *amounts: float, shop: str = "Example Garage", category: str = "vervoer", **fields: Any
+) -> list[Classified]:
     """A payment on the 1st of each month up to February 2031, the last one last."""
     first = 24374 - len(amounts)  # months since year 0
     return [
         Classified(
             f"{shop}{n}",
-            {"d": f"{(first + n) // 12}-{(first + n) % 12 + 1:02d}-01", "a": -amount, "shop": shop, "text": "", "iban": None},
+            {
+                "d": f"{(first + n) // 12}-{(first + n) % 12 + 1:02d}-01",
+                "a": -amount,
+                "shop": shop,
+                "text": "",
+                "iban": None,
+            },
             "spend",
             category,
             **fields,
@@ -203,7 +240,14 @@ def test_far_more_than_a_shop_normally_gets_is_a_question() -> None:
         _bought(30, 50, 40, 250, source="override"),
         _bought(30, 50, 40, 250, 40, 40),
     ],
-    ids=["under 200", "under five times", "two earlier ones", "a one-off already", "by hand", "too long ago"],
+    ids=[
+        "under 200",
+        "under five times",
+        "two earlier ones",
+        "a one-off already",
+        "by hand",
+        "too long ago",
+    ],
 )
 def test_what_is_no_one_off(items: list[Classified]) -> None:
     assert one_offs(items, set(), SINCE, set()) == []
@@ -214,7 +258,12 @@ def test_a_bill_is_no_one_off() -> None:
 
 
 def test_shops_that_matter_are_asked_a_category_the_largest_first() -> None:
-    back = Classified("back", {"d": "2031-02-03", "a": 10.0, "shop": "Small", "text": "", "iban": None}, "refund", "overig")
+    back = Classified(
+        "back",
+        {"d": "2031-02-03", "a": 10.0, "shop": "Small", "text": "", "iban": None},
+        "refund",
+        "overig",
+    )
     items = [
         *_bought(10, 15, shop="Little", category="overig"),
         *_bought(200, 20, 20, shop="Early", category="overig"),  # 40 of it since January
@@ -223,30 +272,49 @@ def test_shops_that_matter_are_asked_a_category_the_largest_first() -> None:
         *_bought(300, shop="Known", category="hobby"),
     ]
     found = shops(items, SINCE)
-    assert [(question.name, question.total) for question in found] == [("Early", 40), ("Little", 25)]
-    assert found[0].as_dict() == {"id": found[0].id, "kind": "category", "name": "Early", "total": 40, "count": 2}
+    assert [(question.name, question.total) for question in found] == [
+        ("Early", 40),
+        ("Little", 25),
+    ]
+    assert found[0].as_dict() == {
+        "id": found[0].id,
+        "kind": "category",
+        "name": "Early",
+        "total": 40,
+        "count": 2,
+    }
 
 
 # --- in Home Assistant ---------------------------------------------------------------
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     freezer.move_to(sample.NOW)
     fake_client.transactions = sample.payments()
-    fake_client.transactions["uid-sam"] += [raw(-50, day, "Rainy Day Savings", iban=IBAN) for day in DAYS]
+    fake_client.transactions["uid-sam"] += [
+        raw(-50, day, "Rainy Day Savings", iban=IBAN) for day in DAYS
+    ]
     fake_client.balances = sample.balances()
     await setup(hass, sample.add_entries(hass, pem))
 
 
 async def ask(hass: HomeAssistant, action: str, **fields: Any) -> dict[str, Any]:
-    result = await hass.services.async_call(DOMAIN, action, fields, blocking=True, return_response=True)
+    result = await hass.services.async_call(
+        DOMAIN, action, fields, blocking=True, return_response=True
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     return result
 
 
 async def open_accounts(hass: HomeAssistant) -> list[dict[str, Any]]:
-    return [one for one in (await ask(hass, "bank_questions"))["questions"] if one["kind"] == "own_account"]
+    return [
+        one
+        for one in (await ask(hass, "bank_questions"))["questions"]
+        if one["kind"] == "own_account"
+    ]
 
 
 async def test_yes_makes_it_an_own_account(hass: HomeAssistant, household, caplog) -> None:
@@ -274,14 +342,23 @@ async def test_yes_makes_it_an_own_account(hass: HomeAssistant, household, caplo
     assert not any(IBAN in text for text in [*shown, caplog.text, str(answer), str(question)])
 
 
-async def test_without_dates_a_question_and_a_line_return_all_their_payments(hass: HomeAssistant, household) -> None:
+async def test_without_dates_a_question_and_a_line_return_all_their_payments(
+    hass: HomeAssistant, household
+) -> None:
     """Also the ones from before this pay period, which starts on 21 February."""
     for question in await open_accounts(hass):
         rows = (await ask(hass, "bank_transactions", question=question["id"]))["transactions"]
         assert min(row["date"] for row in rows) == "2030-12-27"
-        assert (len(rows), -sum(row["amount"] for row in rows)) == (question["count"], question["total"])
+        assert (len(rows), -sum(row["amount"] for row in rows)) == (
+            question["count"],
+            question["total"],
+        )
     for line in hass.states.get("sensor.household_day_budget").attributes["calculation"]["lines"]:
-        which = {key: value for key, value in {"line": line["key"], "person": line["person"]}.items() if value}
+        which = {
+            key: value
+            for key, value in {"line": line["key"], "person": line["person"]}.items()
+            if value
+        }
         rows = (await ask(hass, "bank_transactions", **which))["transactions"]
         done = 0 if line["key"] == "opening" else line["done"]
         assert round(sum(row["amount"] for row in rows), 2) == done, line
@@ -304,11 +381,15 @@ async def test_no_is_remembered(hass: HomeAssistant, household) -> None:
 
 
 @pytest.fixture
-async def asking(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def asking(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     """Robin's February salary came from another employer, and Sam's garage was dear."""
     freezer.move_to(sample.NOW)
     found = sample.payments()
-    robin = [tx for tx in found["uid-robin"] if tx["entry_reference"] != "Northwind Ltd-2031-02-28-1960"]
+    robin = [
+        tx for tx in found["uid-robin"] if tx["entry_reference"] != "Northwind Ltd-2031-02-28-1960"
+    ]
     robin.append(raw(1960, "2031-02-28", "New Works Ltd", iban="NL00TEST0000000188"))
     found["uid-robin"] = robin
     found["uid-sam"] += [raw(-50, day, "Rainy Day Savings", iban=IBAN) for day in DAYS]
@@ -334,9 +415,19 @@ def _budget(hass: HomeAssistant) -> dict[str, Any]:
 async def test_every_kind_in_its_order(hass: HomeAssistant, asking, hass_ws_client, caplog) -> None:
     client = await hass_ws_client(hass)
     found = (await ws_call(client, {"type": "fibbers_bridge/questions"}))["result"]["questions"]
-    assert [question["kind"] for question in found][:4] == ["salary", "own_account", "one_off", "category"]
+    assert [question["kind"] for question in found][:4] == [
+        "salary",
+        "own_account",
+        "one_off",
+        "category",
+    ]
     salary, own, one_off, shop = found[:4]
-    assert (salary["name"], salary["person"], salary["total"], salary["date"]) == ("New Works", "Robin", 1960, "2031-02-28")
+    assert (salary["name"], salary["person"], salary["total"], salary["date"]) == (
+        "New Works",
+        "Robin",
+        1960,
+        "2031-02-28",
+    )
     assert (one_off["name"], one_off["total"], one_off["usual"]) == ("Shell", 250, 40)
     assert (shop["name"], shop["total"] >= 25) == ("Daily Basket", True)
     assert _budget(hass)["income_check"] == {"question": salary["id"], "person": "Robin"}
@@ -344,19 +435,26 @@ async def test_every_kind_in_its_order(hass: HomeAssistant, asking, hass_ws_clie
     # The payments behind each one add up to it, and nothing shows an account number.
     for question in found:
         rows = (await ask(hass, "bank_transactions", question=question["id"]))["transactions"]
-        assert (len(rows), abs(round(sum(row["amount"] for row in rows), 2))) == (question["count"], question["total"])
+        assert (len(rows), abs(round(sum(row["amount"] for row in rows), 2))) == (
+            question["count"],
+            question["total"],
+        )
     shown = [str(state.as_dict()) for state in hass.states.async_all()]
     assert not any("NL00TEST" in text for text in [*shown, caplog.text, str(found)])
 
 
 async def test_yes_makes_it_the_salary(hass: HomeAssistant, asking) -> None:
-    assert next(i for i in _budget(hass)["incomes"] if i["person"] == "Robin" and i["kind"] == "salary")["late"]
+    assert next(
+        i for i in _budget(hass)["incomes"] if i["person"] == "Robin" and i["kind"] == "salary"
+    )["late"]
     question = (await _open(hass))["salary"]
     answer = await ask(hass, "bank_answer_question", question=question["id"], yes=True)
     assert answer == {"question": question["id"], "yes": True}
     options = hass.config_entries.async_get_entry("entry-robin").options
     assert options["income_match"] == "northwind, new works ltd"
-    robin = next(i for i in _budget(hass)["incomes"] if i["person"] == "Robin" and i["kind"] == "salary")
+    robin = next(
+        i for i in _budget(hass)["incomes"] if i["person"] == "Robin" and i["kind"] == "salary"
+    )
     assert (robin["last_date"], robin["late"]) == ("2031-02-28", False)
     assert _budget(hass)["income_check"] is None and "salary" not in await _open(hass)
 
@@ -365,7 +463,9 @@ async def test_yes_makes_it_a_one_off(hass: HomeAssistant, asking) -> None:
     question = (await _open(hass))["one_off"]
     await ask(hass, "bank_answer_question", question=question["id"], yes=True)
     assert "one_off" not in await _open(hass)
-    rows = (await ask(hass, "bank_transactions", category="eenmalig", start_date="2031-02-01"))["transactions"]
+    rows = (await ask(hass, "bank_transactions", category="eenmalig", start_date="2031-02-01"))[
+        "transactions"
+    ]
     assert [(row["amount"], row["category_source"]) for row in rows] == [(-250, "override")]
 
 
@@ -376,7 +476,9 @@ async def test_yes_makes_it_an_own_account_here_too(hass: HomeAssistant, asking)
 
 
 @pytest.mark.parametrize("kind", ["salary", "own_account", "one_off"])
-async def test_every_no_is_remembered(hass: HomeAssistant, asking, freezer: FrozenDateTimeFactory, kind: str) -> None:
+async def test_every_no_is_remembered(
+    hass: HomeAssistant, asking, freezer: FrozenDateTimeFactory, kind: str
+) -> None:
     question = (await _open(hass))[kind]
     await ask(hass, "bank_answer_question", question=question["id"], yes=False)
     assert kind not in await _open(hass)
@@ -401,7 +503,9 @@ async def test_ten_questions_at_most(
     hass: HomeAssistant, asking, fake_client, freezer: FrozenDateTimeFactory
 ) -> None:
     names = [f"Shop {letter}" for letter in "abcdefghijkl"]
-    fake_client.transactions["uid-joint"] += [raw(-30 - n, "2031-03-01", name) for n, name in enumerate(names)]
+    fake_client.transactions["uid-joint"] += [
+        raw(-30 - n, "2031-03-01", name) for n, name in enumerate(names)
+    ]
     await later(hass, freezer, 9)
     found = (await ask(hass, "bank_questions"))["questions"]
     assert len(found) == 10
@@ -417,13 +521,21 @@ async def test_ten_questions_at_most(
 async def test_questions_are_for_admins(
     hass: HomeAssistant, asking, hass_ws_client, hass_read_only_user, freezer: FrozenDateTimeFactory
 ) -> None:
-    for action, fields in (("bank_questions", {}), ("bank_answer_question", {"question": "abc", "yes": True})):
+    for action, fields in (
+        ("bank_questions", {}),
+        ("bank_answer_question", {"question": "abc", "yes": True}),
+    ):
         with pytest.raises(Unauthorized):
             await hass.services.async_call(
                 DOMAIN, action, fields, blocking=True, return_response=True,
                 context=Context(user_id=hass_read_only_user.id),
             )  # fmt: skip
-    refresh_token = await hass.auth.async_create_refresh_token(hass_read_only_user, "https://example.com/app")
+    refresh_token = await hass.auth.async_create_refresh_token(
+        hass_read_only_user, "https://example.com/app"
+    )
     client = await hass_ws_client(hass, hass.auth.async_create_access_token(refresh_token))
-    for message in ({"type": "fibbers_bridge/questions"}, {"type": "fibbers_bridge/answer_question", "question": "abc", "yes": True}):
+    for message in (
+        {"type": "fibbers_bridge/questions"},
+        {"type": "fibbers_bridge/answer_question", "question": "abc", "yes": True},
+    ):
         assert (await ws_call(client, message))["error"]["code"] == "unauthorized"

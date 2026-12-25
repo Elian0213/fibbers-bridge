@@ -46,7 +46,9 @@ def clean_name(name: str | None) -> str:
     return f"{text} (betaalverzoek)" if request else text
 
 
-_STAR_PREFIX_RE = re.compile(r"^\s*(?:paypal|pp|sq|sumup|zettle|bck|ccv|google|apple\.com/bill)\s*\*\s*", re.I)
+_STAR_PREFIX_RE = re.compile(
+    r"^\s*(?:paypal|pp|sq|sumup|zettle|bck|ccv|google|apple\.com/bill)\s*\*\s*", re.I
+)
 _PSP_RE = re.compile(
     r"^(?:bck|ccv|sumup|izettle|zettle|sns|ideal|pay\.nl|mollie|stripe|adyen|buckaroo|"
     r"multisafepay|worldline|ccv pay|cm\.com)\b[ _:*-]*",
@@ -57,11 +59,15 @@ _COUNTRY_RE = re.compile(
     r"\s+(?:nl|nld|be|bel|de|deu|fr|fra|gb|gbr|uk|es|esp|it|ita|lu|lux|at|aut|ie|irl|dk|dnk|se|swe|us|usa)$",
     re.I,
 )
-_LEGAL_RE = re.compile(r"\s+(?:b\.? ?v\.?|n\.? ?v\.?|v\.? ?o\.? ?f\.?|gmbh|ltd\.?|inc\.?|s\.?a\.?r\.?l\.?|sa)$", re.I)
+_LEGAL_RE = re.compile(
+    r"\s+(?:b\.? ?v\.?|n\.? ?v\.?|v\.? ?o\.? ?f\.?|gmbh|ltd\.?|inc\.?|s\.?a\.?r\.?l\.?|sa)$", re.I
+)
 _REQUEST_SHOP_RE = re.compile(
     r"^(.+?)\s+via\s+(?:tikkie|bunq|rabo betaalverzoek|stichting mollie payments|mollie)\b", re.I
 )
-_REQUEST_APP_RE = re.compile(r"^(?:aab\s+inz\s+)?(?:tikkie|bunq betaalverzoek|betaalverzoek)\b", re.I)
+_REQUEST_APP_RE = re.compile(
+    r"^(?:aab\s+inz\s+)?(?:tikkie|bunq betaalverzoek|betaalverzoek)\b", re.I
+)
 _REQUEST_NOISE_RE = re.compile(r"^(?:tikkie id\b.*|van\s.*|[A-Z]{2}\.\.\d{4}|\d+)$", re.I)
 TITLE_CAP = 40
 
@@ -123,7 +129,9 @@ def shop_name(tx: Mapping[str, Any]) -> str:
         if (match := before_name.search(text)) and (found := _parts(text[match.end() :])):
             return found[0]
     parts = _parts(text)
-    return next((part for part in parts if not _PHONE_PAY_RE.match(part)), parts[0] if parts else shop)
+    return next(
+        (part for part in parts if not _PHONE_PAY_RE.match(part)), parts[0] if parts else shop
+    )
 
 
 def payment_request(shop: str | None, text: str | None) -> tuple[str, str | None] | None:
@@ -189,12 +197,16 @@ class BrandsError(ValueError):
 
 
 def _needle(needle: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![a-z0-9])" + re.escape(_SPACES_RE.sub(" ", needle.strip().lower())) + r"(?![a-z])")
+    return re.compile(
+        r"(?<![a-z0-9])" + re.escape(_SPACES_RE.sub(" ", needle.strip().lower())) + r"(?![a-z])"
+    )
 
 
 def brands(pairs: Iterable[tuple[str, str]]) -> Brands:
     """(needle, brand) pairs; the first matching needle wins."""
-    return tuple((_needle(needle), brand) for needle, brand in pairs if needle.strip() and brand.strip())
+    return tuple(
+        (_needle(needle), brand) for needle, brand in pairs if needle.strip() and brand.strip()
+    )
 
 
 def parse_brands(text: str) -> Brands:
@@ -229,7 +241,9 @@ def store_brand(name: str | None, brands: Brands = STORE_BRANDS) -> str:
 # "Oranje Spaarrekening A12345678", "Spaarrekening 12345678", "Savings account
 # B1234567" as counterparty or in the description. The capture groups together
 # are the account number, the text before them its name.
-DEFAULT_SAVINGS_PATTERN = r"(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b"
+DEFAULT_SAVINGS_PATTERN = (
+    r"(?:oranje\s+)?(?:spaarrekening|savings account)\s+([a-z])?\s?(\d{5,10})\b"
+)
 SAVINGS_PREFIX = "cp:"
 
 

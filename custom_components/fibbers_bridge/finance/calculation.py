@@ -184,13 +184,17 @@ def calculation(
         if aside is not None and row["key"] == "set_aside":
             row["for"] = aside.purpose
     totals = {
-        section: money(sum(row["amount"] for row in rows if row["section"] == section)) for section in ("in", "out")
+        section: money(sum(row["amount"] for row in rows if row["section"] == section))
+        for section in ("in", "out")
     }
     return {
         "since": inputs.period_start.isoformat(),
         "until": inputs.last_day.isoformat(),
         "days": (inputs.last_day - today).days + 1,
-        "next_payday": {"date": (inputs.last_day + timedelta(days=1)).isoformat(), "person": earner},
+        "next_payday": {
+            "date": (inputs.last_day + timedelta(days=1)).isoformat(),
+            "person": earner,
+        },
         "lines": rows,
         "total_in": totals["in"],
         "total_out": totals["out"],

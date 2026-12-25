@@ -13,12 +13,16 @@ from custom_components.fibbers_bridge.finance.classify import Classified
 from .past_household import EXAMPLES
 
 IBANS = {"Robin": "NL00TEST0000000001", "Joint": "NL00TEST0000000002", "Sam": "NL00TEST0000000003"}
-NAMES = tv.Names(by_key={name: name for name in IBANS}, by_iban={iban: name for name, iban in IBANS.items()})
+NAMES = tv.Names(
+    by_key={name: name for name in IBANS}, by_iban={iban: name for name, iban in IBANS.items()}
+)
 OWN = {iban: name for name, iban in IBANS.items()}
 START, END = date(2031, 2, 21), date(2031, 3, 20)
 
 
-def pay(account: str, amount: float, day: str, kind: str = "own", category: str | None = None, **tx: Any) -> tuple[str, Classified]:
+def pay(
+    account: str, amount: float, day: str, kind: str = "own", category: str | None = None, **tx: Any
+) -> tuple[str, Classified]:
     pay.count += 1  # type: ignore[attr-defined]
     found = {"d": day, "a": amount, "shop": "Somebody", "text": "", "iban": None, **tx}
     return account, Classified(f"{account}:{pay.count}", found, kind, category)  # type: ignore[attr-defined]
@@ -27,7 +31,9 @@ def pay(account: str, amount: float, day: str, kind: str = "own", category: str 
 pay.count = 0  # type: ignore[attr-defined]
 
 
-def move(source: str, to: str, amount: float, left: str, arrived: str | None = None) -> list[tuple[str, Classified]]:
+def move(
+    source: str, to: str, amount: float, left: str, arrived: str | None = None
+) -> list[tuple[str, Classified]]:
     """Both sides of a move between two linked accounts."""
     return [
         pay(source, -amount, left, iban=IBANS[to], shop=to),
@@ -35,7 +41,9 @@ def move(source: str, to: str, amount: float, left: str, arrived: str | None = N
     ]
 
 
-def rows(pairs: list[tuple[str, Classified]], flow: str = "moved", start: date = START, end: date = END) -> list[dict[str, Any]]:
+def rows(
+    pairs: list[tuple[str, Classified]], flow: str = "moved", start: date = START, end: date = END
+) -> list[dict[str, Any]]:
     items = {item.key: tv.to_item(account, item, NAMES, "EUR") for account, item in pairs}
     found = mf.between(mf.entries(pairs, OWN), start, end)
     return [mf.row(entry, items, NAMES) for entry in found if flow in ("all", entry.flow)]
@@ -53,15 +61,21 @@ def test_one_row_per_move(case: dict[str, Any]) -> None:
         if case["what"] in ("savings that aren't linked", "rounding off"):
             pairs.append(pay(account, amount, day, "savings", text="Savings account A5550123"))
         else:
-            pairs.append(pay(account, amount, day, iban=IBANS["Joint" if account == "Robin" else "Robin"]))
+            pairs.append(
+                pay(account, amount, day, iban=IBANS["Joint" if account == "Robin" else "Robin"])
+            )
     found = rows(pairs)
     assert (len(found), total(found)) == (case["rows"], case["total"])
     assert found[0]["count"] == case.get("count", 1)
     assert all(row["amount"] > 0 for row in found)
     if "savings" in case["what"] or "rounding" in case["what"]:
-        assert {(row["from"], row["to"], row["savings"]) for row in found} == {(listed[0][0], "Savings A", "in")}
+        assert {(row["from"], row["to"], row["savings"]) for row in found} == {
+            (listed[0][0], "Savings A", "in")
+        }
     else:
-        assert {(row["from"], row["to"], row["savings"]) for row in found} == {("Robin", "Joint", None)}
+        assert {(row["from"], row["to"], row["savings"]) for row in found} == {
+            ("Robin", "Joint", None)
+        }
 
 
 def test_the_total_stays_when_the_other_side_comes_in() -> None:
@@ -92,11 +106,17 @@ def test_a_move_across_payday_counts_in_the_period_it_left() -> None:
 def test_only_a_side_that_can_be_the_same_move_is_paired() -> None:
     day = "2031-02-24"
     to_joint = pay("Robin", -50, day, iban=IBANS["Joint"])
-    assert len(rows([to_joint, pay("Joint", 50, day, iban=IBANS["Sam"])])) == 2  # from somebody else
+    assert (
+        len(rows([to_joint, pay("Joint", 50, day, iban=IBANS["Sam"])])) == 2
+    )  # from somebody else
     assert len(rows([to_joint, pay("Joint", 50.01, day, iban=IBANS["Robin"])])) == 2
-    assert len(rows([to_joint, pay("Sam", 50, day, iban=IBANS["Robin"])])) == 2  # on another account
+    assert (
+        len(rows([to_joint, pay("Sam", 50, day, iban=IBANS["Robin"])])) == 2
+    )  # on another account
     assert len(rows([to_joint, pay("Joint", 50, day)])) == 1  # the bank doesn't say who sent it
-    assert len(rows([pay("Robin", -50, day), pay("Joint", 50, day)])) == 2  # nothing says these belong together
+    assert (
+        len(rows([pay("Robin", -50, day), pay("Joint", 50, day)])) == 2
+    )  # nothing says these belong together
 
 
 def test_the_side_that_says_who_sent_it_goes_first() -> None:
@@ -127,7 +147,9 @@ def test_small_moves_of_one_day_are_one_row() -> None:
 
 def test_rounding_off_says_so_once() -> None:
     text = "Naar Oranje spaarrekening B12345678 Afronding Valutadatum: 24-02-2031"
-    (found,) = rows([pay("Sam", amount, "2031-02-24", "savings", text=text) for amount in (-0.4, -0.75, -0.1)])
+    (found,) = rows(
+        [pay("Sam", amount, "2031-02-24", "savings", text=text) for amount in (-0.4, -0.75, -0.1)]
+    )
     assert (found["detail"], found["count"], found["amount"]) == ("Afronding", 3, 1.25)
 
 
@@ -160,7 +182,9 @@ def test_savings_and_other_own_accounts() -> None:
         ("reimbursement", 10, "sparen", "moved"),
     ],
 )
-def test_every_payment_is_in_one_flow(kind: str, amount: float, category: str | None, flow: str) -> None:
+def test_every_payment_is_in_one_flow(
+    kind: str, amount: float, category: str | None, flow: str
+) -> None:
     pairs = [pay("Sam", amount, "2031-02-24", kind, category)]
     assert [name for name in ("in", "out", "moved") if rows(pairs, name)] == [flow]
     (found,) = rows(pairs, "all")

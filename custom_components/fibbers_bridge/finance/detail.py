@@ -57,7 +57,10 @@ _EDGES = " ,;:-–—"
 def is_card_payment(tx: Mapping[str, Any]) -> bool:
     text = tx.get("text") or ""
     return not NAME_RE.search(text) and bool(
-        tx.get("mcc") or _COUNTRY_RE.search(text) or _CARD_NUMBER_RE.search(text) or _WALLET_RE.search(text)
+        tx.get("mcc")
+        or _COUNTRY_RE.search(text)
+        or _CARD_NUMBER_RE.search(text)
+        or _WALLET_RE.search(text)
     )
 
 
@@ -81,7 +84,10 @@ def _name_re(name: str) -> re.Pattern[str]:
 
 def _written(day: str) -> set[str]:
     """An ISO date the ways a bank writes it."""
-    return {day, *(f"{date.fromisoformat(day):{form}}" for form in ("%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y"))}
+    return {
+        day,
+        *(f"{date.fromisoformat(day):{form}}" for form in ("%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y")),
+    }
 
 
 def _cut(text: str) -> str:
@@ -128,7 +134,8 @@ def _without_day(text: str, days: Container[str]) -> str:
     return " ".join(
         word
         for i, word in enumerate(words)
-        if word not in days or any(near.lower() in UNTIL for near in (*words[max(0, i - 1) : i], *words[i + 1 : i + 2]))
+        if word not in days
+        or any(near.lower() in UNTIL for near in (*words[max(0, i - 1) : i], *words[i + 1 : i + 2]))
     )
 
 
@@ -146,14 +153,19 @@ def _says_something(text: str, name: str) -> bool:
         return True
     # A web address is no word: it has a dot in it.
     parts = (re.split(r"[-/&'’]", word) for word in words)
-    return any(all(p.isalpha() or not p for p in word) and max(map(len, word)) >= WORD_LETTERS for word in parts)
+    return any(
+        all(p.isalpha() or not p for p in word) and max(map(len, word)) >= WORD_LETTERS
+        for word in parts
+    )
 
 
 def cleaned(text: str, pattern: re.Pattern[str] = SAVINGS_RE) -> str:
     """The text behind the bank's label for it, or up to the first label, without account
     numbers, references and the moment of the payment."""
     text = _without_savings_account(text, pattern)
-    text = NUMBER_LABEL_RE.sub(lambda match: " " if _is_reference(match["number"]) else match[0], text)
+    text = NUMBER_LABEL_RE.sub(
+        lambda match: " " if _is_reference(match["number"]) else match[0], text
+    )
     text = redact(text, pattern)
     if about := ABOUT_RE.search(text):
         text = text[about.end() :]
@@ -184,11 +196,18 @@ def detail(
     request = payment_request(tx.get("shop"), tx.get("text")) if how == "request" else None
     written = (request[1] if request else tx.get("text")) or ""
     text = cleaned(written, pattern)
-    if request and text == written.strip() and any(c.isalpha() for c in text) and not set(_stripped(text)) <= set(_stripped(name)):
+    if (
+        request
+        and text == written.strip()
+        and any(c.isalpha() for c in text)
+        and not set(_stripped(text)) <= set(_stripped(name))
+    ):
         return _cut(text)  # as somebody typed it, however short
     names = [name, *banks]
     shop = tx.get("shop") or ""
-    if not (tx.get("text") or "").startswith(shop):  # else the bank gave no name, and it's the text itself
+    if not (tx.get("text") or "").startswith(
+        shop
+    ):  # else the bank gave no name, and it's the text itself
         names.append(redact(shop, pattern))
     for gone in sorted(filter(None, names), key=len, reverse=True):
         text = _name_re(gone).sub(" ", text)

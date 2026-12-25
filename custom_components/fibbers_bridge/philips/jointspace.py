@@ -39,9 +39,7 @@ async def raw_request(
     try:
         await source.ensure_transport()
         # the library's URL builder keeps scheme/port/api version in step with pairing
-        return await client.session.request(
-            method, client._url(path), json=body, timeout=TIMEOUT
-        )
+        return await client.session.request(method, client._url(path), json=body, timeout=TIMEOUT)
     except Exception as err:  # noqa: BLE001 - httpx errors vary by failure mode
         source.drop_transport()
         raise JointSpaceError(None, path, str(err)) from err

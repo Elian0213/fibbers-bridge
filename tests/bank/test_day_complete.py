@@ -22,7 +22,9 @@ ENTRIES = ("entry-sam", "entry-robin")
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     """Set up and read on Monday at 21:00."""
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     freezer.move_to("2031-03-03T21:00:00+01:00")
@@ -173,7 +175,9 @@ async def test_the_budget_of_the_night_changes_when_the_payments_come(
     assert morning == pytest.approx(night - 170 / 17, abs=0.02)
     # After that it stays, whatever today spends.
     fake_client.balances = sample.balances({"uid-joint": -385, "uid-robin": -85})
-    fake_client.transactions["uid-joint"].append(card(300, "2031-03-04", "2031-03-04", time="11:00"))
+    fake_client.transactions["uid-joint"].append(
+        card(300, "2031-03-04", "2031-03-04", time="11:00")
+    )
     await read(hass, freezer, "2031-03-04T13:30")
     week = {day["date"]: day["budget"] for day in budget(hass)["this_week"]["days"]}
     assert week["2031-03-04"] == morning
@@ -185,10 +189,15 @@ async def test_how_many_payments_the_last_read_brought(
     def new() -> int:
         return hass.states.get("sensor.example_bank_sam_last_sync").attributes["new_payments"]
 
-    assert new() == sum(len(fake_client.transactions[f"uid-{name}"]) for name in ("sam", "joint", "savings"))
+    assert new() == sum(
+        len(fake_client.transactions[f"uid-{name}"]) for name in ("sam", "joint", "savings")
+    )
     await read(hass, freezer, "2031-03-04T04:11")
     assert new() == 0
-    fake_client.transactions["uid-joint"] += [card(5, "2031-03-03", "2031-03-04"), card(6, "2031-03-03", "2031-03-04")]
+    fake_client.transactions["uid-joint"] += [
+        card(5, "2031-03-03", "2031-03-04"),
+        card(6, "2031-03-03", "2031-03-04"),
+    ]
     await read(hass, freezer, "2031-03-04T09:30")
     assert new() == 2
     # A read that fails brought nothing to say; the number stays with `last_sync`.
@@ -213,9 +222,16 @@ async def test_when_the_banks_are_read(
     assert seen == ["04 09:30", "04 12:30", "04 20:30", "05 09:30"]
 
 
-@pytest.mark.parametrize(("moment", "reads"), [("2031-03-04T10:00", True), ("2031-03-04T02:00", False)])
+@pytest.mark.parametrize(
+    ("moment", "reads"), [("2031-03-04T10:00", True), ("2031-03-04T02:00", False)]
+)
 async def test_a_restart_only_reads_what_was_missed(
-    hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory, moment: str, reads: bool
+    hass: HomeAssistant,
+    household,
+    fake_client,
+    freezer: FrozenDateTimeFactory,
+    moment: str,
+    reads: bool,
 ) -> None:
     fake_client.calls.clear()
     freezer.move_to(f"{moment}:00+01:00")
@@ -231,7 +247,9 @@ async def test_a_fifth_read_is_refused(
         await read(hass, freezer, f"2031-03-04T{hour:02d}:00")
     fake_client.calls.clear()
     freezer.move_to("2031-03-04T16:00:00+01:00")
-    asked = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    asked = await hass.services.async_call(
+        DOMAIN, "bank_refresh", {}, blocking=True, return_response=True
+    )
     assert {result["status"] for result in asked["results"]} == {"refused"}
     assert "4 reads" in asked["results"][0]["message"]
     await later(hass, freezer, 6)

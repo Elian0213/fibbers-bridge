@@ -24,8 +24,12 @@ def test_actions_offer_the_fields_their_schema_takes(service: Service) -> None:
     if service.schema is SWEEP_SCHEMA:
         fields = ("entry_id", "start", "end", "step")
     form = yaml.safe_load((ROOT / "services.yaml").read_text(encoding="utf-8"))[service.name] or {}
-    texts = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))["services"][service.name]
-    assert set(form.get("fields", {})) == set(texts.get("fields", {})) == {str(key) for key in fields}
+    texts = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))["services"][
+        service.name
+    ]
+    assert (
+        set(form.get("fields", {})) == set(texts.get("fields", {})) == {str(key) for key in fields}
+    )
 
 
 def test_sweep_accepts_a_normal_range():

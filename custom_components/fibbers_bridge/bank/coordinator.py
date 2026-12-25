@@ -144,7 +144,9 @@ class BankData:
     period: payday.Period | None = None
     employer: str | None = None
     periods_seen: int = 0  # salary periods in the history
-    recent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # per account, newest first
+    recent: dict[str, list[dict[str, Any]]] = field(
+        default_factory=dict
+    )  # per account, newest first
 
 
 @dataclass(slots=True)
@@ -176,7 +178,9 @@ def income_rules(
             income.IncomeRule(
                 str(options.get(OPT_ALLOWANCE_PERSON) or person),
                 tuple(allowance),
-                payday.PaydayRule(day=int(options.get(OPT_ALLOWANCE_DAY, DEFAULT_ALLOWANCE_DAY)), shift="none"),
+                payday.PaydayRule(
+                    day=int(options.get(OPT_ALLOWANCE_DAY, DEFAULT_ALLOWANCE_DAY)), shift="none"
+                ),
                 "allowance",
                 gap,
                 amount,
@@ -221,7 +225,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
         options = entry.options
         self.options_snapshot = dict(options)
-        self.salary_keywords = list(split(options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS)))
+        self.salary_keywords = list(
+            split(options.get(OPT_INCOME_MATCH, classify.DEFAULT_SALARY_KEYWORDS))
+        )
         self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
         self._account_keys = {account_key(a) for a in self.accounts}
@@ -285,7 +291,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             async_get_clientsession(self.hass), self.config_entry.data[CONF_APPLICATION_ID], key
         )
         ir.async_delete_issue(self.hass, DOMAIN, issue_id(ISSUE_KEY_REJECTED, self.config_entry))
-        self._unsubs.append(async_track_time_change(self.hass, self.rederive, hour=0, minute=0, second=10))
+        self._unsubs.append(
+            async_track_time_change(self.hass, self.rederive, hour=0, minute=0, second=10)
+        )
         payday_entity = self.config_entry.options.get(OPT_PAYDAY_ENTITY, DEFAULT_PAYDAY_ENTITY)
         if payday_entity:
             self._unsubs.append(
@@ -301,7 +309,10 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         """Read the bank now (the bank_refresh service), at most once an hour, and
         say what happened: `read`, `skipped_hourly_limit`, `refused` (the bank or
         Enable Banking said no: rate limit, consent, key) or `error`."""
-        result: dict[str, Any] = {"entry_id": self.config_entry.entry_id, "title": self.config_entry.title}
+        result: dict[str, Any] = {
+            "entry_id": self.config_entry.entry_id,
+            "title": self.config_entry.title,
+        }
         if (last := self._last_read()) is not None:
             wait = timedelta(seconds=MIN_REFRESH_GAP_S) - (dt_util.utcnow() - last)
             if wait > timedelta(0):
@@ -407,7 +418,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         read = [moment for moment in found if moment]
         if not read or len(read) < len(found):
             return None
-        days = {lot.day for key in self._current() if (one := self._unbooked(key)) for lot in one.lots}
+        days = {
+            lot.day for key in self._current() if (one := self._unbooked(key)) for lot in one.lots
+        }
         return min(
             reads.complete_until(
                 moment,
@@ -419,7 +432,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def _unbooked(self, key: str) -> unbooked.Open | None:
         entry = self._cache.get("accounts", {}).get(key, {})
-        return unbooked.still_open(entry.get("unbooked"), entry.get("pending_out", ()), dt_util.now().date())
+        return unbooked.still_open(
+            entry.get("unbooked"), entry.get("pending_out", ()), dt_util.now().date()
+        )
 
     def _note_booked(self, started: datetime) -> None:
         """Write down the first read of a day that has a payment booked that day and made before
@@ -450,7 +465,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         if self._last_sync() is None and not self._full():
             return last + reads.READ_GAP
         # A day that is over can't be full.
-        return reads.next_read(dt_util.as_local(last), self._spread, hours=self._hours, full=self._full())
+        return reads.next_read(
+            dt_util.as_local(last), self._spread, hours=self._hours, full=self._full()
+        )
 
     def _due(self) -> bool:
         planned = self._next_read()
@@ -525,7 +542,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     complete = await self._sync_account(
                         stored, account["uid"], account_key(account), today
                     )
-                except (EnableBankingAuthError, EnableBankingKeyRejected, EnableBankingRateLimited):
+                except EnableBankingAuthError, EnableBankingKeyRejected, EnableBankingRateLimited:
                     raise  # every further call fails the same way, or spends the budget
                 except EnableBankingError as err:
                     # One closed or failing account shouldn't keep the others stale.
@@ -549,9 +566,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             )
         return None
 
-    async def _sync_account(
-        self, stored: dict[str, Any], uid: str, key: str, today: date
-    ) -> bool:
+    async def _sync_account(self, stored: dict[str, Any], uid: str, key: str, today: date) -> bool:
         assert self._client is not None
         entry = stored.setdefault(key, {})
         # Per account: one that failed for a while catches up from its own last
@@ -581,7 +596,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             stored.pop(tx_key, None)
         self._cancelled |= {f"{key}:{k}" for k in gone}
         amount, _, kind = picked or (None, None, None)
-        entry["unbooked"] = unbooked.after_read(entry.get("unbooked"), stored, amount, kind, read_at, whole=complete)
+        entry["unbooked"] = unbooked.after_read(
+            entry.get("unbooked"), stored, amount, kind, read_at, whole=complete
+        )
         entry["synced"] = True
         entry["last_ok"] = read_at.isoformat()
         entry.pop("last_ok_at", None)
@@ -596,7 +613,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         total = float(extra.get("total", 0))
         for key in self._cancelled & seen.keys():
             total -= seen.pop(key)[1]
-        counted = {a for a in self._account_keys if counting_bank(self.hass, a) == self.config_entry.entry_id}
+        counted = {
+            a
+            for a in self._account_keys
+            if counting_bank(self.hass, a) == self.config_entry.entry_id
+        }
         for account, item in self._classified():
             key = item.key
             if item.kind == "extra_income" and item.tx["d"] >= extra["since"] and key not in seen:
@@ -669,7 +690,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             return parsed.day
         try:
             day = int(float(state.state))
-        except (ValueError, OverflowError):
+        except ValueError, OverflowError:
             return fallback
         return day if 1 <= day <= 31 else fallback
 
@@ -706,7 +727,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def savings_numbers(self) -> dict[str, str]:
         """{id: account number} of the unlinked savings accounts the transfers name."""
-        return merchants.savings_numbers([tx for _, _, tx in self._checking_items()], self.savings_pattern)
+        return merchants.savings_numbers(
+            [tx for _, _, tx in self._checking_items()], self.savings_pattern
+        )
 
     def savings_choices(self) -> dict[str, str]:
         """{option value: label}: no account, the linked accounts, unlinked savings accounts."""
@@ -798,7 +821,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             ),
             key=lambda i: i.tx["d"],
         )
-        own = income.expected(self.income_rules[0], (i.tx for i in salaries), today, self.is_holiday)
+        own = income.expected(
+            self.income_rules[0], (i.tx for i in salaries), today, self.is_holiday
+        )
         # Holiday pay and an expense claim are salary by their keyword, but start no period.
         salary_days = list(own.starts) if own else []
         last = max(
@@ -828,7 +853,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         }
         currency = next((c for _, c in balances.values()), DEFAULT_CURRENCY)
         names = account_names(self.hass)
-        by_account: dict[str, list[tuple[str, classify.Classified]]] = {k: [] for k in self._account_keys}
+        by_account: dict[str, list[tuple[str, classify.Classified]]] = {
+            k: [] for k in self._account_keys
+        }
         for acc_key, item in [*pairs, *self._classified(savings=True)]:
             by_account[acc_key].append((acc_key, item))
         self._account_rows, self.keys_by_id = {}, {}
@@ -859,7 +886,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
     def pending(self) -> dict[str, Any]:
         """The payments the last read had that weren't booked, over every account."""
         accounts = self._cache.get("accounts", {})
-        found = [known for key in self._account_keys if (known := accounts.get(key, {}).get("pending"))]
+        found = [
+            known for key in self._account_keys if (known := accounts.get(key, {}).get("pending"))
+        ]
         return {
             "count": sum(one["count"] for one in found),
             "fields": sorted({name for one in found for name in one["fields"]}),
@@ -867,9 +896,15 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def balance_kinds(self) -> list[dict[str, Any]]:
         """Per account the type of balance the bank gives, and whether what isn't booked is known."""
-        states = [self._cache.get("accounts", {}).get(key, {}).get("unbooked") for key in self._by_key]
+        states = [
+            self._cache.get("accounts", {}).get(key, {}).get("unbooked") for key in self._by_key
+        ]
         return [
-            {"type": state["kind"], "unbooked_known": state["last"] is not None, "reads": len(state["reads"])}
+            {
+                "type": state["kind"],
+                "unbooked_known": state["last"] is not None,
+                "reads": len(state["reads"]),
+            }
             for state in states
             if state
         ]
@@ -880,13 +915,16 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         """One account's transactions as the cards show them, newest first."""
         return self._account_rows.get(account, [])
 
-    def transactions(self, start: date | None, end: date, *, account: str | None = None) -> list[dict[str, Any]]:
+    def transactions(
+        self, start: date | None, end: date, *, account: str | None = None
+    ) -> list[dict[str, Any]]:
         """Every account's transactions in [start, end] as the cards show them."""
         lo, hi = (start.isoformat() if start else ""), end.isoformat()
         return [
             row
             for key, rows in self._account_rows.items()
-            if not account or (self.query_accounts.get(key) or query.Account(key, key)).matches(account)
+            if not account
+            or (self.query_accounts.get(key) or query.Account(key, key)).matches(account)
             for row in rows
             if lo <= row["date"] <= hi
         ]

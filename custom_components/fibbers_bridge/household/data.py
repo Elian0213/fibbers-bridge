@@ -46,7 +46,9 @@ class FinanceData:
     config: HouseholdConfig | None = None  # None: no household entry yet, the defaults apply
     period: Period | None = None  # the household's pay period, once worked out
     holiday: Callable[[date], str | None] = _no_holiday  # the household country's holiday names
-    overrides: dict[str, str] = field(default_factory=dict)  # transaction key → category set by hand
+    overrides: dict[str, str] = field(
+        default_factory=dict
+    )  # transaction key → category set by hand
     unsub_stop: CALLBACK_TYPE | None = None
     holds: int = 0  # who asked the household to wait, see `one_update`
     waiting: bool = False  # and whether something changed meanwhile
@@ -109,7 +111,8 @@ def counting_bank(hass: HomeAssistant, account: str) -> str | None:
         (
             entry.entry_id
             for entry in bank_entries(hass)
-            if entry.disabled_by is None and account in {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []}
+            if entry.disabled_by is None
+            and account in {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []}
         ),
         None,
     )
@@ -167,7 +170,9 @@ def async_rebuild_home(hass: HomeAssistant) -> None:
     if (data := hass.data.get(FINANCE)) is None:
         return
     config = data.config or HouseholdConfig()
-    banks = sorted(data.banks.values(), key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id))
+    banks = sorted(
+        data.banks.values(), key=lambda c: (c.config_entry.created_at, c.config_entry.entry_id)
+    )
     data.home = build(
         (bank.member for bank in banks),
         config.joint_name,
@@ -196,7 +201,13 @@ def account_names(hass: HomeAssistant) -> Names:
         settings.labels(),
         settings.savings_names,
         (str(bank.config_entry.data.get(CONF_ASPSP) or "") for bank in banks),
-        (word for bank in banks for rule in bank.income_rules if rule.kind == "allowance" for word in rule.keywords),
+        (
+            word
+            for bank in banks
+            for rule in bank.income_rules
+            if rule.kind == "allowance"
+            for word in rule.keywords
+        ),
     )
 
 
@@ -231,7 +242,9 @@ def default_savings_name(hass: HomeAssistant, account: str) -> str:
     home = data.home if data else Household()
     if (linked := home.account(account)) is not None:
         return linked.label
-    numbers = (bank.savings_numbers().get(account) for bank in (data.banks.values() if data else ()))
+    numbers = (
+        bank.savings_numbers().get(account) for bank in (data.banks.values() if data else ())
+    )
     number = next((one for one in numbers if one), None)
     return savings_name(number, home.savings_name) if number else home.savings_name
 

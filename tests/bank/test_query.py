@@ -33,7 +33,9 @@ def tx(
     text: str = "",
 ) -> tuple[str, Classified]:
     key = f"{account}:{day}:{shop}:{amount}"
-    return account, Classified(key, {"d": day, "a": amount, "shop": shop, "text": text}, kind, category)
+    return account, Classified(
+        key, {"d": day, "a": amount, "shop": shop, "text": text}, kind, category
+    )
 
 
 TXS = [
@@ -163,8 +165,12 @@ def test_group_by_period() -> None:
         ("2026-12-18", 785),
     ]
     # Before the first known period there is no period key.
-    early = q.run([tx("2026-09-01", -5, "Lidl")], {"range": {"start": "2026-09-01"},
-                                                    "group_by": ["period"]}, PERIODS, RULES)
+    early = q.run(
+        [tx("2026-09-01", -5, "Lidl")],
+        {"range": {"start": "2026-09-01"}, "group_by": ["period"]},
+        PERIODS,
+        RULES,
+    )
     assert early["rows"][0]["key"] == {"period": None}
 
 
@@ -230,14 +236,38 @@ def test_group_by_limits(group_by: list) -> None:
 
 def test_month_basis_due_groups_fixed_costs_by_the_month_they_were_for() -> None:
     pairs = [
-        ("a", Classified("a:oct", {"d": "2026-09-30", "a": -10.0, "shop": "Example Shop"}, "spend", "vaste_lasten")),
-        ("a", Classified("a:nov", {"d": "2026-11-02", "a": -10.0, "shop": "Example Shop"}, "spend", "vaste_lasten")),
-        ("a", Classified("a:x", {"d": "2026-11-05", "a": -5.0, "shop": "Example Shop"}, "spend", "hobby")),
+        (
+            "a",
+            Classified(
+                "a:oct",
+                {"d": "2026-09-30", "a": -10.0, "shop": "Example Shop"},
+                "spend",
+                "vaste_lasten",
+            ),
+        ),
+        (
+            "a",
+            Classified(
+                "a:nov",
+                {"d": "2026-11-02", "a": -10.0, "shop": "Example Shop"},
+                "spend",
+                "vaste_lasten",
+            ),
+        ),
+        (
+            "a",
+            Classified(
+                "a:x", {"d": "2026-11-05", "a": -5.0, "shop": "Example Shop"}, "spend", "hobby"
+            ),
+        ),
     ]
     rules = q.QueryRules(date(2026, 12, 20), due_months={"a:oct": "2026-10", "a:nov": "2026-11"})
     spec = {"range": {"start": "2026-09-01"}, "group_by": ["month"], "order": "key"}
     paid = q.run(pairs, spec, [], rules)
-    assert [(r["key"]["month"], r["total"]) for r in paid["rows"]] == [("2026-09", 10), ("2026-11", 15)]
+    assert [(r["key"]["month"], r["total"]) for r in paid["rows"]] == [
+        ("2026-09", 10),
+        ("2026-11", 15),
+    ]
     due = q.run(pairs, {**spec, "month_basis": "due"}, [], rules)
     assert [(r["key"]["month"], r["total"]) for r in due["rows"]] == [
         ("2026-10", 10),
@@ -249,14 +279,31 @@ def test_savings_saved_sign_and_filled_months() -> None:
     """Deposits into savings come out positive with `sign: saved`, and months
     without a transfer are there with 0."""
     pairs = [
-        ("a", Classified("a:1", {"d": "2026-09-25", "a": -100.0, "shop": "Savings"}, "savings", None)),
-        ("a", Classified("a:2", {"d": "2026-11-25", "a": -150.0, "shop": "Savings"}, "savings", None)),
-        ("a", Classified("a:3", {"d": "2026-11-28", "a": 20.0, "shop": "Savings"}, "savings", None)),
+        (
+            "a",
+            Classified("a:1", {"d": "2026-09-25", "a": -100.0, "shop": "Savings"}, "savings", None),
+        ),
+        (
+            "a",
+            Classified("a:2", {"d": "2026-11-25", "a": -150.0, "shop": "Savings"}, "savings", None),
+        ),
+        (
+            "a",
+            Classified("a:3", {"d": "2026-11-28", "a": 20.0, "shop": "Savings"}, "savings", None),
+        ),
     ]
     rules = q.QueryRules(date(2026, 12, 20))
-    spec = {"range": {"start": "2026-09-01"}, "kinds": ["savings"], "group_by": ["month"], "order": "key"}
+    spec = {
+        "range": {"start": "2026-09-01"},
+        "kinds": ["savings"],
+        "group_by": ["month"],
+        "order": "key",
+    }
     flow = q.run(pairs, spec, [], rules)
-    assert [(r["key"]["month"], r["total"]) for r in flow["rows"]] == [("2026-09", -100), ("2026-11", -130)]
+    assert [(r["key"]["month"], r["total"]) for r in flow["rows"]] == [
+        ("2026-09", -100),
+        ("2026-11", -130),
+    ]
     saved = q.run(pairs, {**spec, "sign": "saved", "fill": True}, [], rules)
     assert [(r["key"]["month"], r["total"], r["count"]) for r in saved["rows"]] == [
         ("2026-09", 100, 1),
@@ -269,11 +316,21 @@ def test_savings_saved_sign_and_filled_months() -> None:
 
 def test_fill_with_a_second_dimension_and_periods() -> None:
     pairs = [
-        ("a", Classified("a:1", {"d": "2026-11-26", "a": -10.0, "shop": "Example Shop"}, "spend", "hobby")),
+        (
+            "a",
+            Classified(
+                "a:1", {"d": "2026-11-26", "a": -10.0, "shop": "Example Shop"}, "spend", "hobby"
+            ),
+        ),
     ]
     periods = [(date(2026, 10, 23), date(2026, 11, 24)), (date(2026, 11, 25), date(2026, 12, 20))]
     rules = q.QueryRules(date(2026, 12, 20))
-    spec = {"range": {"start": "2026-10-23"}, "group_by": ["period", "category"], "order": "key", "fill": True}
+    spec = {
+        "range": {"start": "2026-10-23"},
+        "group_by": ["period", "category"],
+        "order": "key",
+        "fill": True,
+    }
     result = q.run(pairs, spec, periods, rules)
     assert [(r["key"]["period"], r["key"]["category"], r["total"]) for r in result["rows"]] == [
         ("2026-10-23", "hobby", 0),

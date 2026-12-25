@@ -17,7 +17,9 @@ USE_CALCULATED_AMOUNT = "use_calculated_amount"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: HouseholdConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: HouseholdConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     async_add_entities([UseCalculatedAmountButton(entry.runtime_data)])
 

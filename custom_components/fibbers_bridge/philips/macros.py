@@ -148,9 +148,7 @@ async def run_macro(
         )
     resolved = _validate_args(macro.get("args") or {}, args or {})
     steps = _resolve(macro.get("steps") or [], resolved)
-    result = await remote.send_keys(
-        hass, source, steps, anchor=macro.get("anchor") == "home"
-    )
+    result = await remote.send_keys(hass, source, steps, anchor=macro.get("anchor") == "home")
     result["macro"] = name
     result["note"] = "Sent — the TV cannot report whether it took effect."
     return result

@@ -16,7 +16,9 @@ from . import sample_household as sample
 from .conftest import add_subentry, setup
 from .household_data import raw
 
-EXAMPLES = json.loads((Path(__file__).parent / "data" / "set_aside.json").read_text(encoding="utf-8"))
+EXAMPLES = json.loads(
+    (Path(__file__).parent / "data" / "set_aside.json").read_text(encoding="utf-8")
+)
 CASES = [name for name in EXAMPLES if name != "note"]
 NUMBER = "B11112222"
 BUFFER = savings_key(NUMBER)
@@ -40,7 +42,13 @@ async def start(hass: HomeAssistant, pem: str, client: Any, freezer, amount: flo
 
 
 async def set_aside(hass: HomeAssistant, purpose: str = "rent", **data: Any) -> None:
-    await add_subentry(hass, "savings_account", "Buffer", account=BUFFER, **{"for": purpose, **NOTHING_THEN, **data})
+    await add_subentry(
+        hass,
+        "savings_account",
+        "Buffer",
+        account=BUFFER,
+        **{"for": purpose, **NOTHING_THEN, **data},
+    )
 
 
 def attributes(hass: HomeAssistant, name: str = "day_budget") -> dict[str, Any]:
@@ -52,15 +60,23 @@ def lines(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
 
 
 def moves(hass: HomeAssistant) -> list[dict[str, Any]]:
-    return [{k: v for k, v in one.items() if k != "entity"} for one in attributes(hass, "savings")["moves"]]
+    return [
+        {k: v for k, v in one.items() if k != "entity"}
+        for one in attributes(hass, "savings")["moves"]
+    ]
 
 
 @pytest.mark.parametrize("name", CASES)
-async def test_without_the_setting(hass: HomeAssistant, pem: str, fake_client, freezer, name: str) -> None:
+async def test_without_the_setting(
+    hass: HomeAssistant, pem: str, fake_client, freezer, name: str
+) -> None:
     case = EXAMPLES[name]
     await start(hass, pem, fake_client, freezer, case["in_buffer"])
     now, expected = attributes(hass), case["without_the_setting"]
-    assert (now["calculation"]["remaining"], now["today"]["budget"]) == (expected["remaining"], expected["budget_per_day"])
+    assert (now["calculation"]["remaining"], now["today"]["budget"]) == (
+        expected["remaining"],
+        expected["budget_per_day"],
+    )
     assert "set_aside" not in lines(hass)
     assert lines(hass).get("own_accounts", {"done": 0})["done"] == -case["in_buffer"]
 
@@ -78,12 +94,21 @@ async def test_the_examples(hass: HomeAssistant, pem: str, fake_client, freezer,
     if case["in_buffer"]:
         line = lines(hass)["set_aside"]
         assert {key: line[key] for key in expected} == expected
-        assert (line["section"], line["name"], line["for"], line["expected_on"]) == ("out", "Buffer", "rent", "2031-03-07")
+        assert (line["section"], line["name"], line["for"], line["expected_on"]) == (
+            "out",
+            "Buffer",
+            "rent",
+            "2031-03-07",
+        )
     else:
         assert "set_aside" not in lines(hass)  # nothing done, nothing expected
     assert "own_accounts" not in lines(hass)
     # It adds up to the cent.
     found = now["calculation"]
     assert round(sum(line["amount"] for line in found["lines"]), 2) == found["remaining"]
-    ready = [row["set_aside"] and row["set_aside"]["amount"] for row in now["fixed_costs_due"] if row["group"] == "rent"]
+    ready = [
+        row["set_aside"] and row["set_aside"]["amount"]
+        for row in now["fixed_costs_due"]
+        if row["group"] == "rent"
+    ]
     assert sum(amount or 0 for amount in ready) == case["covered"]

@@ -142,9 +142,7 @@ def collect_nodes(structure: Any, _depth: int = 0) -> list[dict[str, Any]]:
     return found
 
 
-def summarise(
-    results: dict[str, dict[str, Any]], node_count: int
-) -> tuple[bool, str]:
+def summarise(results: dict[str, dict[str, Any]], node_count: int) -> tuple[bool, str]:
     """Reduce the raw probe into (settings_available, one-sentence verdict)."""
     settings = results.get(SETTINGS_PATH, {})
     verdict = settings.get("verdict")
@@ -213,11 +211,7 @@ async def _probe_one(source: AmbilightSource, endpoint: Endpoint) -> dict[str, A
 
     # Large bodies are trimmed after their node ids are read, not here.
     content_type = result["content_type"] or ""
-    if (
-        response.status_code == 200
-        and "json" in content_type
-        and len(body) <= _MAX_JSON_BYTES
-    ):
+    if response.status_code == 200 and "json" in content_type and len(body) <= _MAX_JSON_BYTES:
         try:
             result["json"] = response.json()
         except ValueError:

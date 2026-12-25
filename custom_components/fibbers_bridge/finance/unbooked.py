@@ -20,9 +20,13 @@ from .kinds import money
 
 KEEP_DAYS = 14  # how long a read counts for the fixed number
 SEEN_DAYS = 3  # on how many days that are over it has to come out the same
-KNOWN_DAYS = 21  # the payments remembered to see what a read brought: more than KEEP_DAYS and a late booking
+KNOWN_DAYS = (
+    21  # the payments remembered to see what a read brought: more than KEEP_DAYS and a late booking
+)
 STUCK_DAYS = 7  # a payment that isn't booked by then is something else
-FIRST_READ_BY = time(12)  # what a first read before this finds gone was mostly spent the evening before
+FIRST_READ_BY = time(
+    12
+)  # what a first read before this finds gone was mostly spent the evening before
 MIRROR_DAYS = 3  # both sides of a transfer are in within these
 
 State = dict[str, Any]  # one account's, as stored
@@ -57,11 +61,15 @@ class Spending:
     held: float = 0.0  # off the balance for a bill or savings the plan still counts as to come
     known: bool = False  # whether any account's is
     taken: tuple[tuple[str, float], ...] = ()  # what `held` adds up: (account, amount)
-    arrived: tuple[tuple[str, float], ...] = ()  # left one own account and is in the balance of this one
+    arrived: tuple[
+        tuple[str, float], ...
+    ] = ()  # left one own account and is in the balance of this one
     aside: float = 0.0  # left for the account set aside for fixed costs
 
     def on(self, day: date | None) -> float:
-        return money(sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day))
+        return money(
+            sum(lot.amount for lots in self.lots.values() for lot in lots if lot.day == day)
+        )
 
     def days(self) -> dict[date, float]:
         return {lot.day: self.on(lot.day) for lots in self.lots.values() for lot in lots if lot.day}
@@ -83,6 +91,7 @@ def _made_by(tx: Mapping[str, Any], moment: datetime) -> bool | None:
 def _take(lots: list[dict[str, Any]], amount: float, made: Mapping[str, Any] | None = None) -> None:
     """Take `amount` out of the lots: the one of that amount, else from the read that first
     could see it on."""
+
     def rank(lot: dict[str, Any]) -> tuple[bool, bool, str]:
         seen = made is None or _made_by(made, datetime.fromisoformat(lot["seen"])) is not False
         return not (seen and lot["amount"] == amount), not seen, lot["seen"]
@@ -132,7 +141,11 @@ def after_read(
     came: list[tuple[Mapping[str, Any], float]] = []
     fixed_before = state["fixed"]
     if (before := state["rows"]) is not None:
-        came = [(rows[key], money(a - before.get(key, 0))) for key, a in known.items() if a != before.get(key)]
+        came = [
+            (rows[key], money(a - before.get(key, 0)))
+            for key, a in known.items()
+            if a != before.get(key)
+        ]
         gone = sum(a for key, a in before.items() if key not in rows)
         # Older history that came or went was there at every read.
         shift = money(total - state["total"] - sum(a for _, a in came) + gone)
@@ -140,13 +153,22 @@ def after_read(
         for read in reads:
             made = [(_made_by(tx, datetime.fromisoformat(read["at"])), a) for tx, a in came]
             if all(earlier is not None for earlier, _ in made):
-                kept.append({**read, "gap": money(read["gap"] - shift - sum(a for earlier, a in made if earlier))})
+                kept.append(
+                    {
+                        **read,
+                        "gap": money(
+                            read["gap"] - shift - sum(a for earlier, a in made if earlier)
+                        ),
+                    }
+                )
         reads = kept
         fixed_before = None if fixed_before is None else money(fixed_before - shift)
     last = datetime.fromisoformat(state["last"]) if state["last"] else None
     for tx, amount in came:
         by_then = last is not None and _made_by(tx, last)
-        if amount < 0 and (by_then or (by_then is None and any(lot["amount"] == -amount for lot in lots))):
+        if amount < 0 and (
+            by_then or (by_then is None and any(lot["amount"] == -amount for lot in lots))
+        ):
             _take(lots, -amount, tx)
 
     oldest = (now - timedelta(days=KEEP_DAYS)).date().isoformat()
@@ -178,7 +200,9 @@ def after_read(
     return {**out, "reads": reads, "fixed": fixed, "lots": lots}
 
 
-def still_open(state: Mapping[str, Any] | None, pending: Iterable[float], today: date) -> Open | None:
+def still_open(
+    state: Mapping[str, Any] | None, pending: Iterable[float], today: date
+) -> Open | None:
     """What the last read left unbooked; None when that isn't known."""
     if not state or state["fixed"] is None:
         return None
@@ -187,7 +211,10 @@ def still_open(state: Mapping[str, Any] | None, pending: Iterable[float], today:
     stuck = (today - timedelta(days=STUCK_DAYS)).isoformat()
     if state["last"] is None or any(lot["seen"][:10] < stuck for lot in state["lots"]):
         return None
-    lots = tuple(Lot(lot["amount"], date.fromisoformat(lot["day"]) if lot["day"] else None) for lot in state["lots"])
+    lots = tuple(
+        Lot(lot["amount"], date.fromisoformat(lot["day"]) if lot["day"] else None)
+        for lot in state["lots"]
+    )
     return Open(lots, tuple(pending))
 
 
@@ -206,11 +233,16 @@ def _without(lots: tuple[Lot, ...], amount: float) -> tuple[Lot, ...]:
     return tuple(reversed(left))
 
 
-Expected = tuple[str | None, float]  # (the account it leaves, None when that isn't known; the amount)
+Expected = tuple[
+    str | None, float
+]  # (the account it leaves, None when that isn't known; the amount)
 
 
 def _held(
-    open_: Mapping[str, Open], lots: Mapping[str, tuple[Lot, ...]], expected: Iterable[Expected], own_first: bool
+    open_: Mapping[str, Open],
+    lots: Mapping[str, tuple[Lot, ...]],
+    expected: Iterable[Expected],
+    own_first: bool,
 ) -> tuple[dict[str, tuple[Lot, ...]], tuple[tuple[str, float], ...]]:
     """The lots without what was taken for `expected`, and what that was, as (account, amount)."""
     left, taken = dict(lots), []
@@ -260,9 +292,16 @@ def spending(
     room, amounts = aside
     gone = 0.0
     for amount in amounts:
-        at = next((key for key, found in lots.items() if any(lot.amount == amount for lot in found)), None)
+        at = next(
+            (key for key, found in lots.items() if any(lot.amount == amount for lot in found)), None
+        )
         if at is not None and money(gone + amount) <= room:
             lots[at], gone = _without(lots[at], amount), money(gone + amount)
     return Spending(
-        {key: found for key, found in lots.items() if found}, total(taken), bool(open_), taken, tuple(arrived), gone
+        {key: found for key, found in lots.items() if found},
+        total(taken),
+        bool(open_),
+        taken,
+        tuple(arrived),
+        gone,
     )

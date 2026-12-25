@@ -73,13 +73,19 @@ def test_the_31st_booked_on_the_1st() -> None:
 
 def test_a_date_of_the_bank_goes_first_unless_it_is_the_booking_date_again() -> None:
     text = "21-12-2030 14:32 Apple Pay"
-    assert _made(text, transaction_date="2030-12-20") == ("2030-12-20", None)  # not the time of the 21st
+    assert _made(text, transaction_date="2030-12-20") == (
+        "2030-12-20",
+        None,
+    )  # not the time of the 21st
     assert _made(text, transaction_date="2030-12-21") == ("2030-12-21", "14:32")
     assert _made(text, transaction_date=BOOKED) == ("2030-12-21", "14:32")
     assert _made(text, transaction_date="2030-12-20T08:15:00") == ("2030-12-20", "08:15")
     assert _made(text, transaction_datetime="2030-12-23T00:00:00") == ("2030-12-21", "14:32")
     assert _made("", transaction_datetime="2030-12-23T08:15:00") == ("2030-12-23", "08:15")
-    assert _made("", booking_datetime="2030-12-23T03:00:00", value_date="2030-12-22") == (None, None)
+    assert _made("", booking_datetime="2030-12-23T03:00:00", value_date="2030-12-22") == (
+        None,
+        None,
+    )
     assert _made("", transaction_date="2030-12-24") == (None, None)
 
 
@@ -110,7 +116,9 @@ def _database(path: Path, rows: list[tuple[Any, ...]]) -> sqlite3.Connection:
     for step in MIGRATIONS[:5]:
         for sql in step:
             conn.execute(sql)
-    conn.executemany(f"INSERT INTO transactions ({', '.join(OLD)}) VALUES ({', '.join('?' * len(OLD))})", rows)
+    conn.executemany(
+        f"INSERT INTO transactions ({', '.join(OLD)}) VALUES ({', '.join('?' * len(OLD))})", rows
+    )
     conn.execute("INSERT INTO budget_basis VALUES ('kept with the booking dates')")
     conn.execute("PRAGMA user_version = 5")
     conn.commit()
@@ -118,7 +126,12 @@ def _database(path: Path, rows: list[tuple[Any, ...]]) -> sqlite3.Connection:
 
 
 def _all(conn: sqlite3.Connection) -> list[tuple[Any, ...]]:
-    return [tuple(row) for row in conn.execute("SELECT account, key, date, amount, made, time FROM transactions ORDER BY account, key")]
+    return [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT account, key, date, amount, made, time FROM transactions ORDER BY account, key"
+        )
+    ]
 
 
 def test_the_stored_descriptions_are_read_again(tmp_path: Path) -> None:
@@ -132,7 +145,10 @@ def test_the_stored_descriptions_are_read_again(tmp_path: Path) -> None:
         ("b", "id:1", "2030-12-23", 40.05, None, None),
     ]
     assert _all(conn) == after
-    assert tuple(conn.execute("SELECT COUNT(*), SUM(amount) FROM transactions").fetchone()) == (count, total)
+    assert tuple(conn.execute("SELECT COUNT(*), SUM(amount) FROM transactions").fetchone()) == (
+        count,
+        total,
+    )
     # The budgets kept with the other dates are worked out once more.
     assert conn.execute("SELECT COUNT(*) FROM budget_basis").fetchone()[0] == 0
     migrate(conn)
@@ -150,7 +166,9 @@ def test_a_migration_that_fails_changes_nothing(tmp_path: Path, monkeypatch) -> 
         raise RuntimeError("halfway")
 
     steps: tuple[str | Callable[[sqlite3.Connection], None], ...] = (*MIGRATIONS[5], broken)
-    monkeypatch.setattr("custom_components.fibbers_bridge.bank.store.MIGRATIONS", (*MIGRATIONS[:5], steps))
+    monkeypatch.setattr(
+        "custom_components.fibbers_bridge.bank.store.MIGRATIONS", (*MIGRATIONS[:5], steps)
+    )
     with pytest.raises(RuntimeError):
         migrate(conn)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
@@ -160,13 +178,18 @@ def test_a_migration_that_fails_changes_nothing(tmp_path: Path, monkeypatch) -> 
 
 
 def test_five_thousand_payments_are_read_again_quickly(tmp_path: Path) -> None:
-    rows = [("a", f"id:{n}", BOOKED, -n / 100, "Example Shop", STORED[n % 4][5], None) for n in range(5000)]
+    rows = [
+        ("a", f"id:{n}", BOOKED, -n / 100, "Example Shop", STORED[n % 4][5], None)
+        for n in range(5000)
+    ]
     conn = _database(tmp_path / "db", rows)
     before = tuple(conn.execute("SELECT COUNT(*), SUM(amount) FROM transactions").fetchone())
     started = time.perf_counter()
     migrate(conn)
     assert time.perf_counter() - started < 5
-    assert tuple(conn.execute("SELECT COUNT(*), SUM(amount) FROM transactions").fetchone()) == before
+    assert (
+        tuple(conn.execute("SELECT COUNT(*), SUM(amount) FROM transactions").fetchone()) == before
+    )
     conn.close()
 
 
@@ -176,7 +199,9 @@ async def test_reading_the_week_again_adds_a_date_not_a_payment(tmp_path: Path) 
     del payment["entry_reference"]
     rows, _ = read_batch([payment])
     (key,) = rows
-    conn = _database(tmp_path / "db", [("a", key, BOOKED, -12.5, "Example Shop", rows[key]["text"], None)])
+    conn = _database(
+        tmp_path / "db", [("a", key, BOOKED, -12.5, "Example Shop", rows[key]["text"], None)]
+    )
     conn.close()
     store = TransactionStore(str(tmp_path / "db"))
     await store.async_open()
@@ -184,5 +209,9 @@ async def test_reading_the_week_again_adds_a_date_not_a_payment(tmp_path: Path) 
     await store.async_apply("a", rows)
     stored = (await store.async_load(["a"]))["a"]
     assert list(stored) == [key]
-    assert (stored[key]["d"], stored[key]["made"], stored[key]["t"]) == (BOOKED, "2030-12-21", "14:32")
+    assert (stored[key]["d"], stored[key]["made"], stored[key]["t"]) == (
+        BOOKED,
+        "2030-12-21",
+        "14:32",
+    )
     await store.async_close()

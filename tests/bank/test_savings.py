@@ -15,9 +15,7 @@ from custom_components.fibbers_bridge.finance.periods import Pace, pace as spend
 
 from . import household_data as data
 
-FLOWS = sorted(
-    (date.fromisoformat(tx["d"]), tx["a"]) for tx in data.rows("uid-savings").values()
-)
+FLOWS = sorted((date.fromisoformat(tx["d"]), tx["a"]) for tx in data.rows("uid-savings").values())
 GOAL = sv.Goal(8000, date(2027, 6, 25))
 # Person A's paydays from the next one up to and including the goal date.
 PAYDAYS = [date(2027, m, d) for m, d in ((1, 25), (2, 25), (3, 25), (4, 23), (5, 25), (6, 25))]
@@ -61,17 +59,25 @@ def test_pace_to_the_goal() -> None:
     }
     assert sv.pace(None, 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)["goal"] is None
     reached = sv.pace(sv.Goal(4000, GOAL.day), 5000, FLOWS, PAYDAYS, date(2026, 12, 18), data.TODAY)
-    assert (reached["needed_per_payday"], reached["shortfall"], reached["needed_this_period"]) == (0, 0, 0)
+    assert (reached["needed_per_payday"], reached["shortfall"], reached["needed_this_period"]) == (
+        0,
+        0,
+        0,
+    )
 
 
 @pytest.mark.parametrize("saved", [0.0, 200.0, 500.0, 900.0, -300.0])
 @pytest.mark.parametrize("paydays_left", [0, 1, 5])
-def test_this_period_and_the_paydays_after_it_add_up_to_what_is_missing(saved: float, paydays_left: int) -> None:
+def test_this_period_and_the_paydays_after_it_add_up_to_what_is_missing(
+    saved: float, paydays_left: int
+) -> None:
     """Nothing, a part, all or more than this period's share saved, or money taken out."""
     start = date(2026, 12, 18)
     paydays = [date(2027, month, 25) for month in range(1, paydays_left + 1)]
     balance = 7000 + saved
-    pace = sv.pace(sv.Goal(10_000, date(2027, 5, 25)), balance, [(start, saved)], paydays, start, data.TODAY)
+    pace = sv.pace(
+        sv.Goal(10_000, date(2027, 5, 25)), balance, [(start, saved)], paydays, start, data.TODAY
+    )
     planned = pace["needed_this_period"] + paydays_left * pace["needed_per_payday"]
     assert planned == pytest.approx(3000 - saved, abs=0.01 * max(1, paydays_left))
     if paydays_left == 5:  # 500 for this period and each payday
@@ -117,7 +123,11 @@ def _check(pace: dict, balance: float) -> None:
 def test_the_projection_adds_the_average_once_per_payday() -> None:
     # Jun to Oct 1,200 each and Nov 1,900: 7,900 over six months; December doesn't count.
     flows = [(date(2026, m, 25), 1200.0) for m in range(6, 11)]
-    flows += [(date(2026, 11, 25), 1900.0), (date(2026, 12, 18), 2400.0), (date(2025, 3, 1), 2100.0)]
+    flows += [
+        (date(2026, 11, 25), 1900.0),
+        (date(2026, 12, 18), 2400.0),
+        (date(2025, 3, 1), 2100.0),
+    ]
     paydays = [date(2027, m, 25) for m in range(1, 6)]
     goal = sv.Goal(25000, date(2027, 5, 25))
     pace = sv.pace(goal, 12400, sorted(flows), paydays, date(2026, 12, 18), data.TODAY)
@@ -152,7 +162,9 @@ def test_the_most_a_day_can_cost() -> None:
 
 
 def test_what_to_keep_to_is_the_lower_of_the_goal_and_today() -> None:
-    examples = json.loads((Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8"))
+    examples = json.loads(
+        (Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8")
+    )
     expected = examples["outlook"]
     now = sv.Standing(sv.Goal(12_000, date(2031, 9, 30)), 7450, 250, 7)
 
@@ -235,7 +247,11 @@ def test_what_this_period_put_in_is_one_line() -> None:
     def done(*flows: tuple[int, float]) -> list[dict]:
         moved = [(date(2026, 12, day), amount) for day, amount in flows]
         now = replace(NOW, saved=sum(amount for _, amount in flows))
-        return [move for move in sv.moves(now, 0, start, [(date(2026, 12, 1), 900.0), *moved], [], start) if move["done"]]
+        return [
+            move
+            for move in sv.moves(now, 0, start, [(date(2026, 12, 1), 900.0), *moved], [], start)
+            if move["done"]
+        ]
 
     row = {"date": "2026-12-19", "amount": 350, "done": True, "after": 9000, "taken_out": 0}
     assert done((18, 100), (19, 250)) == [row]

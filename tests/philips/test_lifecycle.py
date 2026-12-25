@@ -18,7 +18,9 @@ async def test_unload_closes_the_client(hass: HomeAssistant) -> None:
     client.aclose = AsyncMock()
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "192.0.2.10"})
     entry.add_to_hass(hass)
-    with patch("custom_components.fibbers_bridge.philips.ambilight._build_client", return_value=client):
+    with patch(
+        "custom_components.fibbers_bridge.philips.ambilight._build_client", return_value=client
+    ):
         assert await hass.config_entries.async_setup(entry.entry_id)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED

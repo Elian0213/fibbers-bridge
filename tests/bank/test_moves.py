@@ -12,7 +12,9 @@ import pytest
 from custom_components.fibbers_bridge.finance import moves
 from custom_components.fibbers_bridge.finance.moves import Expected, Short
 
-EXAMPLES = json.loads((Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8"))
+EXAMPLES = json.loads(
+    (Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8")
+)
 TODAY, LAST = date(2031, 3, 3), date(2031, 3, 20)
 
 
@@ -20,7 +22,9 @@ def d(day: int) -> date:
     return date(2031, 3, day)
 
 
-def short(balance: float, out: list[tuple[int, float]], into: list[tuple[int, float]] = ()) -> Short | None:
+def short(
+    balance: float, out: list[tuple[int, float]], into: list[tuple[int, float]] = ()
+) -> Short | None:
     """The one account "Joint", with (day, amount) of what goes out and comes in."""
     found = moves.short(
         {"Joint": balance},
@@ -36,7 +40,9 @@ def row(day: str, amount: float = 600, done: bool = False) -> dict[str, Any]:
     return {"date": day, "amount": amount, "done": done, "after": 0}
 
 
-@pytest.mark.parametrize(("change", "answer"), [({}, "moves"), ({"Robin": 10}, "moves_when_robin_has_10")])
+@pytest.mark.parametrize(
+    ("change", "answer"), [({}, "moves"), ({"Robin": 10}, "moves_when_robin_has_10")]
+)
 def test_the_examples(change: dict[str, float], answer: str) -> None:
     home = EXAMPLES["household"]
 
@@ -53,7 +59,10 @@ def test_the_examples(change: dict[str, float], answer: str) -> None:
     plan = [{**one, "done": False} for one in EXAMPLES["savings"]["plan"]]
     lowest = {one["account"]: one["lowest"] for one in EXAMPLES[answer] if "lowest" in one}
     assert {one.account: one.lowest for one in found} == lowest
-    expected = [{**{k: v for k, v in one.items() if k != "lowest"}, "from": None} for one in EXAMPLES[answer]]
+    expected = [
+        {**{k: v for k, v in one.items() if k != "lowest"}, "from": None}
+        for one in EXAMPLES[answer]
+    ]
     assert moves.upcoming(plan, found) == expected
 
 
@@ -62,7 +71,9 @@ def test_an_account_that_ends_on_zero_is_not_short() -> None:
     assert short(100, [(5, 60), (9, 40.01)]) == Short("Joint", d(8), -0.01)
 
 
-@pytest.mark.parametrize(("lowest", "amount"), [(-0.01, 10), (-10, 10), (-10.01, 20), (-99.99, 100), (-300, 300)])
+@pytest.mark.parametrize(
+    ("lowest", "amount"), [(-0.01, 10), (-10, 10), (-10.01, 20), (-99.99, 100), (-300, 300)]
+)
 def test_the_amount_is_a_whole_ten_up(lowest: float, amount: int) -> None:
     assert Short("Joint", TODAY, lowest).amount == amount
 
@@ -111,11 +122,16 @@ def test_what_left_the_balance_already_is_not_expected_again() -> None:
 
 def test_on_one_day_the_account_comes_first() -> None:
     found = moves.upcoming([row("2031-03-07", 350)], [Short("Joint", d(7), -5)])
-    assert [(one["date"], one["to"]) for one in found] == [("2031-03-07", "account"), ("2031-03-07", "savings")]
+    assert [(one["date"], one["to"]) for one in found] == [
+        ("2031-03-07", "account"),
+        ("2031-03-07", "savings"),
+    ]
 
 
 def test_what_is_done_is_no_move_and_without_a_goal_only_the_accounts_are() -> None:
-    assert [one["date"] for one in moves.upcoming([row("2031-02-26", done=True), row("2031-03-07")], [])] == ["2031-03-07"]
+    assert [
+        one["date"] for one in moves.upcoming([row("2031-02-26", done=True), row("2031-03-07")], [])
+    ] == ["2031-03-07"]
     assert [one["to"] for one in moves.upcoming([], [Short("Joint", d(7), -5)])] == ["account"]
     assert moves.upcoming([], []) == []
 
@@ -124,14 +140,24 @@ def test_an_account_that_runs_short_never_drops_off() -> None:
     plan = [row(f"2031-03-{day:02d}") for day in (4, 5, 6, 7, 8)]
     late = [Short("Sam", d(18), -5), Short("Joint", d(19), -5)]
     found = moves.upcoming(plan, late)
-    assert [(one["date"][-2:], one["account"]) for one in found] == [("04", None), ("05", None), ("18", "Sam"), ("19", "Joint")]
+    assert [(one["date"][-2:], one["account"]) for one in found] == [
+        ("04", None),
+        ("05", None),
+        ("18", "Sam"),
+        ("19", "Joint"),
+    ]
     # More of them than the limit: all of them, and no savings.
     many = [Short(str(n), d(10 + n), -5) for n in range(5)]
     assert [one["account"] for one in moves.upcoming(plan, many)] == ["0", "1", "2", "3", "4"]
 
 
 def test_what_is_ready_goes_back_the_day_before_as_one_move() -> None:
-    ready = [Expected("Joint", d(7), 422.5), Expected("Joint", d(7), 77.5), Expected("Sam", d(7), 5), Expected(None, d(7), 9)]
+    ready = [
+        Expected("Joint", d(7), 422.5),
+        Expected("Joint", d(7), 77.5),
+        Expected("Sam", d(7), 5),
+        Expected(None, d(7), 9),
+    ]
     assert moves.set_aside(ready, TODAY) == [Expected("Joint", d(6), 500), Expected("Sam", d(6), 5)]
     # Never before today: a late one and tomorrow's are both today's.
     late = [Expected("Joint", d(1), 10), Expected("Joint", d(4), 20), Expected("Joint", d(9), 0)]

@@ -68,7 +68,11 @@ async def test_fired_service_runs_as_the_caller(hass: HomeAssistant, hass_admin_
     await hass.services.async_call(
         DOMAIN,
         "probe_fire",
-        {"notebook": notebook, "kind": "service", "stimulus": {"domain": "test", "service": "record"}},
+        {
+            "notebook": notebook,
+            "kind": "service",
+            "stimulus": {"domain": "test", "service": "record"},
+        },
         blocking=True,
         return_response=True,
         context=Context(user_id=hass_admin_user.id),

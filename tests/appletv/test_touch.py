@@ -40,10 +40,7 @@ async def test_queued_holds_coalesce_to_the_latest_position() -> None:
     lane, tv = TouchLane(), _FakeTouch()
     await lane.touch(tv.send, "press", 0, 500)
     tv.gate = asyncio.Event()
-    tasks = [
-        asyncio.create_task(lane.touch(tv.send, "hold", x, 500))
-        for x in (100, 200, 300, 400)
-    ]
+    tasks = [asyncio.create_task(lane.touch(tv.send, "hold", x, 500)) for x in (100, 200, 300, 400)]
     await asyncio.sleep(0)
     tv.gate.set()
     await asyncio.gather(*tasks)

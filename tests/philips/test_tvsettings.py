@@ -32,7 +32,12 @@ STRUCTURE = {
                                 "node_id": 320,
                                 "type": "LIST_NODE",
                                 "context": "ambilight_follow_video",
-                                "data": {"enums": [{"enum_id": 1, "string_id": "s1"}, {"enum_id": 2, "string_id": "s2"}]},
+                                "data": {
+                                    "enums": [
+                                        {"enum_id": 1, "string_id": "s1"},
+                                        {"enum_id": 2, "string_id": "s2"},
+                                    ]
+                                },
                             },
                             {
                                 "node_id": 700,
@@ -40,11 +45,41 @@ STRUCTURE = {
                                 "context": "ambilight_advanced",
                                 "data": {
                                     "nodes": [
-                                        {"node_id": 710, "type": "SLIDER_NODE", "context": "ambilight_brightness", "string_id": "BRI", "data": {"slider_data": {"min": 0, "max": 100, "step": 5}}},
-                                        {"node_id": 720, "type": "SLIDER_NODE", "context": "ambilight_saturation", "data": {"slider_data": {"min": 0, "max": 100, "step": 1}}},
-                                        {"node_id": 730, "type": "WALL_COLOR_NODE", "context": "ambilight_wall_color", "data": {"colors": [16711680, 65280]}},
-                                        {"node_id": 800, "type": "MULTIPLE_SLIDER", "context": "ambisleep_curve", "data": {"sliders": [{"slider_id": "a"}]}},
-                                        {"node_id": 999, "type": "WEIRD_NODE", "context": "mystery", "data": {}},
+                                        {
+                                            "node_id": 710,
+                                            "type": "SLIDER_NODE",
+                                            "context": "ambilight_brightness",
+                                            "string_id": "BRI",
+                                            "data": {
+                                                "slider_data": {"min": 0, "max": 100, "step": 5}
+                                            },
+                                        },
+                                        {
+                                            "node_id": 720,
+                                            "type": "SLIDER_NODE",
+                                            "context": "ambilight_saturation",
+                                            "data": {
+                                                "slider_data": {"min": 0, "max": 100, "step": 1}
+                                            },
+                                        },
+                                        {
+                                            "node_id": 730,
+                                            "type": "WALL_COLOR_NODE",
+                                            "context": "ambilight_wall_color",
+                                            "data": {"colors": [16711680, 65280]},
+                                        },
+                                        {
+                                            "node_id": 800,
+                                            "type": "MULTIPLE_SLIDER",
+                                            "context": "ambisleep_curve",
+                                            "data": {"sliders": [{"slider_id": "a"}]},
+                                        },
+                                        {
+                                            "node_id": 999,
+                                            "type": "WEIRD_NODE",
+                                            "context": "mystery",
+                                            "data": {},
+                                        },
                                     ]
                                 },
                             },
@@ -58,9 +93,30 @@ STRUCTURE = {
 
 # Normalised current entries, as parse_current produces them (720 absent).
 CURRENT = {
-    710: {"node_id": 710, "controllable": True, "available": True, "data": {"slider_id": "br", "value": 40}},
-    320: {"node_id": 320, "controllable": True, "available": True, "data": {"selected_item": 2, "enum_values": [{"enum_id": 2, "controllable": True, "available": True}, {"enum_id": 3, "controllable": False, "available": True}]}},
-    730: {"node_id": 730, "controllable": True, "available": True, "data": {"selected_item": 65280}},
+    710: {
+        "node_id": 710,
+        "controllable": True,
+        "available": True,
+        "data": {"slider_id": "br", "value": 40},
+    },
+    320: {
+        "node_id": 320,
+        "controllable": True,
+        "available": True,
+        "data": {
+            "selected_item": 2,
+            "enum_values": [
+                {"enum_id": 2, "controllable": True, "available": True},
+                {"enum_id": 3, "controllable": False, "available": True},
+            ],
+        },
+    },
+    730: {
+        "node_id": 730,
+        "controllable": True,
+        "available": True,
+        "data": {"selected_item": 65280},
+    },
     800: {"node_id": 800, "controllable": True, "available": True, "data": {}},
 }
 
@@ -76,7 +132,15 @@ def test_parse_current_reads_the_values_envelope():
     resp = {
         "version": 4,
         "values": [
-            {"value": {"Nodeid": 710, "Controllable": True, "Available": True, "string_id": "BRI", "data": {"slider_id": "br", "value": 40}}},
+            {
+                "value": {
+                    "Nodeid": 710,
+                    "Controllable": True,
+                    "Available": True,
+                    "string_id": "BRI",
+                    "data": {"slider_id": "br", "value": 40},
+                }
+            },
         ],
     }
     out = parse_current(resp)
@@ -94,7 +158,11 @@ def test_parse_current_empty_and_wrong_shape_return_empty():
 
 
 def test_parse_current_recovers_data_beside_value():
-    resp = {"values": [{"value": {"Nodeid": 9, "Controllable": True, "Available": True}, "data": {"value": 5}}]}
+    resp = {
+        "values": [
+            {"value": {"Nodeid": 9, "Controllable": True, "Available": True}, "data": {"value": 5}}
+        ]
+    }
     assert parse_current(resp)[9]["data"] == {"value": 5}
 
 
@@ -177,7 +245,6 @@ def test_control_value_reads_the_right_field_per_kind():
 # --- I/O against a fake TV -----------------------------------------------------
 
 
-
 class _Source:
     host = "192.0.2.40"
     name = "tv"
@@ -197,7 +264,13 @@ def _fake_tv(monkeypatch, values):
         requests.append((method, path, body))
         if path == "menuitems/settings/current":
             ids = [n["nodeid"] for n in body["nodes"]]
-            return {"values": [{"value": {"Nodeid": i, "Available": True, "data": values[i]}} for i in ids if i in values]}
+            return {
+                "values": [
+                    {"value": {"Nodeid": i, "Available": True, "data": values[i]}}
+                    for i in ids
+                    if i in values
+                ]
+            }
         raise jointspace.JointSpaceError(404, path)
 
     monkeypatch.setattr(jointspace, "request_json", request_json)
@@ -227,7 +300,9 @@ async def test_static_reads_are_cached_per_tv(monkeypatch):
     async def request_json(source, method, path, body=None):
         requests.append(path)
         if path == "menuitems/settings/current":
-            return {"values": [{"value": {"Nodeid": 710, "Available": True, "data": {"value": 40}}}]}
+            return {
+                "values": [{"value": {"Nodeid": 710, "Available": True, "data": {"value": 40}}}]
+            }
         if path == "ambilight/topology":
             return {"left": 2, "top": 3, "right": 2, "bottom": 0}
         if path == "ambilight/power":

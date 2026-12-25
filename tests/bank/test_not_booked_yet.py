@@ -34,14 +34,18 @@ class Purse:
         self.client.transactions[f"uid-{account}"] += payments
 
 
-@pytest.fixture
-async def purse(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> Purse:
+@pytest.fixture(name="purse")
+async def purse_fixture(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> Purse:
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     freezer.move_to("2031-03-02T21:00:00+01:00")
     fake_client.transactions = sample.payments()
     fake_client.balances = sample.balances()
     # The insurance of the 5th is paid, or it's late and in the way.
-    fake_client.transactions["uid-joint"].append(raw(-118.4, "2031-03-02", "Haven Insurance", ref="insured"))
+    fake_client.transactions["uid-joint"].append(
+        raw(-118.4, "2031-03-02", "Haven Insurance", ref="insured")
+    )
     await setup(hass, sample.add_entries(hass, pem))
     assert budget(hass)["unbooked"] is None
     for moment in ("03T09:30", "03T13:30", "04T09:30", "04T13:30", "05T09:30", "05T13:30"):
@@ -55,7 +59,9 @@ def free(hass: HomeAssistant) -> float:
 
 
 def line(hass: HomeAssistant, key: str) -> float:
-    return next((one["done"] for one in budget(hass)["calculation"]["lines"] if one["key"] == key), 0)
+    return next(
+        (one["done"] for one in budget(hass)["calculation"]["lines"] if one["key"] == key), 0
+    )
 
 
 def per_day(hass: HomeAssistant) -> dict[str, float | None]:
@@ -68,7 +74,9 @@ def open_(hass: HomeAssistant) -> tuple[float, float]:
     return found["total"], found["today"]
 
 
-@pytest.mark.parametrize("made", ["2031-03-05 21:00", "2031-03-06 08:00"], ids=["at 21:00", "at 08:00"])
+@pytest.mark.parametrize(
+    "made", ["2031-03-05 21:00", "2031-03-06 08:00"], ids=["at 21:00", "at 08:00"]
+)
 async def test_what_the_first_read_finds_was_spent_yesterday(
     hass: HomeAssistant, purse: Purse, freezer: FrozenDateTimeFactory, made: str
 ) -> None:
@@ -137,7 +145,11 @@ async def test_a_first_read_after_noon_gives_it_no_day(
     await read(hass, freezer, "2031-03-06T14:00")
     now = budget(hass)
     assert open_(hass) == (37, 0)
-    assert (now["today"]["spent"], now["yesterday"]["spent"], now["reported_until"]) == (0, 0, "2031-03-05")
+    assert (now["today"]["spent"], now["yesterday"]["spent"], now["reported_until"]) == (
+        0,
+        0,
+        "2031-03-05",
+    )
     assert free(hass) == pytest.approx(was - 37)
     assert (line(hass, "unbooked"), line(hass, "opening")) == (-37, opening)
     purse.book(card(37, "2031-03-06", "2031-03-07", time="10:00"))
@@ -157,7 +169,11 @@ async def test_two_accounts_each_with_their_own(
     assert open_(hass) == (57, 57)
     assert sorted(budget(hass)["unbooked"]["accounts"], key=lambda one: one["account"]) == [
         {"account": "Joint", "amount": 37, "entity": "sensor.example_bank_sam_joint_0103_balance"},
-        {"account": "Robin", "amount": 20, "entity": "sensor.example_bank_robin_robin_0102_balance"},
+        {
+            "account": "Robin",
+            "amount": 20,
+            "entity": "sensor.example_bank_robin_robin_0102_balance",
+        },
     ]
     # Booked in two parts, and Robin's never: back on the balance.
     purse.book(card(30, "2031-03-06", "2031-03-07", time="12:00"))
@@ -211,7 +227,9 @@ async def test_a_balance_of_zero_for_one_read_changes_nothing(
     before = dict(budget(hass))
     assert open_(hass) == (37, 37) and before["today"]["spent"] == 50
     good = purse.client.balances
-    purse.client.balances = {uid: [{"balance_type": "CLBD", "balance_amount": {"amount": "0.00"}}] for uid in good}
+    purse.client.balances = {
+        uid: [{"balance_type": "CLBD", "balance_amount": {"amount": "0.00"}}] for uid in good
+    }
     await read(hass, freezer, "2031-03-06T13:30")
     now = budget(hass)
     assert now["unbooked"] is None
@@ -273,17 +291,26 @@ async def test_a_bank_that_fails_keeps_its_own_amount(
 
 
 @pytest.mark.parametrize(
-    "down", [("uid-joint", "uid-sam", "uid-savings"), ("uid-joint-robin", "uid-robin")], ids=["Sam's", "Robin's"]
+    "down",
+    [("uid-joint", "uid-sam", "uid-savings"), ("uid-joint-robin", "uid-robin")],
+    ids=["Sam's", "Robin's"],
 )
 async def test_a_joint_account_at_two_banks_counts_once_when_one_fails(
-    hass: HomeAssistant, purse: Purse, fake_client, freezer: FrozenDateTimeFactory, monkeypatch, down: tuple[str, ...]
+    hass: HomeAssistant,
+    purse: Purse,
+    fake_client,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch,
+    down: tuple[str, ...],
 ) -> None:
     """Both link the joint account. One bank fails after it saw the payment go; the other then
     has it booked, so what the failing one last said is old."""
     robin = hass.config_entries.async_get_entry("entry-robin")
     accounts = [*robin.data["accounts"], {**sample.account("joint"), "uid": "uid-joint-robin"}]
     hass.config_entries.async_update_entry(
-        robin, data={**robin.data, "accounts": accounts}, options={**robin.options, "account_roles": {"hash-joint": "joint"}}
+        robin,
+        data={**robin.data, "accounts": accounts},
+        options={**robin.options, "account_roles": {"hash-joint": "joint"}},
     )
     fake_client.transactions["uid-joint-robin"] = fake_client.transactions["uid-joint"]
 
@@ -344,7 +371,9 @@ async def test_a_balance_of_zero_says_nothing(
     assert open_(hass) == (0, 0)
 
 
-async def test_it_is_in_no_category(hass: HomeAssistant, purse: Purse, freezer: FrozenDateTimeFactory) -> None:
+async def test_it_is_in_no_category(
+    hass: HomeAssistant, purse: Purse, freezer: FrozenDateTimeFactory
+) -> None:
     before = hass.states.get("sensor.bank_overig_periode").state
     await read(hass, freezer, "2031-03-06T09:30")
     purse.pay(37)

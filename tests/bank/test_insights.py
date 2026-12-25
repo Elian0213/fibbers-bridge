@@ -21,17 +21,32 @@ HOBBIES = (72, 52, 77, 104, 74, 86, 43, 67, 80, 109, 43, 44.9, 0)
 PHONE = fc.Due(fc.FixedCost("Blinkfone", "Robin", 1, 24.0), date(2031, 3, 1), "late", days_late=2)
 MONTH = {"month": "2031-02", "start": "2031-02-01", "end": "2031-02-28"}
 # Ten full days since payday, 630 together; the last two within the plan.
-SPENT = dict(zip((PAYDAY + timedelta(days=n) for n in range(10)), (100, 20, 90, 70, 60, 40, 70, 80, 60.4, 39.6)))
+SPENT = dict(
+    zip(
+        (PAYDAY + timedelta(days=n) for n in range(10)),
+        (100, 20, 90, 70, 60, 40, 70, 80, 60.4, 39.6),
+    )
+)
 
 
 def _table(rows: dict[str, tuple[float, ...]], today: date = TODAY) -> dict[str, Any]:
     columns = table.month_columns(today, len(next(iter(rows.values()))))
     pairs = [
-        ("account", Classified(f"{category}{c.key}", {"d": c.start.isoformat(), "a": -value, "shop": ""}, "spend", category))
+        (
+            "account",
+            Classified(
+                f"{category}{c.key}",
+                {"d": c.start.isoformat(), "a": -value, "shop": ""},
+                "spend",
+                category,
+            ),
+        )
         for category, values in rows.items()
         for c, value in zip(columns, values)
     ]
-    found = table.spending_table(pairs, columns, list(rows), [], table.usual(pairs, columns, [], columns[0].start))
+    found = table.spending_table(
+        pairs, columns, list(rows), [], table.usual(pairs, columns, [], columns[0].start)
+    )
     for row in found["rows"]:
         row["label"] = row["category"].capitalize()
     return found
@@ -53,7 +68,9 @@ INPUTS = insights.Inputs(
     so_far={},
     questions=3,
 )
-QUIET = replace(INPUTS, flows=(), dues=(), questions=0, usual_per_day=None, table=_table({"hobbies": (10,)}))
+QUIET = replace(
+    INPUTS, flows=(), dues=(), questions=0, usual_per_day=None, table=_table({"hobbies": (10,)})
+)
 
 
 def evaluate(i: insights.Inputs) -> dict[str, Any]:
@@ -71,7 +88,13 @@ def kinds(lines: list[insights.Line]) -> list[str]:
 
 def test_the_days_since_payday_next_to_the_plan() -> None:
     found = evaluate(INPUTS)
-    assert found["plan"] == {"per_day": 60, "days": 10, "planned": 600, "spent": 630, "difference": -30}
+    assert found["plan"] == {
+        "per_day": 60,
+        "days": 10,
+        "planned": 600,
+        "spent": 630,
+        "difference": -30,
+    }
     assert found["per_day"] == 80
     # 60.40 is 60 euros on the screen, so within.
     assert [(day["spent"], day["within"]) for day in found["days"]] == [
@@ -84,27 +107,50 @@ def test_the_days_since_payday_next_to_the_plan() -> None:
 def test_the_plan_doesnt_change_by_spending_or_by_the_days_that_pass() -> None:
     """What today or yesterday cost comes off what is left, not off the plan."""
     tomorrow = replace(
-        INPUTS, today=TODAY + timedelta(days=1), reported=TODAY, spent={**SPENT, TODAY: 200}, remaining=1050 - 200
+        INPUTS,
+        today=TODAY + timedelta(days=1),
+        reported=TODAY,
+        spent={**SPENT, TODAY: 200},
+        remaining=1050 - 200,
     )
     plan = insights.plan(tomorrow)
     assert plan is not None
-    assert plan.as_dict() == {"per_day": 60, "days": 11, "planned": 660, "spent": 830, "difference": -170}
+    assert plan.as_dict() == {
+        "per_day": 60,
+        "days": 11,
+        "planned": 660,
+        "spent": 830,
+        "difference": -170,
+    }
 
 
 def test_payday_itself_has_no_plan_and_no_days() -> None:
-    found = evaluate(replace(INPUTS, today=PAYDAY, reported=PAYDAY - timedelta(days=1), spent={PAYDAY: 100}))
+    found = evaluate(
+        replace(INPUTS, today=PAYDAY, reported=PAYDAY - timedelta(days=1), spent={PAYDAY: 100})
+    )
     assert (found["plan"], found["days"], found["streak"]) == (None, [], 0)
     # The day after there is one.
-    found = evaluate(replace(INPUTS, today=PAYDAY + timedelta(days=1), reported=PAYDAY, spent={PAYDAY: 100}))
+    found = evaluate(
+        replace(INPUTS, today=PAYDAY + timedelta(days=1), reported=PAYDAY, spent={PAYDAY: 100})
+    )
     assert len(found["days"]) == found["plan"]["days"] == 1
 
 
 def test_a_day_the_bank_hasnt_reported_neither_counts_nor_ends_the_streak() -> None:
     waiting = evaluate(replace(INPUTS, reported=YESTERDAY - timedelta(days=1)))
     assert waiting["streak"] == 1
-    assert waiting["days"][-1] == {"date": "2031-03-02", "spent": 39.6, "known": False, "within": None}
+    assert waiting["days"][-1] == {
+        "date": "2031-03-02",
+        "spent": 39.6,
+        "known": False,
+        "within": None,
+    }
     # Nor is a day of the plan won with it.
-    assert (waiting["plan"]["days"], waiting["plan"]["spent"], waiting["plan"]["per_day"]) == (9, 590.4, 60)
+    assert (waiting["plan"]["days"], waiting["plan"]["spent"], waiting["plan"]["per_day"]) == (
+        9,
+        590.4,
+        60,
+    )
     # Nor does today, whatever it cost.
     assert evaluate(replace(INPUTS, spent={**SPENT, TODAY: 500}))["streak"] == 2
 
@@ -141,9 +187,20 @@ def test_a_new_household_has_nothing_to_say(since: date | None) -> None:
 
 def test_less_than_usual_is_true_while_over_the_plan() -> None:
     less, saved = evaluate(INPUTS)["good"]
-    assert less == {"kind": "less_per_day", "params": {"amount": -17, "per_day": 63, "usual": 80}, "opens": "progress"}
-    assert saved == {"kind": "saved_month", "params": {"amount": 250, "month": "2031-03"}, "opens": "savings"}
-    assert kinds(evaluate(replace(INPUTS, usual_per_day=70))["good"]) == ["less_per_day", "saved_month"]
+    assert less == {
+        "kind": "less_per_day",
+        "params": {"amount": -17, "per_day": 63, "usual": 80},
+        "opens": "progress",
+    }
+    assert saved == {
+        "kind": "saved_month",
+        "params": {"amount": 250, "month": "2031-03"},
+        "opens": "savings",
+    }
+    assert kinds(evaluate(replace(INPUTS, usual_per_day=70))["good"]) == [
+        "less_per_day",
+        "saved_month",
+    ]
     # 63 is less than 10% under 69.
     assert "less_per_day" not in kinds(evaluate(replace(INPUTS, usual_per_day=69))["good"])
 
@@ -151,17 +208,25 @@ def test_less_than_usual_is_true_while_over_the_plan() -> None:
 def test_days_within_the_plan_are_only_praised_under_it() -> None:
     good_days = {day: 50.0 for day in SPENT}
     under = replace(QUIET, spent=good_days, remaining=1180)
-    assert evaluate(under)["good"] == [{"kind": "streak", "params": {"count": 10}, "opens": "progress"}]
+    assert evaluate(under)["good"] == [
+        {"kind": "streak", "params": {"count": 10}, "opens": "progress"}
+    ]
     # Three good days after a dear start: still over, so no praise.
     dear = {**good_days, PAYDAY: 400.0, YESTERDAY - timedelta(days=3): 90.0}
     over = evaluate(replace(QUIET, spent=dear, remaining=1680 - sum(dear.values())))
-    assert (over["streak"], over["plan"]["per_day"], over["plan"]["difference"] < 0) == (3, 60, True)
+    assert (over["streak"], over["plan"]["per_day"], over["plan"]["difference"] < 0) == (
+        3,
+        60,
+        True,
+    )
     assert over["good"] == []
     two = {**good_days, YESTERDAY - timedelta(days=2): 90.0}
     assert evaluate(replace(under, spent=two))["good"] == []
 
 
-@pytest.mark.parametrize("spent", [SPENT, {day: 200.0 for day in SPENT}, {**dict.fromkeys(SPENT, 5.0), PAYDAY: 900.0}])
+@pytest.mark.parametrize(
+    "spent", [SPENT, {day: 200.0 for day in SPENT}, {**dict.fromkeys(SPENT, 5.0), PAYDAY: 900.0}]
+)
 def test_over_the_plan_nothing_calls_the_spending_good(spent: Mapping[date, float]) -> None:
     found = evaluate(replace(INPUTS, spent=spent, remaining=1680 - sum(spent.values()), flows=()))
     assert found["plan"]["difference"] < 0
@@ -203,18 +268,35 @@ def test_what_to_watch_has_an_order_and_two_places_besides_the_questions() -> No
         INPUTS,
         dues=(PHONE, *halves),
         short=93.1,
-        flows=((PAYDAY - timedelta(days=1), -500.0), (PAYDAY, -120.0), (YESTERDAY, 300.0), (TODAY, -80.0)),
+        flows=(
+            (PAYDAY - timedelta(days=1), -500.0),
+            (PAYDAY, -120.0),
+            (YESTERDAY, 300.0),
+            (TODAY, -80.0),
+        ),
         so_far={"hobbies": (100, 20)},
     )
     late, phone, asked = insights.watch(everything)
-    assert late == {"kind": "late", "params": {"name": "Landlord Co", "days": 24, "amount": 845}, "opens": "bills"}
+    assert late == {
+        "kind": "late",
+        "params": {"name": "Landlord Co", "days": 24, "amount": 845},
+        "opens": "bills",
+    }
     assert phone["params"]["name"] == "Blinkfone"
     everything = replace(everything, dues=())
     short, taken, asked = insights.watch(everything)
-    assert short == {"kind": "bills_short", "params": {"amount": 93.1, "date": "2031-03-21"}, "opens": "bills"}
+    assert short == {
+        "kind": "bills_short",
+        "params": {"amount": 93.1, "date": "2031-03-21"},
+        "opens": "bills",
+    }
     # From payday on, also when more went back in.
     assert taken == {"kind": "taken", "params": {"amount": 200, "count": 2}, "opens": "savings"}
-    assert kinds(insights.watch(replace(everything, short=0))) == ["taken", "month_more", "questions"]
+    assert kinds(insights.watch(replace(everything, short=0))) == [
+        "taken",
+        "month_more",
+        "questions",
+    ]
     assert kinds(insights.watch(replace(everything, questions=0))) == ["bills_short", "taken"]
     more, asked = insights.watch(replace(everything, short=0, flows=()))
     assert more == {
@@ -238,7 +320,9 @@ def test_what_to_watch_has_an_order_and_two_places_besides_the_questions() -> No
         ({"hobbies": (150, 100), "eenmalig": (900, 0)}, 50),  # a one-off is never usual
     ],
 )
-def test_a_category_over_usual_is_well_over_it(so_far: dict[str, tuple[float, float]], shown: float | None) -> None:
+def test_a_category_over_usual_is_well_over_it(
+    so_far: dict[str, tuple[float, float]], shown: float | None
+) -> None:
     months = _table({"hobbies": HOBBIES, "eenmalig": HOBBIES})
     lines = insights.watch(replace(QUIET, table=months, so_far=so_far))
     assert [line["params"]["amount"] for line in lines] == ([] if shown is None else [shown])

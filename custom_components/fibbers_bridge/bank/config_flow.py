@@ -157,7 +157,9 @@ def _redirect_allowed(url: str) -> bool:
     if url == MY_REDIRECT_URL:
         return True
     parts = urlsplit(url)
-    return parts.scheme == "https" and bool(parts.netloc) and parts.path == "/auth/external/callback"
+    return (
+        parts.scheme == "https" and bool(parts.netloc) and parts.path == "/auth/external/callback"
+    )
 
 
 _REASON = re.compile(r"[A-Za-z0-9_]{1,64}")
@@ -172,9 +174,7 @@ def _reason(value: Any) -> str:
 def _slim_account(account: dict[str, Any]) -> dict[str, Any]:
     slim = {k: account[k] for k in _ACCOUNT_FIELDS if account.get(k) is not None}
     if isinstance(slim.get("account_id"), dict):
-        slim["account_id"] = {
-            k: v for k, v in slim["account_id"].items() if k in ("iban", "other")
-        }
+        slim["account_id"] = {k: v for k, v in slim["account_id"].items() if k in ("iban", "other")}
     return slim
 
 
@@ -257,7 +257,7 @@ class BankFlowMixin:
         }
         try:
             self._bank_app = await self._bank_client().get_application()
-        except (EnableBankingAuthError, EnableBankingKeyRejected):
+        except EnableBankingAuthError, EnableBankingKeyRejected:
             return {"base": "invalid_auth"}
         except EnableBankingError as err:
             _LOGGER.debug("Enable Banking /application failed: %s", err)
@@ -292,7 +292,9 @@ class BankFlowMixin:
                 errors["base"] = "no_banks"
 
         countries = sorted(self._bank_app.get("countries") or FALLBACK_COUNTRIES)
-        default_country = self.hass.config.country if self.hass.config.country in countries else countries[0]
+        default_country = (
+            self.hass.config.country if self.hass.config.country in countries else countries[0]
+        )
         return self.async_show_form(
             step_id="bank_country",
             data_schema=vol.Schema(
@@ -482,7 +484,7 @@ class BankFlowMixin:
             aspsps = await self._bank_client().get_aspsps(
                 self._bank[CONF_COUNTRY], self._bank.get(CONF_PSU_TYPE, "personal")
             )
-        except (InvalidPrivateKey, KeyError, EnableBankingKeyRejected):
+        except InvalidPrivateKey, KeyError, EnableBankingKeyRejected:
             return self.async_abort(reason="reauth_key_invalid")
         except EnableBankingError as err:
             return self.async_abort(
@@ -534,7 +536,10 @@ class BankOptionsFlow(OptionsFlow):
                     OPT_UPDATE_HOURS, default=opts.get(OPT_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
                 ): NumberSelector(
                     NumberSelectorConfig(
-                        min=MIN_UPDATE_HOURS, max=MAX_UPDATE_HOURS, step=1, unit_of_measurement="h",
+                        min=MIN_UPDATE_HOURS,
+                        max=MAX_UPDATE_HOURS,
+                        step=1,
+                        unit_of_measurement="h",
                         mode=NumberSelectorMode.SLIDER,
                     )
                 ),
@@ -542,15 +547,18 @@ class BankOptionsFlow(OptionsFlow):
         )
         return self.async_show_form(step_id="general", data_schema=schema)
 
-    async def async_step_person(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_person(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.config_entry
         accounts = list(entry.data.get(CONF_ACCOUNTS) or [])
         fields = _role_fields(accounts)
         if user_input is not None:
             cleaned = {k: v for k, v in user_input.items() if k not in fields}
-            for key in (OPT_PAYDAY_DAY, OPT_DECEMBER_DAY, OPT_INCOME_MIN_GAP_DAYS, OPT_ALLOWANCE_DAY):
+            for key in (
+                OPT_PAYDAY_DAY,
+                OPT_DECEMBER_DAY,
+                OPT_INCOME_MIN_GAP_DAYS,
+                OPT_ALLOWANCE_DAY,
+            ):
                 cleaned[key] = int(cleaned[key])
             for key in (OPT_PERSON_NAME, OPT_ALLOWANCE_MATCH, OPT_ALLOWANCE_PERSON):
                 cleaned[key] = (cleaned.get(key) or "").strip()

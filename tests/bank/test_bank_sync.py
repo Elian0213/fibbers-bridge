@@ -92,7 +92,9 @@ async def test_bank_refresh_is_throttled(
     await setup(hass, entry)
     calls = len(FakeClient.calls)
     await later(hass, freezer, 0.5)
-    skipped = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    skipped = await hass.services.async_call(
+        DOMAIN, "bank_refresh", {}, blocking=True, return_response=True
+    )
     (result,) = skipped["results"]
     assert result["status"] == "skipped_hourly_limit" and result["retry_in_min"] == 30
     assert "Try again in 30 min" in result["message"]
@@ -100,7 +102,9 @@ async def test_bank_refresh_is_throttled(
     reads = result["reads_today"]
     assert set(reads.values()) == {1}  # the first read, one per account
     await later(hass, freezer, 0.5)
-    done = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    done = await hass.services.async_call(
+        DOMAIN, "bank_refresh", {}, blocking=True, return_response=True
+    )
     assert done["results"][0]["status"] == "read"
     assert set(done["results"][0]["reads_today"].values()) == {2}
     assert len(FakeClient.calls) > calls
@@ -109,7 +113,9 @@ async def test_bank_refresh_is_throttled(
     # A refusal by the bank says so.
     FakeClient.fail = EnableBankingRateLimited("too many")
     await later(hass, freezer, 1.1)
-    refused = await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True, return_response=True)
+    refused = await hass.services.async_call(
+        DOMAIN, "bank_refresh", {}, blocking=True, return_response=True
+    )
     assert refused["results"][0]["status"] == "refused"
     FakeClient.fail = None
 
@@ -125,7 +131,9 @@ async def test_bank_error_keeps_last_data(
     await later(hass, freezer, 2)
     await refresh(hass)
     assert hass.states.get("sensor.bank_boodschappen_periode").state == before
-    assert hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"] == "bank down"
+    assert (
+        hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"] == "bank down"
+    )
     assert entry.state is ConfigEntryState.LOADED
 
 
@@ -216,7 +224,10 @@ async def test_page_cap_is_reported(
     freezer.move_to(NOW)
     FakeClient.complete = False
     await setup(hass, entry)
-    assert "pages of transactions" in hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"]
+    assert (
+        "pages of transactions"
+        in hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"]
+    )
 
 
 async def test_rejected_key_raises_a_repair_not_a_reauth(
@@ -251,7 +262,9 @@ async def test_unusable_stored_key(hass: HomeAssistant, entry: MockConfigEntry) 
 
 def _db_rows(hass: HomeAssistant) -> list[tuple]:
     with sqlite3.connect(hass.config.path("fibbers_bridge.db")) as conn:
-        return conn.execute("SELECT account, key FROM transactions ORDER BY account, key").fetchall()
+        return conn.execute(
+            "SELECT account, key FROM transactions ORDER BY account, key"
+        ).fetchall()
 
 
 async def test_removing_the_bank_cleans_up(
@@ -283,9 +296,15 @@ async def test_one_failing_account_doesnt_stall_the_others(
 
     with patch.object(FakeClient, "get_balances", savings_broken):
         await later(hass, freezer, 2)
-    shops = [t["shop"] for t in hass.states.get("sensor.bank_boodschappen_periode").attributes["transactions"]]
+    shops = [
+        t["shop"]
+        for t in hass.states.get("sensor.bank_boodschappen_periode").attributes["transactions"]
+    ]
     assert "Lidl" in shops
-    assert hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"] == "account closed"
+    assert (
+        hass.states.get("sensor.example_bank_nl_last_sync").attributes["last_error"]
+        == "account closed"
+    )
 
 
 async def test_accounts_dropped_at_reauth_stop_counting(
@@ -305,7 +324,9 @@ async def test_accounts_dropped_at_reauth_stop_counting(
 
 
 async def test_unload_drops_the_listeners(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "input_number.payday"})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_entity": "input_number.payday"}
+    )
     await setup(hass, entry)
     coordinator = entry.runtime_data
     assert coordinator._unsubs

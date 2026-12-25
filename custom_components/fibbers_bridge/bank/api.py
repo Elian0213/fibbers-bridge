@@ -179,13 +179,15 @@ class EnableBankingClient:
                 ) as resp:
                     try:
                         body = await resp.json(content_type=None)
-                    except (aiohttp.ContentTypeError, ValueError):
+                    except aiohttp.ContentTypeError, ValueError:
                         body = None
                     if resp.status < 400:
                         return body if isinstance(body, dict) else {}
                     self._raise(resp.status, body, method, path)
         except TimeoutError as err:
-            raise EnableBankingError(f"Enable Banking did not answer in {REQUEST_TIMEOUT}s") from err
+            raise EnableBankingError(
+                f"Enable Banking did not answer in {REQUEST_TIMEOUT}s"
+            ) from err
         except aiohttp.ClientError as err:
             raise EnableBankingError(f"Could not reach Enable Banking: {err}") from err
         raise AssertionError("unreachable")  # pragma: no cover

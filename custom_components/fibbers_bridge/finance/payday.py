@@ -83,7 +83,9 @@ def predicted_payday(
     """The payday `rule` gives for a month (months past 12 roll into the next year)."""
     first = clamped(year, month, 1)
     december = first.month == 12
-    payday = clamped(first.year, first.month, rule.december_day if december and rule.december_day else rule.day)
+    payday = clamped(
+        first.year, first.month, rule.december_day if december and rule.december_day else rule.day
+    )
     if december and rule.december_weekday == "friday":
         payday -= timedelta(days=(payday.weekday() - 4) % 7)
     if rule.shift == "none":

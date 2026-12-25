@@ -124,7 +124,10 @@ def test_merchant(raw, name) -> None:
 
 def test_payment_request() -> None:
     assert m.payment_request("Alex via Tikkie", "hobby") == ("Alex", "hobby")
-    assert m.payment_request("Tikkie", "Tikkie ID 000012345678, hobby, Alex, NL..1234") == ("Alex", "hobby")
+    assert m.payment_request("Tikkie", "Tikkie ID 000012345678, hobby, Alex, NL..1234") == (
+        "Alex",
+        "hobby",
+    )
     assert m.payment_request("Example Shop", "hobby") is None
     assert m.title("A" * 50) == "A" * 39 + "…"
     assert m.title("Example Shop") == "Example Shop"

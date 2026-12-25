@@ -30,7 +30,10 @@ def after(moment: str, **more) -> str:
         ("2031-03-03 13:04", "03 20:04"),
         ("2031-03-03 20:04", "04 09:04"),
         ("2031-03-03 12:30", "03 20:04"),  # by hand: 13:04 is within the hour
-        ("2031-03-03 11:59", "03 13:04"),  # a read by hand before 12:00 never costs the one of 13:00
+        (
+            "2031-03-03 11:59",
+            "03 13:04",
+        ),  # a read by hand before 12:00 never costs the one of 13:00
         ("2031-03-03 16:00", "03 20:04"),
         ("2031-03-03 02:00", "03 09:04"),
         # The nights the clock changes: 30 March forward, 26 October back.
@@ -62,7 +65,9 @@ def test_an_interval_set_by_hand_skips_the_night(last: str, hours: int, expected
 
 @pytest.mark.parametrize("hours", [None, 6])
 def test_after_the_fourth_read_the_next_is_tomorrow(hours: int | None) -> None:
-    assert after("2031-03-03 14:00", hours=hours, full=True) == ("04 09:04" if hours is None else "04 08:00")
+    assert after("2031-03-03 14:00", hours=hours, full=True) == (
+        "04 09:04" if hours is None else "04 08:00"
+    )
 
 
 @pytest.mark.parametrize("hours", [None, 6, 7, 11, 24])
@@ -70,7 +75,9 @@ def test_after_the_fourth_read_the_next_is_tomorrow(hours: int | None) -> None:
 def test_at_most_four_a_day_and_never_at_night(start: str, hours: int | None) -> None:
     moments = [at(start)]
     for _ in range(20):
-        moments.append(reads.next_read(moments[-1], timedelta(minutes=4), hours=hours).astimezone(ZONE))
+        moments.append(
+            reads.next_read(moments[-1], timedelta(minutes=4), hours=hours).astimezone(ZONE)
+        )
     days = [moment.date() for moment in moments]
     assert max(days.count(day) for day in days) <= 4
     assert all(moment.hour >= 8 for moment in moments)

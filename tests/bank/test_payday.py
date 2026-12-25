@@ -12,9 +12,15 @@ from custom_components.fibbers_bridge.finance import payday as pd
 # Day, Whit Monday and Christmas. Kept literal so the pure tests need no library.
 NL_HOLIDAYS = frozenset(
     {
-        date(2026, 4, 6), date(2026, 5, 14), date(2026, 5, 25),
-        date(2027, 3, 29), date(2027, 5, 6), date(2027, 5, 17),
-        date(2028, 4, 17), date(2028, 5, 25), date(2028, 6, 5),
+        date(2026, 4, 6),
+        date(2026, 5, 14),
+        date(2026, 5, 25),
+        date(2027, 3, 29),
+        date(2027, 5, 6),
+        date(2027, 5, 17),
+        date(2028, 4, 17),
+        date(2028, 5, 25),
+        date(2028, 6, 5),
         *(date(y, 12, d) for y in (2026, 2027, 2028) for d in (25, 26)),
     }
 )
@@ -101,15 +107,15 @@ def test_shifts(rule: pd.PaydayRule, month: int, expected: date) -> None:
 def test_december_rules() -> None:
     # 19 Dec 2027 is a Sunday.
     assert pd.predicted_payday(2027, 12, pd.PaydayRule(december_day=19), nl) == date(2027, 12, 17)
-    assert pd.predicted_payday(
-        2027, 12, pd.PaydayRule(december_day=19, shift="next"), nl
-    ) == date(2027, 12, 20)
+    assert pd.predicted_payday(2027, 12, pd.PaydayRule(december_day=19, shift="next"), nl) == date(
+        2027, 12, 20
+    )
     friday = pd.PaydayRule(december_day=21, december_weekday="friday")
     assert pd.predicted_payday(2027, 12, friday, nl) == date(2027, 12, 17)
     # Friday without a December day: the Friday on or before the usual day.
-    assert pd.predicted_payday(
-        2028, 12, pd.PaydayRule(december_weekday="friday"), nl
-    ) == date(2028, 12, 22)
+    assert pd.predicted_payday(2028, 12, pd.PaydayRule(december_weekday="friday"), nl) == date(
+        2028, 12, 22
+    )
     # Other months ignore the December settings.
     assert pd.predicted_payday(2027, 11, friday, nl) == date(2027, 11, 25)
 

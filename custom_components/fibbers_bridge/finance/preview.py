@@ -21,7 +21,9 @@ from .savings import Standing
 
 
 def _days_after_today(inputs: Inputs) -> list[Segment]:
-    return [s for s in day_budget.plan(inputs).segments if inputs.today < s.start <= inputs.last_day]
+    return [
+        s for s in day_budget.plan(inputs).segments if inputs.today < s.start <= inputs.last_day
+    ]
 
 
 def _from_savings(short: float, inputs: Inputs, now: Standing | None) -> dict[str, float] | None:
@@ -77,7 +79,11 @@ def _around(inputs: Inputs, now: Standing | None) -> dict[str, Any]:
 def spend(inputs: Inputs, now: Standing | None, amount: float) -> dict[str, Any]:
     """Buying something for `amount` today."""
     after = replace(inputs, spent_today=inputs.spent_today + amount)
-    return {"before": _spending(inputs, now), "after": _spending(after, now), **_around(inputs, now)}
+    return {
+        "before": _spending(inputs, now),
+        "after": _spending(after, now),
+        **_around(inputs, now),
+    }
 
 
 def save(inputs: Inputs, now: Standing, amount: float) -> dict[str, Any]:

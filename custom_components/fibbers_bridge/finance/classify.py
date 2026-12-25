@@ -31,7 +31,7 @@ def _signed_amount(raw: dict[str, Any]) -> float | None:
     """Negative for money out. The indicator decides; without one, the bank's own sign."""
     try:
         value = float((raw.get("transaction_amount") or {})["amount"])
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return None
     indicator = raw.get("credit_debit_indicator")
     if indicator == "DBIT":
@@ -178,7 +178,9 @@ class Classified:
 
     key: str
     tx: dict[str, Any]
-    kind: str  # "spend" | "refund" | "reimbursement" | "own" | "savings" | "salary" | "extra_income"
+    kind: (
+        str  # "spend" | "refund" | "reimbursement" | "own" | "savings" | "salary" | "extra_income"
+    )
     category: str | None
     source: str = "rule"  # or "override": the category was set by hand
 
@@ -212,16 +214,28 @@ def _refunds_or_reimbursements(items: list[Classified]) -> list[Classified]:
             continue
         day, booked = made_day(item.tx), date.fromisoformat(item.tx["d"])
         # Up to its booking: a payment only known by its booking can be from before it.
-        same_party = any(d <= booked and (day - d).days <= REFUND_DAYS for d in paid.get(counterparty(item.tx), ()))
-        reversal = any(d <= booked and (day - d).days <= REVERSAL_DAYS for d in amounts.get(money(item.tx["a"]), ()))
-        out.append(item if same_party or reversal else Classified(item.key, item.tx, "reimbursement", item.category))
+        same_party = any(
+            d <= booked and (day - d).days <= REFUND_DAYS
+            for d in paid.get(counterparty(item.tx), ())
+        )
+        reversal = any(
+            d <= booked and (day - d).days <= REVERSAL_DAYS
+            for d in amounts.get(money(item.tx["a"]), ())
+        )
+        out.append(
+            item
+            if same_party or reversal
+            else Classified(item.key, item.tx, "reimbursement", item.category)
+        )
     return out
 
 
 def override(item: Classified, category: str) -> Classified:
     """A category set by hand wins over the rules: money out is spending in it,
     money in a refund to it."""
-    return Classified(item.key, item.tx, "spend" if item.tx["a"] < 0 else "refund", category, "override")
+    return Classified(
+        item.key, item.tx, "spend" if item.tx["a"] < 0 else "refund", category, "override"
+    )
 
 
 @dataclass(slots=True, frozen=True)
@@ -241,7 +255,9 @@ class Sorting:
         """On its own: whether money back is a refund depends on the other payments."""
         counter = tx.get("iban")
         number = savings_number(tx, self.savings_pattern)
-        if (counter and counter in self.savings_ibans) or (number and savings_key(number) in self.savings_keys):
+        if (counter and counter in self.savings_ibans) or (
+            number and savings_key(number) in self.savings_keys
+        ):
             return Classified(key, tx, "savings", None)
         if (counter and counter in self.own_ibans) or number or matches_any(tx, self.own_names):
             return Classified(key, tx, "own", None)
@@ -341,7 +357,9 @@ def category_totals(
     for item in sorted(classified, key=lambda c: (made_on(c.tx), c.key)):
         if item.kind not in SPEND_KINDS or not lo <= made_on(item.tx) < hi:
             continue
-        bucket = result.setdefault(item.category or FALLBACK_CATEGORY, {"total": 0.0, "transactions": []})
+        bucket = result.setdefault(
+            item.category or FALLBACK_CATEGORY, {"total": 0.0, "transactions": []}
+        )
         amount = -item.tx["a"]  # spending positive, refunds negative
         bucket["total"] += amount
         bucket["transactions"].append(
@@ -368,8 +386,12 @@ def pick_balance(balances: list[dict[str, Any]]) -> tuple[float, str, str | None
     for balance in ranked:
         amount = balance.get("balance_amount") or {}
         try:
-            return float(amount["amount"]), str(amount.get("currency") or DEFAULT_CURRENCY), balance.get("balance_type")
-        except (KeyError, TypeError, ValueError):
+            return (
+                float(amount["amount"]),
+                str(amount.get("currency") or DEFAULT_CURRENCY),
+                balance.get("balance_type"),
+            )
+        except KeyError, TypeError, ValueError:
             continue
     return None
 

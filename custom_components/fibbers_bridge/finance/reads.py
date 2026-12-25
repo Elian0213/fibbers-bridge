@@ -19,10 +19,14 @@ BOOKED_BY = time(12)
 def spread(entry_id: str) -> timedelta:
     """This entry's minutes after the planned time, so not everyone reads at once. Only after:
     a read by hand before `BOOKED_BY` is then never within the hour of the one of 13:00."""
-    return timedelta(minutes=int(hashlib.sha256(entry_id.encode()).hexdigest(), 16) % SPREAD_MINUTES)
+    return timedelta(
+        minutes=int(hashlib.sha256(entry_id.encode()).hexdigest(), 16) % SPREAD_MINUTES
+    )
 
 
-def next_read(last: datetime, spread: timedelta, *, hours: int | None = None, full: bool = False) -> datetime:
+def next_read(
+    last: datetime, spread: timedelta, *, hours: int | None = None, full: bool = False
+) -> datetime:
     """The first read after the one at `last` (local time): at a planned time, or with `hours`
     that much later but not at night. `full`: the day of `last` had all the reads it gets."""
     tomorrow = datetime.combine(last.date() + timedelta(days=1), time(), last.tzinfo)
@@ -35,7 +39,8 @@ def next_read(last: datetime, spread: timedelta, *, hours: int | None = None, fu
         morning = datetime.combine(local.date(), NIGHT_ENDS, last.tzinfo)
         return max(earliest, morning.astimezone(UTC))
     planned = (
-        datetime.combine(last.date() + timedelta(days=n), moment, last.tzinfo).astimezone(UTC) + spread
+        datetime.combine(last.date() + timedelta(days=n), moment, last.tzinfo).astimezone(UTC)
+        + spread
         for n in range(3)
         for moment in READ_TIMES
     )

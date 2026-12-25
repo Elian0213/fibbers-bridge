@@ -13,7 +13,15 @@ from custom_components.fibbers_bridge.finance.savings import Goal, Standing
 from .test_day_budget import INPUTS
 
 STANDING = Standing(Goal(8000, date(2027, 6, 25)), balance=5000, saved=100, paydays=6)
-LAST_DAY = replace(INPUTS, today=INPUTS.period_end, incomes=(), dues=(), available=80, spent_today=5, savings_needed=0)
+LAST_DAY = replace(
+    INPUTS,
+    today=INPUTS.period_end,
+    incomes=(),
+    dues=(),
+    available=80,
+    spent_today=5,
+    savings_needed=0,
+)
 SHORT = replace(INPUTS, available=40)
 
 
@@ -53,5 +61,8 @@ def test_the_most_to_save_counts_an_income_from_the_day_it_is_in() -> None:
     assert (db.shortfall(INPUTS, most), db.shortfall(INPUTS, most + 1)) == (0, 1)
     # When the next income only comes on the last day, those two bills come off too.
     on_the_last_day = db.Expected(INPUTS.period_end, "Person A", 5000)
-    assert db.most_to_save(replace(INPUTS, incomes=(INPUTS.incomes[0], on_the_last_day))) == most - 110 - 25
+    assert (
+        db.most_to_save(replace(INPUTS, incomes=(INPUTS.incomes[0], on_the_last_day)))
+        == most - 110 - 25
+    )
     assert db.most_to_save(replace(INPUTS, available=0, incomes=())) == 0

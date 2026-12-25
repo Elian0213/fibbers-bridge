@@ -55,7 +55,9 @@ from ..finance.rules import DEFAULT_CATEGORIES, DEFAULT_ICON, DEFAULT_ICONS
 from .config import from_entry
 from .data import bank_entries, finance
 
-PERCENT = NumberSelectorConfig(min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX)
+PERCENT = NumberSelectorConfig(
+    min=0, max=500, step=1, unit_of_measurement="%", mode=NumberSelectorMode.BOX
+)
 MONEY = NumberSelectorConfig(min=0, max=100_000_000, step=0.01, mode=NumberSelectorMode.BOX)
 TITLE = "Household"
 
@@ -76,7 +78,12 @@ async def _default_subentries(hass: Any) -> list[ConfigSubentryData]:
             subentry_type=SUB_CATEGORY,
             title=strings.get(prefix + key) or key.replace("_", " ").capitalize(),
             unique_id=key,
-            data={"key": key, "icon": DEFAULT_ICONS.get(key, DEFAULT_ICON), "keywords": list(words), "order": order * 10},
+            data={
+                "key": key,
+                "icon": DEFAULT_ICONS.get(key, DEFAULT_ICON),
+                "keywords": list(words),
+                "order": order * 10,
+            },
         )
         for order, (key, words) in enumerate(DEFAULT_CATEGORIES.items())
     ]
@@ -85,7 +92,9 @@ async def _default_subentries(hass: Any) -> list[ConfigSubentryData]:
         needle, _, brand = line.partition(":")
         stores.setdefault(brand.strip(), []).append(needle.strip())
     return categories + [
-        ConfigSubentryData(subentry_type=SUB_STORE, title=brand, unique_id=None, data={"needles": needles})
+        ConfigSubentryData(
+            subentry_type=SUB_STORE, title=brand, unique_id=None, data={"needles": needles}
+        )
         for brand, needles in stores.items()
     ]
 
@@ -93,7 +102,9 @@ async def _default_subentries(hass: Any) -> list[ConfigSubentryData]:
 class HouseholdFlowMixin:
     """The household entry: added by the first bank, or from the menu."""
 
-    async def async_step_household(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_household(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         await self.async_set_unique_id(HOUSEHOLD_UNIQUE_ID)  # type: ignore[attr-defined]
         self._abort_if_unique_id_configured()  # type: ignore[attr-defined]
         if user_input is None:
@@ -124,12 +135,16 @@ class HouseholdOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self.async_step_household(user_input)
 
-    async def async_step_household(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_household(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                merchants.compile_savings_pattern(user_input.get(OPT_SAVINGS_PATTERN) or merchants.DEFAULT_SAVINGS_PATTERN)
-            except (re.error, ValueError):
+                merchants.compile_savings_pattern(
+                    user_input.get(OPT_SAVINGS_PATTERN) or merchants.DEFAULT_SAVINGS_PATTERN
+                )
+            except re.error, ValueError:
                 errors[OPT_SAVINGS_PATTERN] = "invalid_savings_pattern"
             aside = from_entry(self.config_entry).set_aside
             if aside is not None and aside.account == user_input.get(OPT_SAVINGS_ACCOUNT):
@@ -158,17 +173,25 @@ class HouseholdOptionsFlow(OptionsFlow):
                 ),
                 vol.Optional(OPT_SAVINGS_ANCHOR_AMOUNT): NumberSelector(MONEY),
                 vol.Optional(OPT_SAVINGS_ANCHOR_DATE): DateSelector(),
-                vol.Required(OPT_TIGHT_THRESHOLD, default=DEFAULT_TIGHT_THRESHOLD): NumberSelector(MONEY),
+                vol.Required(OPT_TIGHT_THRESHOLD, default=DEFAULT_TIGHT_THRESHOLD): NumberSelector(
+                    MONEY
+                ),
                 vol.Required(OPT_JOINT_NAME, default=DEFAULT_JOINT_NAME): TextSelector(),
                 vol.Required(OPT_SAVINGS_NAME, default=DEFAULT_SAVINGS_NAME): TextSelector(),
-                vol.Required(OPT_SAVINGS_PATTERN, default=merchants.DEFAULT_SAVINGS_PATTERN): TextSelector(),
+                vol.Required(
+                    OPT_SAVINGS_PATTERN, default=merchants.DEFAULT_SAVINGS_PATTERN
+                ): TextSelector(),
                 vol.Required(OPT_TABLE_PCT, default=table.DEFAULT_PCT): NumberSelector(PERCENT),
-                vol.Required(OPT_TABLE_TOTAL_PCT, default=table.DEFAULT_TOTAL_PCT): NumberSelector(PERCENT),
+                vol.Required(OPT_TABLE_TOTAL_PCT, default=table.DEFAULT_TOTAL_PCT): NumberSelector(
+                    PERCENT
+                ),
                 vol.Required(OPT_TABLE_MIN, default=table.DEFAULT_MIN): NumberSelector(MONEY),
             }
         )
         return self.async_show_form(
-            step_id="household", data_schema=self.add_suggested_values_to_schema(schema, opts), errors=errors
+            step_id="household",
+            data_schema=self.add_suggested_values_to_schema(schema, opts),
+            errors=errors,
         )
 
     def _savings_options(self, current: str) -> list[SelectOptionDict]:
@@ -179,7 +202,9 @@ class HouseholdOptionsFlow(OptionsFlow):
             if data is not None and (bank := data.banks.get(entry.entry_id)) is not None:
                 choices |= bank.savings_choices()
             else:
-                choices |= {account_key(a): account_label(a) for a in entry.data.get(CONF_ACCOUNTS) or []}
+                choices |= {
+                    account_key(a): account_label(a) for a in entry.data.get(CONF_ACCOUNTS) or []
+                }
         choices.setdefault(current, "Savings account (no recent transfers)")
         return [SelectOptionDict(value=k, label=v) for k, v in choices.items()]
 

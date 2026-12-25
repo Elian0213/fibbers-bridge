@@ -22,7 +22,11 @@ CARD = "Pasvolgnr: 001 21-12-2030 14:32 Transactie: AB12C3 Term: CT1234"
 @pytest.mark.parametrize(
     ("shop", "text", "name"),
     [
-        ("C&M", "Naam: Example Bakery Omschrijving: 1234 IBAN: NL00TEST0000000009", "Example Bakery"),
+        (
+            "C&M",
+            "Naam: Example Bakery Omschrijving: 1234 IBAN: NL00TEST0000000009",
+            "Example Bakery",
+        ),
         ("C&M", "C&M*Example Bakery SOMETOWN  NLD Pasvolgnr: 001", "Example Bakery Sometown"),
         ("C&M", f"{CARD} Example Bakery, SOMETOWN", "Example Bakery"),
         ("C & M *", f"Example Bakery {CARD}", "Example Bakery"),
@@ -39,7 +43,9 @@ CARD = "Pasvolgnr: 001 21-12-2030 14:32 Transactie: AB12C3 Term: CT1234"
 )
 def test_the_name_behind_a_prefix_alone(shop: str, text: str, name: str) -> None:
     tx = {"d": "2030-12-21", "a": -10.0, "shop": shop, "text": text, "iban": None}
-    assert to_item("a", Classified("k", tx, "spend", "overig"), Names(), "EUR")["counterparty"] == name
+    assert (
+        to_item("a", Classified("k", tx, "spend", "overig"), Names(), "EUR")["counterparty"] == name
+    )
 
 
 SHOPS = [
@@ -50,13 +56,24 @@ SHOPS = [
 
 @pytest.mark.parametrize("shop", SHOPS)
 def test_a_name_with_more_than_the_prefix_stays_as_it_is(shop: str) -> None:
-    tx = {"d": "2030-12-21", "a": -10.0, "shop": shop, "text": f"Naam: Something Else {CARD}", "iban": None}
+    tx = {
+        "d": "2030-12-21",
+        "a": -10.0,
+        "shop": shop,
+        "text": f"Naam: Something Else {CARD}",
+        "iban": None,
+    }
     assert shop_name(tx) == shop
     assert counterparty(tx) == clean_name(shop).lower()
 
 
 def test_rules_still_see_what_the_bank_wrote() -> None:
-    rules = Rules.build([Category("a", "A", keywords=("c&m",)), Category("b", "B", keywords=("c&m example bakery",))])
+    rules = Rules.build(
+        [
+            Category("a", "A", keywords=("c&m",)),
+            Category("b", "B", keywords=("c&m example bakery",)),
+        ]
+    )
     text = "Naam: Example Bakery"
     assert rules.categorize({"shop": "C&M", "text": text, "a": -1.0}) == "a"
     assert rules.categorize({"shop": "C&M Example Bakery", "text": text, "a": -1.0}) == "b"
@@ -64,13 +81,26 @@ def test_rules_still_see_what_the_bank_wrote() -> None:
 
 def test_two_shops_behind_one_prefix_are_two_shops() -> None:
     items = [
-        Classified(str(n), {"d": "2030-12-21", "a": -30.0, "shop": "C&M", "text": f"Naam: {name}", "iban": None}, "spend", "overig")
+        Classified(
+            str(n),
+            {"d": "2030-12-21", "a": -30.0, "shop": "C&M", "text": f"Naam: {name}", "iban": None},
+            "spend",
+            "overig",
+        )
         for n, name in enumerate(("Example Bakery", "Example Garden"))
     ]
-    assert {question.name for question in shops(items, date(2030, 12, 1))} == {"Example Bakery", "Example Garden"}
-    rows = category_totals(items, ["overig"], date(2030, 12, 1), date(2031, 1, 1))["overig"]["transactions"]
+    assert {question.name for question in shops(items, date(2030, 12, 1))} == {
+        "Example Bakery",
+        "Example Garden",
+    }
+    rows = category_totals(items, ["overig"], date(2030, 12, 1), date(2031, 1, 1))["overig"][
+        "transactions"
+    ]
     assert [row["shop"] for row in rows] == ["Example Bakery", "Example Garden"]
 
 
 def test_the_name_is_cleaned_like_any_other() -> None:
-    assert merchant(shop_name({"shop": "C&M", "text": "Naam: EXAMPLE BAKERY B.V. Kenmerk: 1234"})) == "Example Bakery"
+    assert (
+        merchant(shop_name({"shop": "C&M", "text": "Naam: EXAMPLE BAKERY B.V. Kenmerk: 1234"}))
+        == "Example Bakery"
+    )

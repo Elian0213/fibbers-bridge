@@ -26,6 +26,20 @@ jobs:
       - name: hassfest validation
         uses: home-assistant/actions/hassfest@master
 
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # Home Assistant too: mypy reads its types.
+      - run: pip install -r requirements-test.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
   tests:
     name: tests
     runs-on: ubuntu-latest

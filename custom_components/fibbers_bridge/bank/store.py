@@ -31,7 +31,9 @@ def _read_dates_again(conn: sqlite3.Connection) -> None:
     if "made" not in {column[1] for column in conn.execute("PRAGMA table_info(transactions)")}:
         conn.execute("ALTER TABLE transactions ADD COLUMN made TEXT")
     found = []
-    for row_id, booked, text in conn.execute("SELECT rowid, date, text FROM transactions").fetchall():
+    for row_id, booked, text in conn.execute(
+        "SELECT rowid, date, text FROM transactions"
+    ).fetchall():
         day, time = find_made(text, booked) or (None, None)
         found.append((day and day.isoformat(), time, row_id))
     conn.executemany("UPDATE transactions SET made = ?, time = ? WHERE rowid = ?", found)
@@ -64,7 +66,9 @@ MIGRATIONS: tuple[tuple[Step, ...], ...] = (
     # Without a basis the budgets of this period are worked out again.
     (_read_dates_again, "DELETE FROM budget_basis"),
     # The plan per day of each pay period; `settled` once it's over and doesn't change any more.
-    ("CREATE TABLE IF NOT EXISTS period_plans (start TEXT PRIMARY KEY, per_day REAL NOT NULL, settled INTEGER NOT NULL)",),
+    (
+        "CREATE TABLE IF NOT EXISTS period_plans (start TEXT PRIMARY KEY, per_day REAL NOT NULL, settled INTEGER NOT NULL)",
+    ),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -174,7 +178,9 @@ class TransactionStore:
             out[row["account"]][row["key"]] = _tx(row)
         return out
 
-    async def async_apply(self, account: str, rows: Rows, cancelled: Iterable[str] = ()) -> set[str]:
+    async def async_apply(
+        self, account: str, rows: Rows, cancelled: Iterable[str] = ()
+    ) -> set[str]:
         """Add or update `rows` and drop the `cancelled` keys; returns those that were stored."""
         return await self._run(self._apply, account, rows, set(cancelled))
 
@@ -246,7 +252,9 @@ class TransactionStore:
         with self._db:
             self._db.execute("DELETE FROM savings_choice")
             if choice is not None:
-                self._db.execute("INSERT INTO savings_choice (period_start, target) VALUES (?, ?)", choice)
+                self._db.execute(
+                    "INSERT INTO savings_choice (period_start, target) VALUES (?, ?)", choice
+                )
 
     # --- questions answered with no ----------------------------------------------------
 

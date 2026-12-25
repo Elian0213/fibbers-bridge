@@ -54,7 +54,9 @@ def average_zones(layers: Mapping[str, Any] | None) -> RGB | None:
 
 
 def _mappings(value: Any) -> Iterable[Mapping[str, Any]]:
-    return (v for v in value.values() if isinstance(v, Mapping)) if isinstance(value, Mapping) else ()
+    return (
+        (v for v in value.values() if isinstance(v, Mapping)) if isinstance(value, Mapping) else ()
+    )
 
 
 def _pixels(layers: Mapping[str, Any] | None) -> Iterable[RGB]:
@@ -63,7 +65,7 @@ def _pixels(layers: Mapping[str, Any] | None) -> Iterable[RGB]:
             for pixel in _mappings(side):
                 try:
                     yield (int(pixel["r"]), int(pixel["g"]), int(pixel["b"]))
-                except (KeyError, TypeError, ValueError):
+                except KeyError, TypeError, ValueError:
                     continue
 
 
@@ -78,7 +80,7 @@ def clamp_rate(rate: Any) -> int:
     """Coerce a requested update rate into the supported Hz range."""
     try:
         value = int(rate)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return DEFAULT_RATE_HZ
     return max(MIN_RATE_HZ, min(MAX_RATE_HZ, value))
 
@@ -147,9 +149,7 @@ class AmbilightSource:
         if self._structure is not None and not refresh:
             return self._structure
         try:
-            self._structure = await jointspace.request_json(
-                self, "GET", tvsettings.STRUCTURE
-            )
+            self._structure = await jointspace.request_json(self, "GET", tvsettings.STRUCTURE)
         except jointspace.JointSpaceError as err:
             _LOGGER.debug("settings structure fetch failed for %s: %s", self.host, err)
         return self._structure
@@ -179,9 +179,7 @@ class AmbilightSource:
         self.last_error = None
         if color is not None:
             self.last_color = color
-            async_dispatcher_send(
-                self.hass, f"{SIGNAL_SOURCE_UPDATE}_{self.entry_id}"
-            )
+            async_dispatcher_send(self.hass, f"{SIGNAL_SOURCE_UPDATE}_{self.entry_id}")
         return color
 
     async def probe(self, mode: str = DEFAULT_MODE) -> dict[str, Any]:
@@ -315,9 +313,7 @@ class AmbilightSync:
 
     @callback
     def _push(self, color: RGB | None, *, active: bool) -> None:
-        bridge_data(self.hass).subscribers.send(
-            self.target, self.payload(color, active=active)
-        )
+        bridge_data(self.hass).subscribers.send(self.target, self.payload(color, active=active))
 
 
 # --- store helpers -------------------------------------------------------------

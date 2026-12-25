@@ -51,7 +51,9 @@ class Inputs:
     dues: Sequence[Due]
     short: float  # what the current accounts miss for the bills
     table: Mapping[str, Any]  # table.spending_table, last month and this one
-    so_far: Mapping[str, tuple[float, float]]  # table.so_far: this month against its usual first days
+    so_far: Mapping[
+        str, tuple[float, float]
+    ]  # table.so_far: this month against its usual first days
     questions: int
 
 
@@ -104,7 +106,10 @@ def _days(i: Inputs, per_day: float | None) -> list[dict[str, Any]]:
     count = min(WEEK, (i.today - i.period_start).days)
     out = []
     for day in (i.today - timedelta(days=back) for back in range(count, 0, -1)):
-        spent, known = money(i.spent.get(day, 0.0)), i.since is not None and i.since <= day <= i.reported
+        spent, known = (
+            money(i.spent.get(day, 0.0)),
+            i.since is not None and i.since <= day <= i.reported,
+        )
         within = within_plan(spent, per_day) if known else None
         out.append({"date": day.isoformat(), "spent": spent, "known": known, "within": within})
     return out
@@ -147,7 +152,11 @@ def _month_less(i: Inputs) -> list[Line]:
         if row["average"] and row["category"] != ONE_OFF_CATEGORY
     ]
     amount, row = min(found, key=lambda one: one[0], default=(0.0, {}))
-    return [_line("month_less", "category", **_month(i, LAST_MONTH, row, amount))] if amount < 0 else []
+    return (
+        [_line("month_less", "category", **_month(i, LAST_MONTH, row, amount))]
+        if amount < 0
+        else []
+    )
 
 
 def _month_more(i: Inputs) -> list[Line]:
@@ -172,7 +181,13 @@ def _late(dues: Iterable[Due]) -> list[Line]:
         if due.status == "late":
             bills.setdefault((due.day, due.cost.name), []).append(due)
     return [
-        _line("late", "bills", name=name, days=parts[0].days_late, amount=money(sum(due.amount for due in parts)))
+        _line(
+            "late",
+            "bills",
+            name=name,
+            days=parts[0].days_late,
+            amount=money(sum(due.amount for due in parts)),
+        )
         for (_, name), parts in sorted(bills.items(), key=lambda bill: bill[0])
     ]
 
@@ -183,12 +198,18 @@ def _less_per_day(i: Inputs) -> list[Line]:
     if pace is None or not i.usual_per_day or pace.per_day > (1 - LESS_SHARE) * i.usual_per_day:
         return []
     params = {"per_day": pace.per_day, "usual": i.usual_per_day}
-    return [_line("less_per_day", "progress", amount=money(pace.per_day - i.usual_per_day), **params)]
+    return [
+        _line("less_per_day", "progress", amount=money(pace.per_day - i.usual_per_day), **params)
+    ]
 
 
 def _saved_month(i: Inputs) -> list[Line]:
     saved = net_between(i.flows, i.today.replace(day=1), i.today)
-    return [_line("saved_month", "savings", amount=saved, month=i.today.isoformat()[:7])] if saved > 0 else []
+    return (
+        [_line("saved_month", "savings", amount=saved, month=i.today.isoformat()[:7])]
+        if saved > 0
+        else []
+    )
 
 
 def _taken(i: Inputs) -> list[Line]:
@@ -206,7 +227,9 @@ def good(i: Inputs, so_far: Plan | None, days_within: int) -> list[Line]:
 
 def watch(i: Inputs) -> list[Line]:
     payday = i.last_day + timedelta(days=1)
-    short = [_line("bills_short", "bills", amount=i.short, date=payday.isoformat())] if i.short else []
+    short = (
+        [_line("bills_short", "bills", amount=i.short, date=payday.isoformat())] if i.short else []
+    )
     asked = [_line("questions", "accounts", count=i.questions)] if i.questions else []
     return [*_late(i.dues), *short, *_taken(i), *_month_more(i)][:MAX_LINES] + asked
 

@@ -129,9 +129,7 @@ class TouchLane:
     def _start_stale_release(self, send: Sender) -> None:
         self._watchdog = None
         if self._pressed:
-            self._release_task = asyncio.get_running_loop().create_task(
-                self._stale_release(send)
-            )
+            self._release_task = asyncio.get_running_loop().create_task(self._stale_release(send))
 
     async def _stale_release(self, send: Sender) -> None:
         _LOGGER.debug("Fibbers Bridge: releasing a touch left pressed for %ss", STALE_S)

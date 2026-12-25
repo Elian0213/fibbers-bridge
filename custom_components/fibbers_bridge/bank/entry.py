@@ -38,7 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BankConfigEntry) -> bool
     except InvalidPrivateKey as err:
         # Not a re-auth case: a new consent can't fix a broken key.
         raise ConfigEntryError(
-            translation_domain=DOMAIN, translation_key="key_unusable", translation_placeholders={"error": str(err)}
+            translation_domain=DOMAIN,
+            translation_key="key_unusable",
+            translation_placeholders={"error": str(err)},
         ) from err
     entry.async_on_unload(coordinator.async_shutdown_listeners)
     await coordinator.async_config_entry_first_refresh()
@@ -72,7 +74,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: BankConfigEntry) -> Non
     }
     data = await async_finance(hass)
     try:
-        await data.db.async_forget({account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []} - others)
+        await data.db.async_forget(
+            {account_key(a) for a in entry.data.get(CONF_ACCOUNTS) or []} - others
+        )
     finally:
         await async_release(hass)
 

@@ -76,7 +76,9 @@ def test_an_account_both_link_is_kept_once_with_the_first_entry() -> None:
 def test_the_goals_savings_account_counts_as_savings() -> None:
     member = hh.Member("entry-a", "Person A", (data.ACCOUNT_A,))
     assert hh.build([member], savings_account="hash-a").keys("savings") == {"hash-a"}
-    assert hh.build([member], savings_account="cp:0123456789abcdef").savings_keys == {"cp:0123456789abcdef"}
+    assert hh.build([member], savings_account="cp:0123456789abcdef").savings_keys == {
+        "cp:0123456789abcdef"
+    }
 
 
 def test_account_key_is_stable_without_a_hash() -> None:
@@ -185,8 +187,12 @@ async def test_accounts_service_names_roles_and_persons(
 ) -> None:
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
-    result = await hass.services.async_call(DOMAIN, "bank_accounts", {}, blocking=True, return_response=True)
-    seen = {(a["name"], a["role"], a["person"]) for bank in result["banks"] for a in bank["accounts"]}
+    result = await hass.services.async_call(
+        DOMAIN, "bank_accounts", {}, blocking=True, return_response=True
+    )
+    seen = {
+        (a["name"], a["role"], a["person"]) for bank in result["banks"] for a in bank["accounts"]
+    }
     assert seen == {
         ("Current account", "person", "Person A"),
         ("Joint account", "joint", None),
@@ -320,7 +326,9 @@ async def test_household_options_live_on_the_household_entry(
     assert household.options["goal_amount"] == 8000
     result = await household_form(hass, main_earner="Person B")
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    await add_subentry(hass, "fixed_cost", "Streaming service", match="Streaming service", ignore=True)
+    await add_subentry(
+        hass, "fixed_cost", "Streaming service", match="Streaming service", ignore=True
+    )
     await add_subentry(hass, "fixed_cost", "Rent", match="Landlord", ignore=False)
     home = _household(hass)
     assert home.main.person == "Person B"
@@ -367,14 +375,20 @@ async def test_household_savings_sensor_and_service(
     }
     assert attributes["avg_per_payday"] == 150
     assert (attributes["total_in"], attributes["total_out"]) == (1200, 200)
-    assert (attributes["withdrawn_this_month"], attributes["first_deposit_date"]) == (200, "2026-09-25")
+    assert (attributes["withdrawn_this_month"], attributes["first_deposit_date"]) == (
+        200,
+        "2026-09-25",
+    )
     remaining = attributes["paydays_remaining"]
     assert len(remaining) == attributes["paydays_left"]
     assert remaining[0] == {"date": "2027-01-25", "person": "Person A"}
     assert 5000 + 6 * attributes["avg_per_payday"] == attributes["projected_at_goal_date"]
     # The household entry has the household's sensors, on one Household device.
     entity = er.async_get(hass).async_get("sensor.household_savings")
-    assert entity.config_entry_id == household_entry(hass).entry_id and entity.unique_id == "household_savings"
+    assert (
+        entity.config_entry_id == household_entry(hass).entry_id
+        and entity.unique_id == "household_savings"
+    )
 
     result = await hass.services.async_call(
         DOMAIN, "bank_savings", {"months": 2}, blocking=True, return_response=True
@@ -440,8 +454,16 @@ async def test_day_budget_sensor_service_and_history(
     assert float(state.state) == round(today - 180, 2)
     attributes = state.attributes
     left = round(today - 180, 2)
-    assert attributes["today"] == {"date": "2026-12-20", "budget": today, "spent": 180, "left": left, "holiday": None}
-    assert attributes["tomorrow"]["budget"] == round((free - 180) / 35, 2)  # today spent beyond its budget
+    assert attributes["today"] == {
+        "date": "2026-12-20",
+        "budget": today,
+        "spent": 180,
+        "left": left,
+        "holiday": None,
+    }
+    assert attributes["tomorrow"]["budget"] == round(
+        (free - 180) / 35, 2
+    )  # today spent beyond its budget
     christmas = attributes["week_from_tomorrow"]["days"][4]
     assert christmas["date"] == "2026-12-25" and christmas["note_key"] == "holiday"
     assert christmas["note_params"]["name"]
@@ -455,7 +477,9 @@ async def test_day_budget_sensor_service_and_history(
     due = [(d["name"], d["due_date"], d["status"]) for d in attributes["fixed_costs_due"]]
     assert ("Phone Company", "2026-12-19", "paid") in due
     summary = attributes["fixed_costs_summary"]
-    assert summary["to_keep"] == sum(d["amount"] for d in attributes["fixed_costs_due"] if d["status"] != "paid")
+    assert summary["to_keep"] == sum(
+        d["amount"] for d in attributes["fixed_costs_due"] if d["status"] != "paid"
+    )
     signals = hass.states.get("sensor.household_money_health").attributes["signals"]
     fixed = next(s for s in signals if s["key"].startswith("fixed_costs"))
     assert fixed["params"]["amount"] == summary["to_keep"]
@@ -488,7 +512,9 @@ async def test_the_rent_has_a_line_of_its_own_in_the_calculation(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     found = hass.states.get("sensor.household_day_budget").attributes["calculation"]
-    lines = {(line["key"], line["name"]): (line["done"], line["expected"]) for line in found["lines"]}
+    lines = {
+        (line["key"], line["name"]): (line["done"], line["expected"]) for line in found["lines"]
+    }
     assert lines["rent", None] == (0, -1200)
     assert lines["fixed_costs", None] == (-25, -280)
     due = hass.states.get("sensor.household_day_budget").attributes["fixed_costs_due"]
@@ -504,14 +530,20 @@ async def test_the_rent_has_a_line_of_its_own_in_the_calculation(
 async def test_rent_paid_in_two_halves_is_all_rent(
     hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory
 ) -> None:
-    rent = [p for p in fake_bank.transactions["uid-joint"] if p.get("remittance_information") == ["Rent"]]
+    rent = [
+        p
+        for p in fake_bank.transactions["uid-joint"]
+        if p.get("remittance_information") == ["Rent"]
+    ]
     for payment in rent:
         fake_bank.transactions["uid-joint"].remove(payment)
     for day in ("2026-10-02", "2026-11-02", "2026-12-02"):
         fake_bank.transactions["uid-joint"] += [
             data.raw(-600, day, "Landlord", text="Huur", ref=f"{day}-{half}") for half in (1, 2)
         ]
-    fake_bank.transactions["uid-a"] += [data.raw(-4, f"2026-{m}-11", "Example Bank", text="Account fee") for m in (10, 11, 12)]
+    fake_bank.transactions["uid-a"] += [
+        data.raw(-4, f"2026-{m}-11", "Example Bank", text="Account fee") for m in (10, 11, 12)
+    ]
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     for half in ("First half", "Second half"):
@@ -519,7 +551,11 @@ async def test_rent_paid_in_two_halves_is_all_rent(
     budget = hass.states.get("sensor.household_day_budget").attributes
     lines = {line["key"]: line["expected"] for line in budget["calculation"]["lines"]}
     assert lines["rent"] == -1200
-    groups = {(bill["name"], bill["group"], bill["rent"]) for bill in budget["fixed_costs_due"] if bill["group"]}
+    groups = {
+        (bill["name"], bill["group"], bill["rent"])
+        for bill in budget["fixed_costs_due"]
+        if bill["group"]
+    }
     assert groups == {
         ("First half", "rent", True),
         ("Second half", "rent", True),
@@ -598,25 +634,39 @@ async def test_past_days_without_a_kept_budget_are_rebuilt(
 def _share_joint_account(hass: HomeAssistant, entries) -> None:
     """Person B's bank links the joint account too."""
     b = entries[1]
-    hass.config_entries.async_update_entry(b, data={**b.data, "accounts": [data.ACCOUNT_B, data.ACCOUNT_JOINT]})
+    hass.config_entries.async_update_entry(
+        b, data={**b.data, "accounts": [data.ACCOUNT_B, data.ACCOUNT_JOINT]}
+    )
 
 
 @pytest.mark.parametrize(
     ("own_salary", "expected"),
-    [(False, [("Person A", 2000), ("Person B", None)]), (True, [("Person A", 3000), ("Person B", 2000)])],
+    [
+        (False, [("Person A", 2000), ("Person B", None)]),
+        (True, [("Person A", 3000), ("Person B", 2000)]),
+    ],
 )
 async def test_a_salary_on_the_shared_account_is_one_income(
-    hass: HomeAssistant, entries, fake_bank, freezer: FrozenDateTimeFactory, own_salary: bool, expected: list
+    hass: HomeAssistant,
+    entries,
+    fake_bank,
+    freezer: FrozenDateTimeFactory,
+    own_salary: bool,
+    expected: list,
 ) -> None:
     """Both rules look for "salary", with one paid into the joint account. It's the
     one of the person who has none on an account of their own, else the first's."""
     _share_joint_account(hass, entries)
     for entry in entries:
-        hass.config_entries.async_update_entry(entry, options={**entry.options, "income_match": "salary"})
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, "income_match": "salary"}
+        )
     if not own_salary:
         fake_bank.transactions["uid-a"] = []
     fake_bank.transactions["uid-b"] = []
-    fake_bank.transactions["uid-joint"] += [data.raw(2000, d, "Employer B", text="Salary") for d in data.SALARY_B]
+    fake_bank.transactions["uid-joint"] += [
+        data.raw(2000, d, "Employer B", text="Salary") for d in data.SALARY_B
+    ]
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     salaries = [(i.person, i.amount) for i in _household(hass).incomes if i.kind == "salary"]
@@ -670,7 +720,9 @@ async def test_extra_income_counted_twice_before_stays(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     bank = entries[1].runtime_data
-    bank._cache["extra_income"].update(total=40.0, seen={"hash-joint:id:gift": ["2026-12-19", 40.0]})
+    bank._cache["extra_income"].update(
+        total=40.0, seen={"hash-joint:id:gift": ["2026-12-19", 40.0]}
+    )
     freezer.move_to("2026-12-21T12:00:00+01:00")
     await bank.async_force_refresh()
     assert bank.data.extra_income_total == 40
@@ -703,11 +755,14 @@ async def test_belastingdienst_allowances_are_found(
             "last_amount": 123,
             "next_date": "2027-01-19",
             "amount": 123,
-            "expected": True, "late": False,
+            "expected": True,
+            "late": False,
             "name": "zorgtoeslag",
         }
     ]
-    assert [i["name"] for i in attributes["incomes"]].count(None) == 3  # two salaries and the allowance rule
+    assert [i["name"] for i in attributes["incomes"]].count(
+        None
+    ) == 3  # two salaries and the allowance rule
     # It's money to count on, the day it comes.
     ahead = await hass.services.async_call(
         DOMAIN, "bank_day_budget", {"date": "2027-01-18"}, blocking=True, return_response=True
@@ -732,7 +787,9 @@ async def test_a_raised_allowance_follows_the_banks_income_amount(
 
     assert zorgtoeslag() == 150
     # The joint account came with Person A's bank.
-    hass.config_entries.async_update_entry(entries[0], options={**entries[0].options, "income_amount": "median"})
+    hass.config_entries.async_update_entry(
+        entries[0], options={**entries[0].options, "income_amount": "median"}
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert zorgtoeslag() == 100
 
@@ -790,10 +847,16 @@ async def test_a_budget_far_below_what_is_usual(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     found = await hass.services.async_call(
-        DOMAIN, "bank_transactions", {"start_date": "2026-11-29", "end_date": "2026-11-29"}, blocking=True, return_response=True
+        DOMAIN,
+        "bank_transactions",
+        {"start_date": "2026-11-29", "end_date": "2026-11-29"},
+        blocking=True,
+        return_response=True,
     )
     trip = next(t["id"] for t in found["transactions"] if t["counterparty"] == "Travel Agency")
-    await hass.services.async_call(DOMAIN, "bank_set_category", {"transaction_id": trip, "category": "eenmalig"}, blocking=True)
+    await hass.services.async_call(
+        DOMAIN, "bank_set_category", {"transaction_id": trip, "category": "eenmalig"}, blocking=True
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     budget = hass.states.get("sensor.household_day_budget").attributes
     # 84 days: nine times 300, the supermarkets (12 × 95, 12 × 40) and the other shops.
@@ -822,7 +885,10 @@ async def test_bills_a_salary_pays_in_time_need_no_advice(
             [a for a in attributes["advice"] if a["key"] == "cover_fixed_costs"],
         )
 
-    assert fixed_costs() == ([{"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}}], [])
+    assert fixed_costs() == (
+        [{"level": "ok", "key": "fixed_costs_covered", "params": {"amount": 1480}}],
+        [],
+    )
     # A bill of 400 on the 28th, before the salary: 300 − 130 − 400.
     await add_subentry(hass, "fixed_cost", "Course", match="Course", day=28, amount=400.0)
     assert fixed_costs() == (
@@ -847,12 +913,31 @@ async def test_diagnostics_keep_the_household_out(
     assert household["persons"] == 2
     assert household["accounts_by_role"] == {"person": 2, "joint": 1, "savings": 1}
     assert household["fixed_costs"] == 6 and household["explanation"] == "over_budget"
-    for key in ("person_name", "income_match", "allowance_match", "fixed_costs", "main_earner",
-                "account_roles", "extra_own_ibans", "goal_amount", "savings_anchor_amount"):
+    for key in (
+        "person_name",
+        "income_match",
+        "allowance_match",
+        "fixed_costs",
+        "main_earner",
+        "account_roles",
+        "extra_own_ibans",
+        "goal_amount",
+        "savings_anchor_amount",
+    ):
         assert diag["options"].get(key, "**REDACTED**") == "**REDACTED**", key
         assert shared["options"].get(key, "**REDACTED**") == "**REDACTED**", key
     text = repr(diag) + repr(shared)
-    for secret in ("Person", "Employer", "Landlord", "Gym", "NL00TEST", "hash-", "3000", "4321", "8000"):
+    for secret in (
+        "Person",
+        "Employer",
+        "Landlord",
+        "Gym",
+        "NL00TEST",
+        "hash-",
+        "3000",
+        "4321",
+        "8000",
+    ):
         assert secret not in text, secret
     assert "household" not in diag
 
@@ -872,7 +957,9 @@ async def test_budget_projects_the_household_to_the_goal_date(
     # only what that payday saves.
     base = 5000 + 5300 + 5 * 3820 + 442.86
     assert goal["base_at_goal"] == base
-    assert result["what_if"] == [{"per_day": 30, "projected": base - 5610, "difference": base - 5610 - 8000}]
+    assert result["what_if"] == [
+        {"per_day": 30, "projected": base - 5610, "difference": base - 5610 - 8000}
+    ]
 
     # Spending exactly the day budget ends on the goal.
     normal = hass.states.get("sensor.household_day_budget").attributes["next_period"]
@@ -889,7 +976,9 @@ async def test_own_accounts_elsewhere_are_not_spending(
     freezer.move_to(NOW)
     await _setup_both(hass, entries)
     assert data.IBAN_ELSEWHERE in finance(hass).home.own_ibans
-    await add_subentry(hass, "own_account", "Wallet", match=["Example Wallet", "nl00 test 0000 0000 77"])
+    await add_subentry(
+        hass, "own_account", "Wallet", match=["Example Wallet", "nl00 test 0000 0000 77"]
+    )
     assert config(hass).own_names == ("example wallet",)
     assert {"NL00TEST0000000077", data.IBAN_ELSEWHERE} <= finance(hass).home.own_ibans
 
@@ -910,7 +999,9 @@ async def test_spending_table_command(hass: HomeAssistant, entries, hass_ws_clie
     await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "periods": 2})
     reply = await client.receive_json()
     assert reply["success"] and reply["result"]["basis"] == "period"
-    await client.send_json_auto_id({"type": "fibbers_bridge/spending_table", "months": 2, "periods": 2})
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/spending_table", "months": 2, "periods": 2}
+    )
     assert not (await client.receive_json())["success"]
 
 
