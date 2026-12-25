@@ -34,8 +34,8 @@ class Purse:
         self.client.transactions[f"uid-{account}"] += payments
 
 
-@pytest.fixture
-async def purse(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> Purse:
+@pytest.fixture(name="purse")
+async def purse_fixture(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> Purse:
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     freezer.move_to("2031-03-02T21:00:00+01:00")
     fake_client.transactions = sample.payments()

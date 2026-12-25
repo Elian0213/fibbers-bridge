@@ -19,7 +19,7 @@ from . import sample_household as sample
 from .conftest import household, set_household, setup
 from .household_data import raw
 from .test_day_complete import read
-from .test_not_booked_yet import Purse, purse  # noqa: F401 - the fixture
+from .test_not_booked_yet import Purse, purse_fixture  # noqa: F401
 
 EXAMPLES = json.loads((Path(__file__).parent / "data" / "plan_page.json").read_text(encoding="utf-8"))
 JOINT, ROBIN = "Joint", "Robin"
@@ -169,7 +169,7 @@ async def test_two_people_with_a_cost_at_one_company(
 # paid without lowering the balance, so 118.40 is there to go: the joint account ends on 117.65.
 
 
-async def test_a_bill_off_the_balance_is_not_taken_off_again(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_a_bill_off_the_balance_is_not_taken_off_again(hass: HomeAssistant, purse: Purse, freezer) -> None:
     assert to_accounts(hass) == {}
     purse.pay(110)
     await read(hass, freezer, "2031-03-06T13:30")
@@ -180,14 +180,14 @@ async def test_a_bill_off_the_balance_is_not_taken_off_again(hass: HomeAssistant
     assert to_accounts(hass) == {}
 
 
-async def test_what_is_paid_and_not_booked_counts_once(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_what_is_paid_and_not_booked_counts_once(hass: HomeAssistant, purse: Purse, freezer) -> None:
     purse.pay(120)
     await read(hass, freezer, "2031-03-06T13:30")
     assert to_accounts(hass) == {JOINT: ("2031-03-16", 10)}  # 2.35 short, not 122.35
 
 
 async def a_bill_of_robin(
-    hass: HomeAssistant, purse: Purse, freezer, balance: float, amount: float, day: int  # noqa: F811
+    hass: HomeAssistant, purse: Purse, freezer, balance: float, amount: float, day: int
 ) -> None:
     """Robin has `balance` and one bill, read on the morning of the 6th."""
     home = hass.config_entries.async_entries("fibbers_bridge")
@@ -206,7 +206,7 @@ async def a_bill_of_robin(
     await read(hass, freezer, "2031-03-06T09:30")
 
 
-async def test_only_its_own_account_pays_a_bill(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_only_its_own_account_pays_a_bill(hass: HomeAssistant, purse: Purse, freezer) -> None:
     await a_bill_of_robin(hass, purse, freezer, 10, 24, 7)
     assert to_accounts(hass)[ROBIN] == ("2031-03-06", 20)
     # Sam pays as much with a card: Robin's bill is still to come.
@@ -215,7 +215,7 @@ async def test_only_its_own_account_pays_a_bill(hass: HomeAssistant, purse: Purs
     assert to_accounts(hass)[ROBIN] == ("2031-03-06", 20)
 
 
-async def test_with_the_same_amount_on_both_its_own_goes_first(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_with_the_same_amount_on_both_its_own_goes_first(hass: HomeAssistant, purse: Purse, freezer) -> None:
     await a_bill_of_robin(hass, purse, freezer, 34, 24, 7)
     assert ROBIN not in to_accounts(hass)
     purse.pay(24, "sam")
@@ -225,7 +225,7 @@ async def test_with_the_same_amount_on_both_its_own_goes_first(hass: HomeAssista
 
 
 async def test_money_that_is_not_listed_is_only_the_income_of_its_account(
-    hass: HomeAssistant, purse: Purse, freezer  # noqa: F811
+    hass: HomeAssistant, purse: Purse, freezer
 ) -> None:
     # 10 and the allowance of 87 on the 7th, for a bill of 100 on the 10th.
     await a_bill_of_robin(hass, purse, freezer, 10, 100, 10)
@@ -254,7 +254,7 @@ IN = raw(350, "2031-03-06", "From joint", iban=sample.IBANS["joint"], ref="saved
 
 
 @pytest.mark.parametrize("halfway", ["left", "arrived", "listed by the joint account"])
-async def test_a_saving_that_left_is_not_asked_again(hass: HomeAssistant, purse: Purse, freezer, halfway: str) -> None:  # noqa: F811
+async def test_a_saving_that_left_is_not_asked_again(hass: HomeAssistant, purse: Purse, freezer, halfway: str) -> None:
     await read(hass, freezer, "2031-03-06T09:30")
     assert to_savings(hass)[0] == ("2031-03-07", 350)
     short = to_accounts(hass)
@@ -278,13 +278,13 @@ async def test_a_saving_that_left_is_not_asked_again(hass: HomeAssistant, purse:
     assert to_accounts(hass) == short
 
 
-async def short_joint(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def short_joint(hass: HomeAssistant, purse: Purse, freezer) -> None:
     purse.pay(130)
     await read(hass, freezer, "2031-03-06T09:30")
     assert to_accounts(hass) == {JOINT: ("2031-03-11", 20)}
 
 
-async def test_a_move_goes_once_the_money_is_in_and_not_booked(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_a_move_goes_once_the_money_is_in_and_not_booked(hass: HomeAssistant, purse: Purse, freezer) -> None:
     await short_joint(hass, purse, freezer)
     purse.pay(-20)
     purse.pay(20, "sam")
@@ -299,7 +299,7 @@ async def test_a_move_goes_once_the_money_is_in_and_not_booked(hass: HomeAssista
     assert to_accounts(hass) == {}
 
 
-async def test_a_move_goes_when_only_the_other_side_has_it(hass: HomeAssistant, purse: Purse, freezer) -> None:  # noqa: F811
+async def test_a_move_goes_when_only_the_other_side_has_it(hass: HomeAssistant, purse: Purse, freezer) -> None:
     await short_joint(hass, purse, freezer)
     purse.pay(20, "sam")
     purse.book(raw(-20, "2031-03-06", "Joint", iban=sample.IBANS["joint"], ref="out"), account="sam")
