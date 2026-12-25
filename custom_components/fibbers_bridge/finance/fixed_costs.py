@@ -419,7 +419,11 @@ def _can_pay(
     unclaimed = [d for d in by_key.values() if first <= d.day <= last and d.key not in claimed]
     out = []
     for cost in costs:
-        paid = sorted((by_key[k] for k in cost.keys if k in by_key), key=lambda d: d.day)
+        # Of two on one day the closest amount goes first, not whichever the set has first.
+        paid = sorted(
+            (by_key[k] for k in cost.keys if k in by_key),
+            key=lambda d: (d.day, money(abs(d.amount - cost.amount)), d.key),
+        )
         groups = {d.group for d in paid}
         name = (cost.match or cost.name).lower()
         alike = [

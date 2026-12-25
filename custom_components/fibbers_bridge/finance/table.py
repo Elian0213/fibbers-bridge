@@ -155,7 +155,7 @@ def _amounts(
 
 
 def _average(values: Sequence[float]) -> float:
-    return money(sum(values) / len(values))
+    return money(sum(map(money, values)) / len(values))
 
 
 # --- the usual month -----------------------------------------------------------------
@@ -284,7 +284,7 @@ def spending_table(
             "flags": [
                 None
                 if average is None or usual is None or c.partial or c.start < usual.since
-                else _flag(v, average, pct, minimum)
+                else _flag(money(v), average, pct, minimum)
                 for v, c in zip(values, columns)
             ],
         }

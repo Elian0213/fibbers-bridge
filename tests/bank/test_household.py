@@ -1025,3 +1025,15 @@ async def test_holiday_names_follow_home_assistants_language(
     await household_form(hass, holiday_country="BE")
     assert christmas() == holiday_names("BE", 2026, "nl")(date(2026, 12, 25))
     assert household_entry(hass).options["holiday_country"] == "BE"
+
+
+async def test_the_accounts_keep_the_order_they_were_linked_in(
+    hass: HomeAssistant, entries
+) -> None:
+    """A set of them has another one at every start, and with it all their payments."""
+    linked = [
+        data.ACCOUNT_A | {"identification_hash": f"hash-{n}", "uid": f"uid-{n}"} for n in range(9)
+    ]
+    hass.config_entries.async_update_entry(entries[0], data={**entries[0].data, "accounts": linked})
+    await _setup_both(hass, entries)
+    assert list(entries[0].runtime_data.reads_today()) == [f"hash-{n}" for n in range(9)]

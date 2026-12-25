@@ -232,7 +232,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
-        self._account_keys = {account_key(a) for a in self.accounts}
+        # Not a set: everything is added up in this order, the same at every start.
+        self._account_keys = dict.fromkeys(map(account_key, self.accounts)).keys()
         self.payday_rule = payday_rule(options)
         self.income_amount = str(options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT))
         self.income_rules = income_rules(

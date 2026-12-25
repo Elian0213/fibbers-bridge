@@ -15,6 +15,9 @@ All notable changes to this project are documented here. This project adheres to
 - **A day's budget no longer depends on which bank is read first.** It's fixed once every bank was
   read after 12:00, and doesn't wait for one that can't be read. A restart later that day doesn't
   change it any more either. Budgets of the days before stay as they are.
+- An average, an amount per day or a day budget could be a cent different after a start.
+- Of two payments to the same company on one day, the one closest to the amount of a fixed cost
+  pays it. Before, that could be the other one after a start.
 
 ### Added
 
