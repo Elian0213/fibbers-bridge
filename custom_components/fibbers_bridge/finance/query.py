@@ -69,11 +69,17 @@ class QueryRules:
     today: date
     brands: Brands = STORE_BRANDS
     accounts: Mapping[str, Account] = field(default_factory=dict)
-    due_months: Mapping[str, str] = field(default_factory=dict)  # fixed-cost payment key → month it was for
-    month_basis: str = "paid"  # month it was paid in, or `due`: a fixed cost's by the month it was for
+    due_months: Mapping[str, str] = field(
+        default_factory=dict
+    )  # fixed-cost payment key → month it was for
+    month_basis: str = (
+        "paid"  # month it was paid in, or `due`: a fixed cost's by the month it was for
+    )
 
 
-def resolve_range(spec: Mapping[str, Any] | None, periods: Bounds, today: date) -> tuple[date, date]:
+def resolve_range(
+    spec: Mapping[str, Any] | None, periods: Bounds, today: date
+) -> tuple[date, date]:
     """(first day, last day) of a range spec; `periods` oldest first."""
     spec = spec or {"period": 0}
     if "period" in spec:
@@ -112,7 +118,12 @@ def _period_of(day: date, periods: Bounds, starts: list[date]) -> str | None:
 
 
 def _dimension(
-    name: str, account: str, item: Classified, periods: Bounds, starts: list[date], rules: QueryRules
+    name: str,
+    account: str,
+    item: Classified,
+    periods: Bounds,
+    starts: list[date],
+    rules: QueryRules,
 ) -> Any:
     day = made_day(item.tx)
     if name == "day":
@@ -187,7 +198,13 @@ def _time_keys(dimension: str, start: date, end: date, periods: Bounds) -> list[
     return keys
 
 
-def _fill(groups: dict[tuple[Any, ...], list[float]], dims: list[str], start: date, end: date, periods: Bounds) -> None:
+def _fill(
+    groups: dict[tuple[Any, ...], list[float]],
+    dims: list[str],
+    start: date,
+    end: date,
+    periods: Bounds,
+) -> None:
     """A zero row for every day, week, month or period in the range that had
     nothing, for each value of the other dimension seen."""
     times = [i for i, d in enumerate(dims) if d in TIME_DIMENSIONS]

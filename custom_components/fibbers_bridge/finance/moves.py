@@ -51,14 +51,25 @@ def without(expected: Iterable[Expected], gone: Iterable[tuple[str, float]]) -> 
     something else, and what was expected stays until it's booked."""
     left = list(expected)
     for account, amount in gone:
-        at = next((n for n, one in enumerate(left) if one.account == account and money(one.amount) == amount), None)
+        at = next(
+            (
+                n
+                for n, one in enumerate(left)
+                if one.account == account and money(one.amount) == amount
+            ),
+            None,
+        )
         if at is not None:
             del left[at]
     return left
 
 
 def short(
-    balances: Mapping[str, float], going_out: Iterable[Expected], coming_in: Iterable[Expected], today: date, last: date
+    balances: Mapping[str, float],
+    going_out: Iterable[Expected],
+    coming_in: Iterable[Expected],
+    today: date,
+    last: date,
 ) -> list[Short]:
     """The accounts in `balances` that go below zero from `today` through `last`. What should
     have gone out before today goes today; what should have come in before today isn't
@@ -103,16 +114,36 @@ def upcoming(
     `name`), then the accounts. Every move to an account is in it; the transfers of the savings
     `plan` that aren't done fill what is left."""
     found: list[dict[str, Any]] = [
-        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account, "from": name}
+        {
+            "date": one.day.isoformat(),
+            "amount": one.amount,
+            "to": "account",
+            "account": one.account,
+            "from": name,
+        }
         for one in ready
     ]
     found += [
-        {"date": one.day.isoformat(), "amount": one.amount, "to": "account", "account": one.account, "from": None}
+        {
+            "date": one.day.isoformat(),
+            "amount": one.amount,
+            "to": "account",
+            "account": one.account,
+            "from": None,
+        }
         for one in accounts
     ]
     to_savings = sorted((row for row in plan if not row["done"]), key=lambda row: row["date"])
     found += [
-        {"date": row["date"], "amount": row["amount"], "to": "savings", "account": None, "from": None}
+        {
+            "date": row["date"],
+            "amount": row["amount"],
+            "to": "savings",
+            "account": None,
+            "from": None,
+        }
         for row in to_savings[: max(0, MOST - len(found))]
     ]
-    return sorted(found, key=lambda move: (move["date"], move["to"] == "savings", move["from"] is None))
+    return sorted(
+        found, key=lambda move: (move["date"], move["to"] == "savings", move["from"] is None)
+    )

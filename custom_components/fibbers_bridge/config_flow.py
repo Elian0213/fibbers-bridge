@@ -41,7 +41,10 @@ from .household.subentry_flow import SUBENTRY_FLOWS
 
 _LOGGER = logging.getLogger(__name__)
 
-OPTIONS_FLOWS: dict[str, type[OptionsFlow]] = {KIND_BANK: BankOptionsFlow, KIND_HOUSEHOLD: HouseholdOptionsFlow}
+OPTIONS_FLOWS: dict[str, type[OptionsFlow]] = {
+    KIND_BANK: BankOptionsFlow,
+    KIND_HOUSEHOLD: HouseholdOptionsFlow,
+}
 
 
 class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, domain=DOMAIN):
@@ -64,9 +67,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
 
     # --- entry point: pick what to add -----------------------------------------
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The menu of entry kinds."""
         return self.async_show_menu(
             step_id="user",
@@ -85,12 +86,12 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
 
     @classmethod
     @callback
-    def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
         return SUBENTRY_FLOWS if config_entry.data.get(CONF_KIND) == KIND_HOUSEHOLD else {}
 
-    async def async_step_bridge(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_bridge(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The plain services entry, once."""
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
@@ -147,9 +148,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
 
     # --- Philips Ambilight TV: PIN handshake -----------------------------------
 
-    async def async_step_pair(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_pair(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the form for the PIN the TV is displaying, then grant."""
         errors: dict[str, str] = {}
         if user_input is None:
@@ -172,9 +171,7 @@ class FibbersBridgeConfigFlow(HouseholdFlowMixin, BankFlowMixin, ConfigFlow, dom
         from haphilipsjs import PairingFailure  # noqa: PLC0415
 
         try:
-            username, password = await self._hub.pairGrant(
-                self._pair_state, user_input[CONF_PIN]
-            )
+            username, password = await self._hub.pairGrant(self._pair_state, user_input[CONF_PIN])
         except PairingFailure:
             errors["base"] = "invalid_pin"
         except Exception as err:  # noqa: BLE001

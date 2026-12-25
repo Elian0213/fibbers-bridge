@@ -20,7 +20,9 @@ START = 500.0  # on the account before the first payment
 
 def at(moment: str) -> datetime:
     """`04 09:00`, in March unless it says another month."""
-    return datetime.fromisoformat(f"2031-{'' if '-' in moment else '03-'}{moment}").replace(tzinfo=ZONE)
+    return datetime.fromisoformat(f"2031-{'' if '-' in moment else '03-'}{moment}").replace(
+        tzinfo=ZONE
+    )
 
 
 class Bank:
@@ -35,7 +37,9 @@ class Bank:
     def buy(self, amount: float) -> None:
         self.balance = round(self.balance - amount, 2)
 
-    def book(self, amount: float, booked: str, made: str | None = None, key: str | None = None) -> None:
+    def book(
+        self, amount: float, booked: str, made: str | None = None, key: str | None = None
+    ) -> None:
         """List a payment; `made` is its day and time."""
         tx: dict[str, Any] = {"d": f"2031-03-{booked}", "a": -amount}
         if made:
@@ -45,7 +49,12 @@ class Bank:
     def read(self, moment: str, **more: Any) -> Open | None:
         self.now = at(moment)
         self.state = unbooked.after_read(
-            self.state, self.rows, more.pop("balance", self.balance), more.pop("kind", "XPCD"), self.now, **more
+            self.state,
+            self.rows,
+            more.pop("balance", self.balance),
+            more.pop("kind", "XPCD"),
+            self.now,
+            **more,
         )
         return self.open()
 
@@ -69,7 +78,9 @@ def lots(found: Open | None) -> list[tuple[float, int | None]] | None:
 
 def test_nothing_is_said_during_the_first_three_days() -> None:
     bank = Bank()
-    assert [bank.read(f"{day:02d} {hour}") for day in (1, 2, 3) for hour in ("09:00", "13:00", "20:00")] == [None] * 9
+    assert [
+        bank.read(f"{day:02d} {hour}") for day in (1, 2, 3) for hour in ("09:00", "13:00", "20:00")
+    ] == [None] * 9
     assert lots(bank.read("04 09:00")) == []
 
 
@@ -83,7 +94,14 @@ def test_nothing_is_said_during_the_first_three_days() -> None:
         ("?", "04 14:00", None),
         ("?", "05 09:00", None),
     ],
-    ids=["the evening before", "early", "at noon", "in the evening", "a first read at 14:00", "a day missed"],
+    ids=[
+        "the evening before",
+        "early",
+        "at noon",
+        "in the evening",
+        "a first read at 14:00",
+        "a day missed",
+    ],
 )
 def test_the_day_it_counts_on(bank: Bank, bought: str, seen: str, day: int | None) -> None:
     if day == 4:
@@ -232,7 +250,8 @@ def _month(rnd: random.Random) -> Iterator[tuple[datetime, Open | None, float]]:
             if rnd.random() < chance:
                 events.append((midnight + timedelta(hours=hour, minutes=rnd.randrange(10)), "read"))
         events += [
-            (midnight + timedelta(minutes=rnd.randrange(7 * 60, 24 * 60)), "buy") for _ in range(rnd.randrange(4))
+            (midnight + timedelta(minutes=rnd.randrange(7 * 60, 24 * 60)), "buy")
+            for _ in range(rnd.randrange(4))
         ]
         if rnd.random() < 0.15:
             events.append((midnight + timedelta(minutes=rnd.randrange(24 * 60)), "income"))
@@ -246,7 +265,9 @@ def _month(rnd: random.Random) -> Iterator[tuple[datetime, Open | None, float]]:
             booked = day + timedelta(days=1)
             while booked.weekday() >= 5:
                 booked += timedelta(days=1)
-            listed = datetime(booked.year, booked.month, booked.day, rnd.randrange(5, 12), tzinfo=ZONE)
+            listed = datetime(
+                booked.year, booked.month, booked.day, rnd.randrange(5, 12), tzinfo=ZONE
+            )
             if rnd.random() < 0.05:  # cancelled: back on the balance, never listed
                 listed = moment + timedelta(days=60)
             waiting.append((moment, amount, listed))
@@ -279,7 +300,11 @@ def _month(rnd: random.Random) -> Iterator[tuple[datetime, Open | None, float]]:
                 rows[f"in-{moment}"] = {"d": day.isoformat(), "a": amount}
                 balance = round(balance + amount, 2)
             state = unbooked.after_read(state, rows, told, "XPCD", moment)
-            yield moment, unbooked.still_open(state, (), day), round(sum(amount for _, amount, _ in waiting), 2)
+            yield (
+                moment,
+                unbooked.still_open(state, (), day),
+                round(sum(amount for _, amount, _ in waiting), 2),
+            )
 
 
 @pytest.mark.parametrize("seed", range(60))
@@ -337,7 +362,9 @@ def test_unknown_everywhere() -> None:
     assert unbooked.spending({"a": None}, (), ()).known is False
 
 
-def taken(accounts: dict[str, Open | None], *expected: tuple[str | None, float]) -> tuple[tuple[str, float], ...]:
+def taken(
+    accounts: dict[str, Open | None], *expected: tuple[str | None, float]
+) -> tuple[tuple[str, float], ...]:
     return unbooked.spending(accounts, (), expected).taken
 
 
@@ -363,6 +390,10 @@ def test_whose_it_is_never_changes_how_much_is_held() -> None:
             )
             for key in "abc"
         }
-        expected = [(dice.choice("abc"), dice.choice((10, 24, 34, 50))) for _ in range(dice.randrange(5))]
-        known, unknown = (unbooked.spending(some, (), e) for e in (expected, [(None, a) for _, a in expected]))
+        expected = [
+            (dice.choice("abc"), dice.choice((10, 24, 34, 50))) for _ in range(dice.randrange(5))
+        ]
+        known, unknown = (
+            unbooked.spending(some, (), e) for e in (expected, [(None, a) for _, a in expected])
+        )
         assert (known.held, known.total) == (unknown.held, unknown.total)

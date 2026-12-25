@@ -60,7 +60,9 @@ class ProbeJournal:
             )
         return notebook
 
-    def create(self, name: str, target: str | None, device: dict[str, Any] | None) -> dict[str, Any]:
+    def create(
+        self, name: str, target: str | None, device: dict[str, Any] | None
+    ) -> dict[str, Any]:
         notebook = {
             "id": ulid_util.ulid_now(),
             "name": name,
@@ -110,8 +112,14 @@ class ProbeJournal:
     ) -> dict[str, Any]:
         entries = self._get(notebook_id)["entries"]
         if not entries:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="notebook_empty")
-        entry = next((e for e in reversed(entries) if e["id"] == entry_id), None) if entry_id else entries[-1]
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="notebook_empty"
+            )
+        entry = (
+            next((e for e in reversed(entries) if e["id"] == entry_id), None)
+            if entry_id
+            else entries[-1]
+        )
         if entry is None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -233,7 +241,9 @@ async def fire(
             if single:
                 keys = [single]
         if not keys:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="probe_keys_missing")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="probe_keys_missing"
+            )
         result = await remote.send_keys(hass, source, list(keys))
         elapsed = result["elapsed_ms"]
         target = target or source.name

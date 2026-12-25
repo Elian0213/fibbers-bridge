@@ -20,7 +20,13 @@ DEFAULTS = default_rules()
 
 
 def _rules(*categories: tuple[str, tuple[str, ...]], amount_rules=()) -> Rules:
-    return Rules.build((Category(key, key.title(), keywords=words, order=n) for n, (key, words) in enumerate(categories)), amount_rules)
+    return Rules.build(
+        (
+            Category(key, key.title(), keywords=words, order=n)
+            for n, (key, words) in enumerate(categories)
+        ),
+        amount_rules,
+    )
 
 
 def _tx(shop: str, amount: float = -10.0, **extra) -> dict:
@@ -42,7 +48,9 @@ def test_overig_is_always_there() -> None:
 
 
 def test_order_then_key() -> None:
-    rules = Rules.build([Category("b", "B", order=1), Category("a", "A", order=1), Category("c", "C", order=0)])
+    rules = Rules.build(
+        [Category("b", "B", order=1), Category("a", "A", order=1), Category("c", "C", order=0)]
+    )
     assert rules.keys == ["c", "a", "b", "overig"]
 
 
@@ -127,7 +135,16 @@ def test_default_keywords(shop: str, category: str) -> None:
 
 def test_defaults_name_no_local_shops() -> None:
     words = {w for keywords in DEFAULT_CATEGORIES.values() for w in keywords}
-    for local in ("waternet", "vitens", "evides", "dunea", "ymere", "eigen haard", "gvb", "kosten ing"):
+    for local in (
+        "waternet",
+        "vitens",
+        "evides",
+        "dunea",
+        "ymere",
+        "eigen haard",
+        "gvb",
+        "kosten ing",
+    ):
         assert local not in words
 
 

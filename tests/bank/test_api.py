@@ -133,7 +133,9 @@ async def test_transactions_follow_continuation(hass, aioclient_mock, rsa_key) -
     assert complete
 
 
-async def test_transactions_stop_at_the_page_cap(hass, aioclient_mock, rsa_key, monkeypatch) -> None:
+async def test_transactions_stop_at_the_page_cap(
+    hass, aioclient_mock, rsa_key, monkeypatch
+) -> None:
     monkeypatch.setattr(api, "MAX_TRANSACTION_PAGES", 3)
     aioclient_mock.get(
         f"{API_BASE}/accounts/u1/transactions",

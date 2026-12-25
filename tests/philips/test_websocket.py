@@ -17,7 +17,9 @@ async def client(hass: HomeAssistant, hass_ws_client, monkeypatch: pytest.Monkey
     real_get_source = services.get_source
     fake = object()
     monkeypatch.setattr(
-        services, "get_source", lambda hass_, entry_id: fake if entry_id == "tv" else real_get_source(hass_, entry_id)
+        services,
+        "get_source",
+        lambda hass_, entry_id: fake if entry_id == "tv" else real_get_source(hass_, entry_id),
     )
 
     async def list_settings(source, *, refresh=False):
@@ -53,7 +55,9 @@ async def test_settings_get(client) -> None:
 
 
 async def test_settings_set(client) -> None:
-    reply = await _ask(client, type="fibbers_bridge/tv_settings_set", entry_id="tv", node_id=710, value=5)
+    reply = await _ask(
+        client, type="fibbers_bridge/tv_settings_set", entry_id="tv", node_id=710, value=5
+    )
     assert reply["result"]["changed"] is True
 
 
@@ -74,7 +78,11 @@ async def test_probe_annotate_takes_entry_id(client, hass: HomeAssistant) -> Non
         DOMAIN, "probe_notebook_create", {"name": "n"}, blocking=True, return_response=True
     )
     await hass.services.async_call(
-        DOMAIN, "probe_note", {"notebook": created["id"], "text": "x"}, blocking=True, return_response=True
+        DOMAIN,
+        "probe_note",
+        {"notebook": created["id"], "text": "x"},
+        blocking=True,
+        return_response=True,
     )
     reply = await _ask(
         client, type="fibbers_bridge/probe_annotate", notebook=created["id"], outcome="works"

@@ -13,8 +13,13 @@ from custom_components.fibbers_bridge.finance.classify import Classified, classi
 from custom_components.fibbers_bridge.finance.rules import default_rules
 
 
-def spend(key: str, day: str, amount: float, category: str, kind: str = "spend") -> tuple[str, Classified]:
-    return ("acc", Classified(key, {"d": day, "a": -amount, "shop": "Example Shop"}, kind, category))
+def spend(
+    key: str, day: str, amount: float, category: str, kind: str = "spend"
+) -> tuple[str, Classified]:
+    return (
+        "acc",
+        Classified(key, {"d": day, "a": -amount, "shop": "Example Shop"}, kind, category),
+    )
 
 
 TODAY = date(2026, 12, 20)
@@ -81,11 +86,21 @@ def test_a_small_difference_is_normal_and_due_months_move_a_bill() -> None:
 
 
 def test_period_columns() -> None:
-    bounds = [(date(2026, 10, 23), date(2026, 11, 24)), (date(2026, 11, 25), date(2026, 12, 17)), (date(2026, 12, 18), date(2026, 12, 20))]
+    bounds = [
+        (date(2026, 10, 23), date(2026, 11, 24)),
+        (date(2026, 11, 25), date(2026, 12, 17)),
+        (date(2026, 12, 18), date(2026, 12, 20)),
+    ]
     columns = t.period_columns(bounds, 2)
     assert [(c.key, c.partial) for c in columns] == [("2026-11-25", False), ("2026-12-18", True)]
     pairs = [spend("a", "2026-11-26", 10, "hobby"), spend("b", "2026-12-19", 5, "hobby")]
-    result = t.spending_table(pairs, columns, ["hobby"], [], t.usual(pairs, t.period_columns(bounds, 13), [], date(2026, 11, 1)))
+    result = t.spending_table(
+        pairs,
+        columns,
+        ["hobby"],
+        [],
+        t.usual(pairs, t.period_columns(bounds, 13), [], date(2026, 11, 1)),
+    )
     # The period from before the first payment doesn't count.
     assert (result["rows"][0]["values"], result["rows"][0]["average"]) == ([10, 5], 10)
 
@@ -105,7 +120,9 @@ def test_usual_is_the_same_whatever_columns_are_asked() -> None:
 
 def test_a_month_before_the_first_payment_is_not_below_usual() -> None:
     pairs = [spend("a", "2026-10-05", 100, "hobby"), spend("b", "2026-11-05", 100, "hobby")]
-    row = t.spending_table(pairs, t.month_columns(TODAY, 4), ["hobby"], [], usual_from(pairs, "2026-10-01"))["rows"][0]
+    row = t.spending_table(
+        pairs, t.month_columns(TODAY, 4), ["hobby"], [], usual_from(pairs, "2026-10-01")
+    )["rows"][0]
     assert (row["average"], row["flags"]) == (100, [None, "normal", "normal", None])
 
 
@@ -133,15 +150,31 @@ def test_the_monthly_total_has_its_own_threshold() -> None:
     assert table["total"]["flags"] == ["normal", "normal", "normal", "above", None]
     assert table["rows"][0]["flags"] == ["normal", "normal", "normal", "normal", None]
     assert table["threshold"] == {"pct": 100, "min": 10, "total_pct": 10}
-    assert t.spending_table(pairs, columns, ["hobby", "wonen"], [], usual, total_pct=15)["total"]["flags"][3] == "normal"
+    assert (
+        t.spending_table(pairs, columns, ["hobby", "wonen"], [], usual, total_pct=15)["total"][
+            "flags"
+        ][3]
+        == "normal"
+    )
 
 
 def test_income_per_month() -> None:
     columns = t.month_columns(date(2026, 12, 20), 3)
     pairs = [
-        ("acc", Classified("s1", {"d": "2026-10-24", "a": 2000, "shop": "Employer"}, "salary", None)),
-        ("acc", Classified("s2", {"d": "2026-11-24", "a": 2000, "shop": "Employer"}, "salary", None)),
-        ("acc", Classified("x1", {"d": "2026-11-10", "a": 150, "shop": "Someone"}, "extra_income", None)),
+        (
+            "acc",
+            Classified("s1", {"d": "2026-10-24", "a": 2000, "shop": "Employer"}, "salary", None),
+        ),
+        (
+            "acc",
+            Classified("s2", {"d": "2026-11-24", "a": 2000, "shop": "Employer"}, "salary", None),
+        ),
+        (
+            "acc",
+            Classified(
+                "x1", {"d": "2026-11-10", "a": 150, "shop": "Someone"}, "extra_income", None
+            ),
+        ),
         ("acc", Classified("own", {"d": "2026-11-12", "a": 500, "shop": "Own"}, "own", None)),
     ]
     income = t.spending_table(pairs, columns, ["hobby"], [])["income"]
@@ -192,7 +225,14 @@ def _some_payments(seed: int) -> dict[str, list[dict]]:
 
     def book(account: str, day: date, amount: float, shop: str, iban: str | None = None) -> None:
         later = min(day + timedelta(days=rnd.randrange(4)), TODAY)
-        payment = {"d": later.isoformat(), "made": day.isoformat(), "a": round(amount, 2), "shop": shop, "text": "", "iban": iban}
+        payment = {
+            "d": later.isoformat(),
+            "made": day.isoformat(),
+            "a": round(amount, 2),
+            "shop": shop,
+            "text": "",
+            "iban": iban,
+        }
         booked[account].append(payment)
 
     def move(source: str, target: str, day: date, amount: float) -> None:
@@ -204,7 +244,9 @@ def _some_payments(seed: int) -> dict[str, list[dict]]:
         amount = rnd.randrange(1, 50_000) / 100
         account, other = rnd.sample(CURRENT, 2)
         if rnd.random() < 0.4:
-            move(*rnd.choice(((account, other), (account, SAVINGS), (SAVINGS, account))), day, amount)
+            move(
+                *rnd.choice(((account, other), (account, SAVINGS), (SAVINGS, account))), day, amount
+            )
         else:
             who, sign, shop, iban = rnd.choice(PAYMENTS)
             book(who or account, day, sign * amount, shop, iban)
@@ -232,7 +274,9 @@ def test_left_is_the_change_of_the_current_accounts(seed: int) -> None:
     }  # fmt: skip
     for count in (1, 2, 5):
         columns = t.month_columns(TODAY, count)
-        result = t.spending_table(pairs, columns, [], [], due_months={pairs[0][1].key: columns[0].key})
+        result = t.spending_table(
+            pairs, columns, [], [], due_months={pairs[0][1].key: columns[0].key}
+        )
         left = result["left"]
         first = columns[0].start.isoformat()
         payments = [tx for account in CURRENT for tx in booked[account]]
@@ -246,7 +290,14 @@ def test_left_is_the_change_of_the_current_accounts(seed: int) -> None:
 
 
 def test_what_left_is_made_of() -> None:
-    kinds = {"salary": 1000, "reimbursement": 20, "spend": -300, "refund": 30, "savings": -200, "own": -50}
+    kinds = {
+        "salary": 1000,
+        "reimbursement": 20,
+        "spend": -300,
+        "refund": 30,
+        "savings": -200,
+        "own": -50,
+    }
     pairs = [
         ("acc", Classified(kind, {"d": "2026-12-02", "a": amount, "shop": ""}, kind, "hobby"))
         for kind, amount in kinds.items()
@@ -256,9 +307,19 @@ def test_what_left_is_made_of() -> None:
     result = t.spending_table(pairs, t.month_columns(TODAY, 1), ["hobby"], [])
     assert result["left"] == {
         "values": [490],
-        "lines": {"income": [1000], "reimbursed": [20], "spent": [-270], "savings": [-200], "other_pots": [-60]},
+        "lines": {
+            "income": [1000],
+            "reimbursed": [20],
+            "spent": [-270],
+            "savings": [-200],
+            "other_pots": [-60],
+        },
     }
-    assert (result["total"]["values"], result["reimbursed"], result["other_pots"]) == ([270], {"values": [20]}, {"values": [60]})
+    assert (result["total"]["values"], result["reimbursed"], result["other_pots"]) == (
+        [270],
+        {"values": [20]},
+        {"values": [60]},
+    )
 
 
 def test_savings_after_goes_back_from_the_balance() -> None:
@@ -276,7 +337,9 @@ def test_came_in_is_the_income_and_what_was_paid_back() -> None:
         spend("a", "2026-10-05", -100, "", "salary"),
         spend("b", "2026-11-05", -100, "", "extra_income"),
         spend("c", "2026-11-06", -50, "hobby", "reimbursement"),
-        spend("d", "2026-11-07", -7, "sparen", "reimbursement"),  # from the savings, so it didn't come in
+        spend(
+            "d", "2026-11-07", -7, "sparen", "reimbursement"
+        ),  # from the savings, so it didn't come in
         spend("e", "2026-11-08", -9, "hobby", "refund"),
     ]
     found = t.spending_table(pairs, columns, ["hobby"], [], usual_from(pairs, "2026-10-01"))

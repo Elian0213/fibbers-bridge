@@ -20,11 +20,14 @@ ABOUT_RE = re.compile(rf"\b(?:{_ABOUT})\s*:\s*", re.IGNORECASE)
 LABEL_RE = re.compile(rf"\b(?:{_NAME}|{_ABOUT}|{_OTHERS})\s*:\s*", re.IGNORECASE)
 
 DIRECT_DEBIT_RE = re.compile(
-    r"\b(?:machtiging|incassant|mandate|creditor) ?id\b|\bsepa (?:incasso|direct debit)\b", re.IGNORECASE
+    r"\b(?:machtiging|incassant|mandate|creditor) ?id\b|\bsepa (?:incasso|direct debit)\b",
+    re.IGNORECASE,
 )
 TRANSFER_RE = re.compile(r"\bsepa (?:overboeking|credit transfer)\b", re.IGNORECASE)
 # "Betaling van <name> <account>", in front of what the sender wrote.
-SENT_BY_RE = re.compile(r"^\s*(?:betaling van|payment from)\s.*?\b[A-Z]{2}\.\.\w{4}\b\s*", re.IGNORECASE)
+SENT_BY_RE = re.compile(
+    r"^\s*(?:betaling van|payment from)\s.*?\b[A-Z]{2}\.\.\w{4}\b\s*", re.IGNORECASE
+)
 
 # In front of a number of the sender's own, without a colon as often as with one. The label
 # goes when its number does.
@@ -32,7 +35,10 @@ _NUMBER_OF = (
     r"(?:relatie|polis|factuur|klant|contract|order|bestel|debiteur(?:en)?|dossier|lid(?:maatschaps?)?)(?:nummer|nr)|"
     r"betalingskenmerk|(?:customer|client|policy|invoice|contract|order|membership|reference) (?:number|no|nr)"
 )
-NUMBER_LABEL_RE = re.compile(rf"(?:[-–—]\s+)?\b(?:{_NUMBER_OF})\b\.?\s*:?\s*(?P<number>\S+)(?:\s+[-–—](?=\s))?", re.IGNORECASE)
+NUMBER_LABEL_RE = re.compile(
+    rf"(?:[-–—]\s+)?\b(?:{_NUMBER_OF})\b\.?\s*:?\s*(?P<number>\S+)(?:\s+[-–—](?=\s))?",
+    re.IGNORECASE,
+)
 
 # Between the two days of a period.
 UNTIL = frozenset({"-", "–", "—", "t/m", "tot", "until", "to"})

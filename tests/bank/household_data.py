@@ -90,7 +90,10 @@ def transactions() -> dict[str, list[dict[str, Any]]]:
         *(raw(3000, d, "Employer A", text="Salary") for d in SALARY_A),
         *(raw(-1500, d, "Person A", iban=IBAN_JOINT, text="To joint") for d in SALARY_A),
         *(raw(-300, d, "Person A", iban=IBAN_SAVINGS, text="To savings") for d in SALARY_A),
-        *(raw(-130, d, "Insurer", text="Health insurance") for d in ("2026-09-28", "2026-10-26", "2026-11-26")),
+        *(
+            raw(-130, d, "Insurer", text="Health insurance")
+            for d in ("2026-09-28", "2026-10-26", "2026-11-26")
+        ),
         *(raw(-25, d, "Phone company") for d in ("2026-10-19", "2026-11-19", "2026-12-19")),
         raw(50, "2026-12-05", "Person B", iban=IBAN_B, text="Concert tickets"),
         raw(-12.5, "2026-12-12", "Cafe"),

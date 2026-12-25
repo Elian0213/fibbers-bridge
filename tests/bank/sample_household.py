@@ -20,9 +20,17 @@ from .conftest import bank_entry, household_mock, sub
 from .household_data import raw
 
 NOW = "2031-03-03T12:00:00-08:00"  # noon in the time zone of the tests
-IBANS = {name: f"NL00TEST00000001{n:02d}" for n, name in enumerate(("sam", "robin", "joint", "savings"), 1)}
+IBANS = {
+    name: f"NL00TEST00000001{n:02d}"
+    for n, name in enumerate(("sam", "robin", "joint", "savings"), 1)
+}
 BALANCES = {"uid-sam": 236.15, "uid-robin": 470.44, "uid-joint": 1412.30, "uid-savings": 7450.0}
-GOAL = {"savings_account": "hash-savings", "goal_amount": 12_000, "goal_date": "2031-09-30", "main_earner": "Sam"}
+GOAL = {
+    "savings_account": "hash-savings",
+    "goal_amount": 12_000,
+    "goal_date": "2031-09-30",
+    "main_earner": "Sam",
+}
 
 # (name, whose, day of the month, amount, what the payment says)
 BILLS = (
@@ -36,7 +44,15 @@ BILLS = (
     ("Example Bank", None, 17, 3.45, "Account fee"),
     ("Example Bank", "Sam", 18, 2.95, "Account fee"),
 )
-WEEK = (91.45, 139.55, 28.75, 38.40, 46.18, 50.90, 83.30)  # the last seven days, 24 February to 2 March
+WEEK = (
+    91.45,
+    139.55,
+    28.75,
+    38.40,
+    46.18,
+    50.90,
+    83.30,
+)  # the last seven days, 24 February to 2 March
 # Before that: two full pay periods of 90 a day, and the first days of this one.
 SPENT = {
     **{date(2030, 12, 20) + timedelta(days=n): 126.5 for n in range(42)},
@@ -62,9 +78,15 @@ def account(name: str, kind: str = "CACC") -> dict[str, Any]:
 
 
 def payments() -> dict[str, list[dict[str, Any]]]:
-    sam = [raw(1710, day, "Harbor Cafe", text="Wages") for day in ("2030-12-20", "2031-01-21", "2031-02-21")]
+    sam = [
+        raw(1710, day, "Harbor Cafe", text="Wages")
+        for day in ("2030-12-20", "2031-01-21", "2031-02-21")
+    ]
     sam += [raw(87, day, "Tax Office") for day in ("2031-01-21", "2031-02-21")]
-    robin = [raw(1960, day, "Northwind Ltd", text="Wages") for day in ("2030-12-27", "2031-01-28", "2031-02-28")]
+    robin = [
+        raw(1960, day, "Northwind Ltd", text="Wages")
+        for day in ("2030-12-27", "2031-01-28", "2031-02-28")
+    ]
     robin += [raw(87, day, "Tax Office") for day in ("2031-01-07", "2031-02-07")]
     joint = [raw(36.5, "2031-02-26", "Riverside Thrift")]
     joint += [raw(-amount, day.isoformat(), "Daily Basket") for day, amount in SPENT.items()]
@@ -82,7 +104,12 @@ def payments() -> dict[str, list[dict[str, Any]]]:
 def balances(change: dict[str, float] | None = None) -> dict[str, list[dict[str, Any]]]:
     """The bank's answer per account, with `change` on top."""
     return {
-        uid: [{"balance_type": "CLBD", "balance_amount": {"amount": f"{amount + (change or {}).get(uid, 0):.2f}"}}]
+        uid: [
+            {
+                "balance_type": "CLBD",
+                "balance_amount": {"amount": f"{amount + (change or {}).get(uid, 0):.2f}"},
+            }
+        ]
         for uid, amount in BALANCES.items()
     }
 
@@ -90,7 +117,8 @@ def balances(change: dict[str, float] | None = None) -> dict[str, list[dict[str,
 def add_entries(hass: HomeAssistant, pem: str) -> MockConfigEntry:
     """The household and its two banks, set up by setting up the one returned."""
     bills = [
-        sub("fixed_cost", name, match=name, day=day, amount=amount, owner=owner) for name, owner, day, amount, _ in BILLS
+        sub("fixed_cost", name, match=name, day=day, amount=amount, owner=owner)
+        for name, owner, day, amount, _ in BILLS
     ]
     household_mock(hass, GOAL, bills)
     first = bank_entry(
@@ -104,5 +132,7 @@ def add_entries(hass: HomeAssistant, pem: str) -> MockConfigEntry:
     )  # fmt: skip
     for entry in (first, second):
         entry.add_to_hass(hass)
-        hass.config_entries.async_update_entry(entry, data={**entry.data, "valid_until": "2031-08-01T00:00:00+00:00"})
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "valid_until": "2031-08-01T00:00:00+00:00"}
+        )
     return first

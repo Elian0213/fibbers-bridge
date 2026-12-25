@@ -13,7 +13,9 @@ from homeassistant.core import HomeAssistant
 
 
 def _source(hass: HomeAssistant, client) -> AmbilightSource:
-    with patch("custom_components.fibbers_bridge.philips.ambilight._build_client", return_value=client):
+    with patch(
+        "custom_components.fibbers_bridge.philips.ambilight._build_client", return_value=client
+    ):
         return AmbilightSource(hass, "e", {CONF_HOST: "192.0.2.50"})
 
 

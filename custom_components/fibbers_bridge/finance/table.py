@@ -54,7 +54,12 @@ class Column:
     partial: bool = False
 
     def as_dict(self) -> dict[str, Any]:
-        return {"key": self.key, "start": self.start.isoformat(), "end": self.end.isoformat(), "partial": self.partial}
+        return {
+            "key": self.key,
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "partial": self.partial,
+        }
 
 
 def month_columns(today: date, count: int) -> list[Column]:
@@ -129,7 +134,9 @@ def _amounts(
     def zeros() -> list[float]:
         return [0.0] * len(columns)
 
-    out = _Amounts({category: zeros() for category in categories}, zeros(), zeros(), zeros(), zeros())
+    out = _Amounts(
+        {category: zeros() for category in categories}, zeros(), zeros(), zeros(), zeros()
+    )
     for _, item in pairs:
         month = due_months.get(item.key)
         i = column_of(made_on(item.tx)) if month is None else index.get(month)
@@ -168,7 +175,9 @@ class Usual:
 
 def _complete(columns: Iterable[Column], since: date | None) -> list[Column]:
     """The last twelve that are over and known in full, with payments from `since` on."""
-    return [c for c in columns if not c.partial and since is not None and c.start >= since][-USUAL_COLUMNS:]
+    return [c for c in columns if not c.partial and since is not None and c.start >= since][
+        -USUAL_COLUMNS:
+    ]
 
 
 def usual(
@@ -193,7 +202,10 @@ def usual(
 
 
 def so_far(
-    pairs: Iterable[tuple[str, Classified]], months: Iterable[Column], since: date | None, fixed: Container[str]
+    pairs: Iterable[tuple[str, Classified]],
+    months: Iterable[Column],
+    since: date | None,
+    fixed: Container[str],
 ) -> dict[str, tuple[float, float]]:
     """{category: (this month so far, the average of the same first days of the months
     before)}, without the `fixed` payments; empty without a full month before."""
@@ -203,7 +215,10 @@ def so_far(
     days = months[-1].end - months[-1].start
     first_days = [replace(c, end=min(c.end, c.start + days)) for c in (*complete, months[-1])]
     found = _amounts((pair for pair in pairs if pair[1].key not in fixed), first_days)
-    return {category: (money(values[-1]), _average(values[:-1])) for category, values in found.spent.items()}
+    return {
+        category: (money(values[-1]), _average(values[:-1]))
+        for category, values in found.spent.items()
+    }
 
 
 # --- the table -----------------------------------------------------------------------
@@ -267,7 +282,9 @@ def spending_table(
             "total_with_partial": money(sum(values)),
             "average": average,
             "flags": [
-                None if average is None or usual is None or c.partial or c.start < usual.since else _flag(v, average, pct, minimum)
+                None
+                if average is None or usual is None or c.partial or c.start < usual.since
+                else _flag(v, average, pct, minimum)
                 for v, c in zip(values, columns)
             ],
         }
@@ -276,7 +293,10 @@ def spending_table(
     return {
         "columns": [c.as_dict() for c in columns],
         "rows": [
-            {"category": category, **row(values, usual.categories.get(category, 0.0) if usual else None)}
+            {
+                "category": category,
+                **row(values, usual.categories.get(category, 0.0) if usual else None),
+            }
             for category, values in found.spent.items()
         ],
         "total": row(found.total, usual.total if usual else None, total_pct),

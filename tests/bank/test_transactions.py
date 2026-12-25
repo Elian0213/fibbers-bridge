@@ -76,7 +76,15 @@ async def household(hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactor
         account_roles={"hash-joint": "joint"},
         income_match="employer a",
     )
-    b = bank_entry("b", "Bank B", [data.ACCOUNT_B], pem, person_name="Person B", income_match="employer b", payday_day=1)
+    b = bank_entry(
+        "b",
+        "Bank B",
+        [data.ACCOUNT_B],
+        pem,
+        person_name="Person B",
+        income_match="employer b",
+        payday_day=1,
+    )
     a.add_to_hass(hass)
     b.add_to_hass(hass)
     await hass.config_entries.async_setup("entry-a")
@@ -85,7 +93,9 @@ async def household(hass: HomeAssistant, pem: str, freezer: FrozenDateTimeFactor
 
 
 def _entity(hass: HomeAssistant, entry: str, account: str) -> str:
-    entity_id = er.async_get(hass).async_get_entity_id("sensor", "fibbers_bridge", f"{entry}_balance_{account}")
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", "fibbers_bridge", f"{entry}_balance_{account}"
+    )
     assert entity_id
     return entity_id
 
@@ -98,7 +108,9 @@ async def test_the_payments_stay_out_of_the_recorder(hass: HomeAssistant, househ
 
 
 def _changed(state: State) -> Event[EventStateChangedData]:
-    return Event(EVENT_STATE_CHANGED, {"entity_id": state.entity_id, "old_state": None, "new_state": state})
+    return Event(
+        EVENT_STATE_CHANGED, {"entity_id": state.entity_id, "old_state": None, "new_state": state}
+    )
 
 
 async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, household) -> None:
@@ -118,7 +130,9 @@ async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, househo
     assert salary["category"] is None and salary["pending"] is False
     assert salary["currency"] == "EUR" and salary["account"] == "Person A"
 
-    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes[
+        "recent_transactions"
+    ]
     seen = {(r["amount"], r["kind"], r["transfer_account"]) for r in joint}
     assert seen == {
         (1200, "transfer", "Person A"),
@@ -142,11 +156,18 @@ async def test_a_salary_day_is_income_and_transfers(hass: HomeAssistant, househo
 
 async def test_category_label_follows_the_subentry_title(hass: HomeAssistant, household) -> None:
     await update_category(hass, "boodschappen", title="Food")
-    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes[
+        "recent_transactions"
+    ]
     groceries = next(r for r in joint if r["kind"] == "expense")
     assert (groceries["category"], groceries["category_label"]) == ("boodschappen", "Food")
-    assert hass.states.get("sensor.bank_boodschappen_periode").attributes["friendly_name"] == "Household Food this period"
-    assert {e.state for e in hass.config_entries.async_entries("fibbers_bridge")} == {ConfigEntryState.LOADED}
+    assert (
+        hass.states.get("sensor.bank_boodschappen_periode").attributes["friendly_name"]
+        == "Household Food this period"
+    )
+    assert {e.state for e in hass.config_entries.async_entries("fibbers_bridge")} == {
+        ConfigEntryState.LOADED
+    }
 
 
 async def test_account_numbers_are_masked(hass: HomeAssistant, household) -> None:
@@ -164,14 +185,25 @@ async def test_transfers_are_not_spending(hass: HomeAssistant, household) -> Non
     registry = er.async_get(hass)
 
     def periode(category: str):
-        entity_id = registry.async_get_entity_id("sensor", "fibbers_bridge", f"household_category_{category}")
+        entity_id = registry.async_get_entity_id(
+            "sensor", "fibbers_bridge", f"household_category_{category}"
+        )
         return hass.states.get(entity_id)
 
-    total = sum(float(periode(c).state) for c in ("boodschappen", "eten_buiten", "overig", "winkelen", "vaste_lasten", "wonen"))
+    total = sum(
+        float(periode(c).state)
+        for c in ("boodschappen", "eten_buiten", "overig", "winkelen", "vaste_lasten", "wonen")
+    )
     assert round(total, 2) == round(42.1 + 12.4, 2)
     items = periode("boodschappen").attributes["transactions"]
     assert items == [
-        {"date": SALARY_DAY, "amount": 42.1, "shop": "Albert Heijn 1234", "kind": "expense", "account": "Joint"}
+        {
+            "date": SALARY_DAY,
+            "amount": 42.1,
+            "shop": "Albert Heijn 1234",
+            "kind": "expense",
+            "account": "Joint",
+        }
     ]
 
 
@@ -180,7 +212,9 @@ async def _ask(client, **msg):
     return await client.receive_json()
 
 
-async def test_websocket_pages_through_an_account(hass: HomeAssistant, household, hass_ws_client) -> None:
+async def test_websocket_pages_through_an_account(
+    hass: HomeAssistant, household, hass_ws_client
+) -> None:
     client = await hass_ws_client(hass)
     entity_id = _entity(hass, "entry-a", "hash-joint")
     first = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, limit=4)
@@ -189,9 +223,13 @@ async def test_websocket_pages_through_an_account(hass: HomeAssistant, household
     last = first["result"]["transactions"][-1]["id"]
     rest = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, before=last)
     assert len(rest["result"]["transactions"]) == 2 and rest["result"]["has_more"] is False
-    older = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, before=SALARY_DAY)
+    older = await _ask(
+        client, type="fibbers_bridge/transactions", entity_id=entity_id, before=SALARY_DAY
+    )
     assert [t["amount"] for t in older["result"]["transactions"]] == [50]
-    spent = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, kind="expense")
+    spent = await _ask(
+        client, type="fibbers_bridge/transactions", entity_id=entity_id, kind="expense"
+    )
     assert [t["amount"] for t in spent["result"]["transactions"]] == [-42.1]
 
 
@@ -201,7 +239,9 @@ async def test_websocket_errors(hass: HomeAssistant, household, hass_ws_client) 
     for bad in ("sensor.household_savings", "sensor.nothing_here"):
         reply = await _ask(client, type="fibbers_bridge/transactions", entity_id=bad)
         assert reply["error"]["code"] == "not_found"
-    reply = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, before="nope")
+    reply = await _ask(
+        client, type="fibbers_bridge/transactions", entity_id=entity_id, before="nope"
+    )
     assert reply["error"]["code"] == "not_found"
     reply = await _ask(client, type="fibbers_bridge/transactions", entity_id=entity_id, limit=501)
     assert reply["error"]["code"] == "invalid_format"
@@ -216,13 +256,21 @@ async def test_websocket_is_open_to_any_user(
     assert reply["success"] and len(reply["result"]["transactions"]) == 2
 
 
-async def test_an_account_two_banks_link_comes_back_once(hass: HomeAssistant, pem: str, fake_bank, freezer) -> None:
+async def test_an_account_two_banks_link_comes_back_once(
+    hass: HomeAssistant, pem: str, fake_bank, freezer
+) -> None:
     """Two equal payments on one day are two transactions; both logins see both."""
     freezer.move_to(NOW)
-    fake_bank.transactions["uid-joint"] += [data.raw(-50, SALARY_DAY, "Landlord", ref=ref) for ref in ("r1", "r2")]
+    fake_bank.transactions["uid-joint"] += [
+        data.raw(-50, SALARY_DAY, "Landlord", ref=ref) for ref in ("r1", "r2")
+    ]
     joint = {"account_roles": {"hash-joint": "joint"}}
-    a = bank_entry("a", "Bank A", [data.ACCOUNT_A, data.ACCOUNT_JOINT], pem, person_name="Person A", **joint)
-    b = bank_entry("b", "Bank B", [data.ACCOUNT_B, data.ACCOUNT_JOINT], pem, person_name="Person B", **joint)
+    a = bank_entry(
+        "a", "Bank A", [data.ACCOUNT_A, data.ACCOUNT_JOINT], pem, person_name="Person A", **joint
+    )
+    b = bank_entry(
+        "b", "Bank B", [data.ACCOUNT_B, data.ACCOUNT_JOINT], pem, person_name="Person B", **joint
+    )
     a.add_to_hass(hass)
     b.add_to_hass(hass)
     await hass.config_entries.async_setup("entry-a")
@@ -247,17 +295,26 @@ async def test_an_account_two_banks_link_comes_back_once(hass: HomeAssistant, pe
     assert paged == ids
     for entry in ("entry-a", "entry-b"):
         rows = (await ask(entry_id=entry, limit=100))["transactions"]
-        assert sum(t["account"] == "Joint" for t in rows) == len(fake_bank.transactions["uid-joint"])
+        assert sum(t["account"] == "Joint" for t in rows) == len(
+            fake_bank.transactions["uid-joint"]
+        )
 
 
 # --- pure ---------------------------------------------------------------------------
 
 
-def _classified(n: int, *, text: str = "x" * 200, shop: str = "y" * 80) -> list[tuple[str, Classified]]:
+def _classified(
+    n: int, *, text: str = "x" * 200, shop: str = "y" * 80
+) -> list[tuple[str, Classified]]:
     return [
         (
             "hash-a",
-            Classified(f"hash-a:{i}", {"d": f"2026-12-{1 + i % 28:02d}", "a": -1.0 - i, "shop": shop, "text": text}, "spend", "winkelen_en_meer_spul"),
+            Classified(
+                f"hash-a:{i}",
+                {"d": f"2026-12-{1 + i % 28:02d}", "a": -1.0 - i, "shop": shop, "text": text},
+                "spend",
+                "winkelen_en_meer_spul",
+            ),
         )
         for i in range(n)
     ]
@@ -303,7 +360,14 @@ def test_paging_by_date_id_and_kind() -> None:
 )
 def test_search_looks_at_shop_category_and_amount(search: str, found: list[str]) -> None:
     rows = [
-        {"id": shop, "kind": "expense", "counterparty": shop, "category": category, "category_label": label, "amount": amount}
+        {
+            "id": shop,
+            "kind": "expense",
+            "counterparty": shop,
+            "category": category,
+            "category_label": label,
+            "amount": amount,
+        }
         for shop, category, label, amount in (
             ("Fresh Corner", "food", "Groceries", -46.18),
             ("Daily Basket", "food", "Groceries", -12.34),
@@ -318,7 +382,9 @@ def test_search_looks_at_shop_category_and_amount(search: str, found: list[str])
 
 
 def test_masking() -> None:
-    assert tv.mask("Naar NL91 ABNA 0417 1643 00 en NL00TEST0000000001") == "Naar NL..4300 en NL..0001"
+    assert (
+        tv.mask("Naar NL91 ABNA 0417 1643 00 en NL00TEST0000000001") == "Naar NL..4300 en NL..0001"
+    )
     assert tv.mask("Oranje Spaarrekening V 1234567") == "Oranje Spaarrekening V ···· 4567"
     assert tv.mask("Kassabon 2026 12 18 Albert Heijn") == "Kassabon 2026 12 18 Albert Heijn"
     assert tv.savings_name("X11112222") == "Savings X"
@@ -341,7 +407,9 @@ async def test_account_names_follow_the_household_options(
     a.add_to_hass(hass)
     await hass.config_entries.async_setup("entry-a")
     await hass.async_block_till_done(wait_background_tasks=True)
-    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes[
+        "recent_transactions"
+    ]
     assert {r["account"] for r in joint} == {"Shared"}
     assert {r["transfer_account"] for r in joint} >= {"Pot X", "Pot Z", "Person A"}
 
@@ -349,9 +417,15 @@ async def test_account_names_follow_the_household_options(
 def test_parties() -> None:
     """Own accounts by their name, payment requests by the person, shops cleaned."""
     names = tv.Names(by_iban={data.IBAN_JOINT: "Joint"})
-    assert tv.parties({"shop": "Joint", "iban": data.IBAN_JOINT, "text": ""}, names) == ("Joint", None)
+    assert tv.parties({"shop": "Joint", "iban": data.IBAN_JOINT, "text": ""}, names) == (
+        "Joint",
+        None,
+    )
     assert tv.parties({"shop": "Alex via Tikkie", "text": "hobby"}, names) == ("Alex", "hobby")
-    assert tv.parties({"shop": "SumUp *Example Shop   SOMETOWN NL", "text": ""}, names) == ("Example Shop", None)
+    assert tv.parties({"shop": "SumUp *Example Shop   SOMETOWN NL", "text": ""}, names) == (
+        "Example Shop",
+        None,
+    )
     assert tv.parties({"shop": "", "text": "Example Shop 1234"}, names) == ("Example Shop", None)
     assert tv.parties({"shop": "", "text": ""}, names) == ("?", None)
 
@@ -360,7 +434,11 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
     hass: HomeAssistant, household, hass_ws_client
 ) -> None:
     entity = _entity(hass, "entry-a", "hash-a")
-    cafe = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["counterparty"] == "Cafe")
+    cafe = next(
+        r
+        for r in hass.states.get(entity).attributes["recent_transactions"]
+        if r["counterparty"] == "Cafe"
+    )
     assert cafe["category_source"] == "rule"
     client = await hass_ws_client(hass)
     await client.send_json_auto_id(
@@ -369,7 +447,11 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
     reply = await client.receive_json()
     assert reply["success"] and reply["result"] == {"id": cafe["id"], "category": "uitjes"}
     await hass.async_block_till_done(wait_background_tasks=True)
-    again = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["id"] == cafe["id"])
+    again = next(
+        r
+        for r in hass.states.get(entity).attributes["recent_transactions"]
+        if r["id"] == cafe["id"]
+    )
     assert (again["category"], again["category_source"]) == ("uitjes", "override")
     # Stored: a fresh load of the overrides still has it.
     db = finance(hass).db
@@ -379,7 +461,11 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
         "fibbers_bridge", "bank_set_category", {"transaction_id": cafe["id"]}, blocking=True
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    again = next(r for r in hass.states.get(entity).attributes["recent_transactions"] if r["id"] == cafe["id"])
+    again = next(
+        r
+        for r in hass.states.get(entity).attributes["recent_transactions"]
+        if r["id"] == cafe["id"]
+    )
     assert again["category_source"] == "rule"
     await client.send_json_auto_id(
         {"type": "fibbers_bridge/set_category", "transaction_id": "nope", "category": "uitjes"}
@@ -391,7 +477,9 @@ async def test_a_category_set_by_hand_wins_and_survives_a_resync(
     assert not (await client.receive_json())["success"]
 
 
-async def test_savings_accounts_are_listed_and_renamed(hass: HomeAssistant, household, hass_ws_client) -> None:
+async def test_savings_accounts_are_listed_and_renamed(
+    hass: HomeAssistant, household, hass_ws_client
+) -> None:
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "fibbers_bridge/savings_accounts"})
     reply = await client.receive_json()
@@ -407,9 +495,15 @@ async def test_savings_accounts_are_listed_and_renamed(hass: HomeAssistant, hous
     )
     assert (await client.receive_json())["result"] == {"account": x["id"], "name": "Holiday"}
     await hass.async_block_till_done(wait_background_tasks=True)
-    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes["recent_transactions"]
+    joint = hass.states.get(_entity(hass, "entry-a", "hash-joint")).attributes[
+        "recent_transactions"
+    ]
     assert "Holiday" in {r["transfer_account"] for r in joint}
-    await client.send_json_auto_id({"type": "fibbers_bridge/rename_savings_account", "account": x["id"]})
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/rename_savings_account", "account": x["id"]}
+    )
     assert (await client.receive_json())["result"]["name"] is None
-    await client.send_json_auto_id({"type": "fibbers_bridge/rename_savings_account", "account": "nope", "name": "x"})
+    await client.send_json_auto_id(
+        {"type": "fibbers_bridge/rename_savings_account", "account": "nope", "name": "x"}
+    )
     assert not (await client.receive_json())["success"]

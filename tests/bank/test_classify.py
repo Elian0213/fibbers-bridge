@@ -87,7 +87,9 @@ def test_keys_dedupe_by_entry_reference_and_keep_identical_twins() -> None:
     # transaction_id may change between reads (Enable Banking docs): not a key.
     again = _rows([raw(10, ref="a", tid="t1"), raw(10, ref="a", tid="t2")])
     assert list(again) == list(first) == ["id:a"]
-    assert list(_rows([raw(4, name="Lidl", tid="t1")])) == list(_rows([raw(4, name="Lidl", tid="t2")]))
+    assert list(_rows([raw(4, name="Lidl", tid="t1")])) == list(
+        _rows([raw(4, name="Lidl", tid="t2")])
+    )
     # Two identical coffees without bank ids on the same day: both are real.
     twins = _rows([raw(3.2, name="Koffiebar"), raw(3.2, name="Koffiebar")])
     assert len(twins) == 2
@@ -172,7 +174,13 @@ def test_category_totals_in_period_with_refunds() -> None:
     totals = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25), named)
     assert totals["boodschappen"]["total"] == 40
     assert totals["boodschappen"]["transactions"] == [
-        {"date": "2026-12-10", "amount": 40.0, "shop": "Jumbo", "kind": "expense", "account": "Joint"}
+        {
+            "date": "2026-12-10",
+            "amount": 40.0,
+            "shop": "Jumbo",
+            "kind": "expense",
+            "account": "Joint",
+        }
     ]
     unnamed = bl.category_totals(items, cats, date(2026, 11, 25), date(2026, 12, 25))
     assert unnamed["boodschappen"]["transactions"][0]["account"] is None
@@ -187,8 +195,8 @@ def test_pick_balance_prefers_booked() -> None:
         {"balance_type": "CLBD", "balance_amount": {"amount": "10.00", "currency": "EUR"}},
         {"balance_type": "ITBD", "balance_amount": {"amount": "12.50", "currency": "EUR"}},
     ]
-    assert bl.pick_balance(balances) [:2] == (12.5, "EUR")
-    assert bl.pick_balance(balances[:1]) [:2] == (1012.5, "EUR")
+    assert bl.pick_balance(balances)[:2] == (12.5, "EUR")
+    assert bl.pick_balance(balances[:1])[:2] == (1012.5, "EUR")
     assert bl.pick_balance([]) is None
 
 
@@ -205,24 +213,56 @@ def test_fetch_window() -> None:
 
 def test_an_override_wins_and_sets_the_kind() -> None:
     spend = bl.Classified("k", {"d": "2026-12-01", "a": -10.0, "shop": "Example Shop"}, "own", None)
-    assert bl.override(spend, "hobby") == bl.Classified(spend.key, spend.tx, "spend", "hobby", "override")
+    assert bl.override(spend, "hobby") == bl.Classified(
+        spend.key, spend.tx, "spend", "hobby", "override"
+    )
     back = bl.Classified("k", {"d": "2026-12-01", "a": 10.0, "shop": "Alex"}, "extra_income", None)
-    assert (bl.override(back, "hobby").kind, bl.override(back, "hobby").category) == ("refund", "hobby")
+    assert (bl.override(back, "hobby").kind, bl.override(back, "hobby").category) == (
+        "refund",
+        "hobby",
+    )
 
 
 def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
     """A shop's refund is taken off the category; a friend paying their share of
     a dinner is a reimbursement that keeps the category for reporting."""
     rules = Rules.build(
-        [Category("eten_buiten", "Eating out", keywords=("restaurant",)), Category("hobby", "Hobby", keywords=("example shop",))]
+        [
+            Category("eten_buiten", "Eating out", keywords=("restaurant",)),
+            Category("hobby", "Hobby", keywords=("example shop",)),
+        ]
     )
     cats = rules.keys
     txs = {
-        "dinner": {"d": "2026-12-01", "a": -60.0, "shop": "Restaurant Example", "text": "", "iban": None},
-        "share": {"d": "2026-12-02", "a": 30.0, "shop": "Alex", "text": "restaurant", "iban": "NL00TEST0000000005"},
+        "dinner": {
+            "d": "2026-12-01",
+            "a": -60.0,
+            "shop": "Restaurant Example",
+            "text": "",
+            "iban": None,
+        },
+        "share": {
+            "d": "2026-12-02",
+            "a": 30.0,
+            "shop": "Alex",
+            "text": "restaurant",
+            "iban": "NL00TEST0000000005",
+        },
         "buy": {"d": "2026-11-20", "a": -25.0, "shop": "Example Shop", "text": "", "iban": None},
-        "return": {"d": "2026-12-03", "a": 25.0, "shop": "Example Shop 0042", "text": "", "iban": None},
-        "chargeback": {"d": "2026-12-04", "a": 60.0, "shop": "Payments Ltd", "text": "restaurant", "iban": None},
+        "return": {
+            "d": "2026-12-03",
+            "a": 25.0,
+            "shop": "Example Shop 0042",
+            "text": "",
+            "iban": None,
+        },
+        "chargeback": {
+            "d": "2026-12-04",
+            "a": 60.0,
+            "shop": "Payments Ltd",
+            "text": "restaurant",
+            "iban": None,
+        },
         "old": {"d": "2026-12-05", "a": 5.0, "shop": "Other", "text": "example shop", "iban": None},
     }
     classified = bl.classify(txs, rules=rules, own_ibans=set(), salary_keywords=[])
@@ -240,7 +280,13 @@ def test_money_back_is_a_refund_only_from_who_was_paid() -> None:
 def test_own_counterparties_by_name_are_own_transfers() -> None:
     rules = Rules.build([Category("winkelen", "Shopping", keywords=("example wallet",))])
     txs = {
-        "top-up": {"d": "2026-12-01", "a": -50.0, "shop": "Example Wallet", "text": "Top up", "iban": None},
+        "top-up": {
+            "d": "2026-12-01",
+            "a": -50.0,
+            "shop": "Example Wallet",
+            "text": "Top up",
+            "iban": None,
+        },
         "back": {"d": "2026-12-02", "a": 10.0, "shop": "Example Wallet", "text": "", "iban": None},
         "shop": {"d": "2026-12-02", "a": -10.0, "shop": "Example Shop", "text": "", "iban": None},
     }

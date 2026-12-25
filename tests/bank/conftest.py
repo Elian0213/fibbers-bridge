@@ -82,13 +82,26 @@ class FakeClient:
 
     @classmethod
     def reset(cls) -> None:
-        cls.application = {"name": "Mine", "active": True, "redirect_urls": [REDIRECT], "countries": ["NL", "BE"]}
+        cls.application = {
+            "name": "Mine",
+            "active": True,
+            "redirect_urls": [REDIRECT],
+            "countries": ["NL", "BE"],
+        }
         cls.balances = {
             "uid-checking": [
-                {"balance_type": "ITAV", "balance_amount": {"amount": "2234.56", "currency": "EUR"}},
-                {"balance_type": "ITBD", "balance_amount": {"amount": "1234.56", "currency": "EUR"}},
+                {
+                    "balance_type": "ITAV",
+                    "balance_amount": {"amount": "2234.56", "currency": "EUR"},
+                },
+                {
+                    "balance_type": "ITBD",
+                    "balance_amount": {"amount": "1234.56", "currency": "EUR"},
+                },
             ],
-            "uid-savings": [{"balance_type": "CLBD", "balance_amount": {"amount": "8450.00", "currency": "EUR"}}],
+            "uid-savings": [
+                {"balance_type": "CLBD", "balance_amount": {"amount": "8450.00", "currency": "EUR"}}
+            ],
         }
         cls.transactions = {
             "uid-checking": [
@@ -174,7 +187,9 @@ def fake_client():
         yield FakeClient
 
 
-def bank_entry(name: str, title: str, accounts: list[dict], pem: str, **options: Any) -> MockConfigEntry:
+def bank_entry(
+    name: str, title: str, accounts: list[dict], pem: str, **options: Any
+) -> MockConfigEntry:
     """A bank entry with id `entry-<name>`."""
     return MockConfigEntry(
         domain=DOMAIN,
@@ -199,7 +214,9 @@ def bank_entry(name: str, title: str, accounts: list[dict], pem: str, **options:
 
 
 def household_mock(
-    hass: HomeAssistant, options: dict[str, Any] | None = None, subentries: Iterable[ConfigSubentryData] = ()
+    hass: HomeAssistant,
+    options: dict[str, Any] | None = None,
+    subentries: Iterable[ConfigSubentryData] = (),
 ) -> MockConfigEntry:
     """A household entry that already exists, as after a restart."""
     e = MockConfigEntry(
@@ -273,7 +290,9 @@ def value(hass: HomeAssistant, entity_id: str) -> float:
 def without_salary() -> None:
     """Drop the salary from the checking account, so the day-number period applies."""
     FakeClient.transactions["uid-checking"] = [
-        t for t in FakeClient.transactions["uid-checking"] if "Werkgever" not in t["entry_reference"]
+        t
+        for t in FakeClient.transactions["uid-checking"]
+        if "Werkgever" not in t["entry_reference"]
     ]
 
 
@@ -315,7 +334,9 @@ async def add_subentry(hass: HomeAssistant, kind: str, title: str, **data: Any) 
 async def update_category(hass: HomeAssistant, key: str, **data: Any) -> None:
     found = next(s for s in subentries(hass, "category") if s.data["key"] == key)
     title = data.pop("title", found.title)
-    hass.config_entries.async_update_subentry(household(hass), found, title=title, data={**found.data, **data})
+    hass.config_entries.async_update_subentry(
+        household(hass), found, title=title, data={**found.data, **data}
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
@@ -332,14 +353,29 @@ def goal_month() -> None:
             tx(30, "2026-12-19", name="Lidl 0042"),
             tx(100, "2026-12-20", name="Jumbo 77", text="Pasvolgnr: 001 20-12-2026 14:32"),
             tx(600, "2026-12-19", name="Verhuurder", text="Huur januari"),
-            tx(500, "2026-12-18", name="J. Voorbeeld", text=f"Naar Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}"),
-            tx(200, "2026-12-19", out=False, name="J. Voorbeeld", text=f"Van Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}"),
+            tx(
+                500,
+                "2026-12-18",
+                name="J. Voorbeeld",
+                text=f"Naar Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}",
+            ),
+            tx(
+                200,
+                "2026-12-19",
+                out=False,
+                name="J. Voorbeeld",
+                text=f"Van Oranje Spaarrekening {GOAL_SAVINGS_NUMBER}",
+            ),
         ],
         "uid-savings": [],
     }
 
 
-GOAL = {"savings_account": savings_key(GOAL_SAVINGS_NUMBER), "goal_amount": 20_000, "goal_date": "2027-05-25"}
+GOAL = {
+    "savings_account": savings_key(GOAL_SAVINGS_NUMBER),
+    "goal_amount": 20_000,
+    "goal_date": "2027-05-25",
+}
 
 
 @pytest.fixture

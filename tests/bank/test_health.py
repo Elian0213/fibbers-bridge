@@ -79,7 +79,10 @@ def test_savings_behind() -> None:
 def test_what_this_period_still_saves_comes_before_the_payday_after_it() -> None:
     this_period = {"key": "save_this_period", "params": {"amount": 150, "date": "2026-12-31"}}
     payday = {"key": "save_on_payday", "params": {"amount": 500, "date": "2027-01-25"}}
-    assert h.evaluate(replace(FINE, needed_this_period=150, shortfall=1000))["advice"] == [this_period, payday]
+    assert h.evaluate(replace(FINE, needed_this_period=150, shortfall=1000))["advice"] == [
+        this_period,
+        payday,
+    ]
     on_track = h.evaluate(replace(FINE, needed_this_period=150))["advice"]
     assert [a["key"] for a in on_track] == ["save_this_period", "max_per_day"]
     crowded = replace(FINE, needed_this_period=150, shortfall=1000, today_left=-20, withdrawn=200)
@@ -95,10 +98,16 @@ def test_what_this_period_still_saves_comes_before_the_payday_after_it() -> None
 
 def test_fixed_costs_not_covered_come_first() -> None:
     result = h.evaluate(
-        replace(FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week=Compared(7, 1, 140, 180))
+        replace(
+            FINE, fixed_short=480, shortfall=300, withdrawn=200, last_week=Compared(7, 1, 140, 180)
+        )
     )
     assert result["verdict"] == "attention"
-    assert {"level": "bad", "key": "fixed_costs_open", "params": {"amount": 1480, "count": 5}} in result["signals"]
+    assert {
+        "level": "bad",
+        "key": "fixed_costs_open",
+        "params": {"amount": 1480, "count": 5},
+    } in result["signals"]
     # The largest amount at stake first, three at most.
     assert result["advice"] == [
         {"key": "cover_fixed_costs", "params": {"amount": 480, "to_keep": 1480}},
@@ -119,11 +128,17 @@ def test_late_income() -> None:
 
 def test_a_part_of_last_week_says_so() -> None:
     signal = h.last_week(replace(FINE, last_week=Compared(3, 0, 80, 55)))
-    assert signal == {"level": "ok", "key": "last_week_under", "params": {"amount": 25, "days_compared": 3}}
+    assert signal == {
+        "level": "ok",
+        "key": "last_week_under",
+        "params": {"amount": 25, "days_compared": 3},
+    }
 
 
 def test_a_budget_far_below_usual_is_a_warning() -> None:
-    result = h.evaluate(replace(FINE, below_usual=True, usual_per_day=100, lasts_until="2026-12-30"))
+    result = h.evaluate(
+        replace(FINE, below_usual=True, usual_per_day=100, lasts_until="2026-12-30")
+    )
     assert result["verdict"] == "almost"
     assert result["signals"][-1] == {
         "level": "warn",

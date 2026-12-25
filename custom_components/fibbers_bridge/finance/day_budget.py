@@ -165,7 +165,9 @@ def plan(
     segments = [Segment(today, today, first.per_day), *_spread(rest, today + timedelta(days=1))]
     carry = rest[-1][1] if today == inputs.last_day else 0.0
     if (after := inputs.next_period) is not None:
-        segments.append(Segment(after.start, after.end, money(max(0.0, after.money + carry) / after.days)))
+        segments.append(
+            Segment(after.start, after.end, money(max(0.0, after.money + carry) / after.days))
+        )
     kept = dict(history or {})
     extra = {day: b for day, b in (rebuilt or {}).items() if day not in kept}
     return Plan(inputs, tuple(segments), first.end, {**extra, **kept}, frozenset(extra))
@@ -186,7 +188,9 @@ def _cash(inputs: Inputs, savings: float = 0.0) -> list[tuple[date, float]]:
     for stop in [*(day - timedelta(days=1) for day in inputs.paydays), end]:
         received = sum(i.amount for i in inputs.incomes if today < i.day <= stop)
         saved = savings if stop >= inputs.savings_day else 0.0
-        bills = unpaid_total(inputs.dues, today, stop, today) - covered_total(inputs.dues, today, stop, today)
+        bills = unpaid_total(inputs.dues, today, stop, today) - covered_total(
+            inputs.dues, today, stop, today
+        )
         cash.append((stop, inputs.available + received - bills - saved))
     return cash
 
@@ -212,7 +216,9 @@ def most_to_save(inputs: Inputs) -> float:
     return money(max(0.0, lowest - inputs.spent_today))
 
 
-def projection(inputs: Inputs, balance: float, goal_day: date, paydays: list[date], following: date) -> float:
+def projection(
+    inputs: Inputs, balance: float, goal_day: date, paydays: list[date], following: date
+) -> float:
     """The savings on `goal_day` when nothing is spent from today: the balance, what
     the plan saves and what the day budget leaves free on the days before it, so
     spending exactly that ends on the plan. `paydays` are the household's through

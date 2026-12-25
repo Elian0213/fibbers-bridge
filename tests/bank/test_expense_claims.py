@@ -36,8 +36,14 @@ RULE = inc.IncomeRule("Sam", ("employer",), PaydayRule(day=25, shift="previous")
 TODAY = date(2032, 1, 20)
 
 
-def paid(*parts: dict[str, float], shop: str = "Employer A", text: str = "") -> list[dict[str, Any]]:
-    return [{"d": day, "a": amount, "shop": shop, "text": text} for part in parts for day, amount in part.items()]
+def paid(
+    *parts: dict[str, float], shop: str = "Employer A", text: str = ""
+) -> list[dict[str, Any]]:
+    return [
+        {"d": day, "a": amount, "shop": shop, "text": text}
+        for part in parts
+        for day, amount in part.items()
+    ]
 
 
 def starts(payments: list[dict[str, Any]], today: date = TODAY) -> list[str]:
@@ -62,7 +68,11 @@ def test_the_median_amount_is_of_the_salaries() -> None:
 
 
 def test_claims_in_every_month_change_nothing() -> None:
-    many = {f"2031-{month:02d}-{day:02d}": 40.0 + day for month in range(1, 13) for day in (2, 6, 10, 14, 17)}
+    many = {
+        f"2031-{month:02d}-{day:02d}": 40.0 + day
+        for month in range(1, 13)
+        for day in (2, 6, 10, 14, 17)
+    }
     assert starts(paid(SALARY, HOLIDAY_PAY, many, JANUARY)) == list(PAYDAYS)
 
 
@@ -75,7 +85,9 @@ def test_a_claim_on_payday_isnt_salary() -> None:
     assert inc.expected(RULE, parts, TODAY).amount == 2700
 
 
-@pytest.mark.parametrize(("day", "amount"), [("2031-06-29", 1450.0), ("2031-06-29", 2300.0), ("2031-06-20", 1900.0)])
+@pytest.mark.parametrize(
+    ("day", "amount"), [("2031-06-29", 1450.0), ("2031-06-29", 2300.0), ("2031-06-20", 1900.0)]
+)
 def test_holiday_pay_starts_no_period(day: str, amount: float) -> None:
     assert starts(paid(SALARY, {day: amount}, CLAIMS)) == list(PAYDAYS)
 
@@ -118,21 +130,32 @@ def test_claims_from_another_account_of_the_employer() -> None:
 
 def test_two_salaries_in_one_month() -> None:
     twice = {"2031-08-01": 2700.0, "2031-08-29": 2700.0, "2031-10-01": 2700.0, "2031-10-31": 2700.0}
-    assert starts(paid(twice, {"2031-08-12": 300.0, "2031-09-09": 200.0}), date(2031, 11, 5)) == list(twice)
+    assert starts(
+        paid(twice, {"2031-08-12": 300.0, "2031-09-09": 200.0}), date(2031, 11, 5)
+    ) == list(twice)
 
 
 def test_a_first_month_with_one_payment() -> None:
     assert starts(paid({"2031-01-23": 2700.0}), date(2031, 2, 1)) == ["2031-01-23"]
     # A claim before the first salary is no salary once that is there.
-    assert starts(paid({"2031-01-08": 300.0, "2031-01-23": 2700.0}), date(2031, 2, 1)) == ["2031-01-23"]
-    assert starts(paid({"2031-01-29": 300.0, "2031-02-25": 2700.0}), date(2031, 3, 1)) == ["2031-02-25"]
+    assert starts(paid({"2031-01-08": 300.0, "2031-01-23": 2700.0}), date(2031, 2, 1)) == [
+        "2031-01-23"
+    ]
+    assert starts(paid({"2031-01-29": 300.0, "2031-02-25": 2700.0}), date(2031, 3, 1)) == [
+        "2031-02-25"
+    ]
 
 
 # --- a payment that says it's a claim -------------------------------------------------
 
 
 def sort(tx: dict[str, Any], **more: Any) -> Classified:
-    (found,) = classify({"k": {"iban": None, **tx, **more}}, rules=default_rules(), own_ibans=set(), salary_keywords=["employer", "salaris"])
+    (found,) = classify(
+        {"k": {"iban": None, **tx, **more}},
+        rules=default_rules(),
+        own_ibans=set(),
+        salary_keywords=["employer", "salaris"],
+    )
     return found
 
 
@@ -178,7 +201,10 @@ def test_a_claim_as_large_as_a_salary_starts_nothing_and_is_no_question() -> Non
 
 
 def test_a_claim_belongs_to_no_income() -> None:
-    received = {"s": paid({"2031-12-19": 2700.0})[0], "c": paid({"2031-12-22": 90.0}, text="Declaratie")[0]}
+    received = {
+        "s": paid({"2031-12-19": 2700.0})[0],
+        "c": paid({"2031-12-22": 90.0}, text="Declaratie")[0],
+    }
     assert [set(found) for found in inc.assign([(RULE, received)])] == [{"s"}]
 
 
@@ -200,18 +226,32 @@ async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenD
     fake_client.balances = {"uid-a": data.balances("uid-a")}
     household_mock(hass)
     entry = bank_entry(
-        "a", "Bank A", [data.ACCOUNT_A], pem, person_name="Sam", income_match="employer a", payday_day=25
+        "a",
+        "Bank A",
+        [data.ACCOUNT_A],
+        pem,
+        person_name="Sam",
+        income_match="employer a",
+        payday_day=25,
     )
     entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "valid_until": "2032-08-01T00:00:00+00:00"})
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "valid_until": "2032-08-01T00:00:00+00:00"}
+    )
     await setup(hass, entry)
     return entry
 
 
-async def test_the_bank_and_the_household_have_the_same_periods(hass: HomeAssistant, household) -> None:
+async def test_the_bank_and_the_household_have_the_same_periods(
+    hass: HomeAssistant, household
+) -> None:
     bank = household.runtime_data.data
     assert (bank.period.start, bank.period.next_payday) == (date(2031, 12, 19), date(2032, 1, 23))
-    assert (bank.period_start, bank.periods_seen, bank.employer) == (date(2031, 12, 19), 12, "Employer A")
+    assert (bank.period_start, bank.periods_seen, bank.employer) == (
+        date(2031, 12, 19),
+        12,
+        "Employer A",
+    )
 
 
 async def test_the_pay_periods_and_the_money_that_came_in(
@@ -227,7 +267,10 @@ async def test_the_pay_periods_and_the_money_that_came_in(
     # Every claim is in what came in, in the period it was paid.
     everything = {**CLAIMS, **HOLIDAY_PAY, **JANUARY}
     ends = [*PAYDAYS[1:], "2032-01-21"]
-    expected = [2700 + sum(a for day, a in everything.items() if start <= day < end) for start, end in zip(PAYDAYS, ends)]
+    expected = [
+        2700 + sum(a for day, a in everything.items() if start <= day < end)
+        for start, end in zip(PAYDAYS, ends)
+    ]
     assert table["income"]["values"] == expected
     for back, total in enumerate(reversed(expected)):
         assert (await ask("money_flow", flow="in", period=-back))["totals"]["in"] == total
@@ -237,7 +280,9 @@ async def test_the_pay_periods_and_the_money_that_came_in(
     }  # fmt: skip
 
 
-async def test_the_calculation_has_a_claim_next_to_the_salary(hass: HomeAssistant, household) -> None:
+async def test_the_calculation_has_a_claim_next_to_the_salary(
+    hass: HomeAssistant, household
+) -> None:
     lines = hass.states.get("sensor.household_day_budget").attributes["calculation"]["lines"]
     done = {line["key"]: line["done"] for line in lines}
     assert done["other_income"] == 650  # the one that says so

@@ -88,7 +88,12 @@ def test_today_and_the_days_after_add_up_to_what_is_left() -> None:
 
 def test_income_tomorrow_takes_only_what_today_overspends() -> None:
     def eve(spent: float) -> db.Plan:
-        fields = {"today": d("2026-12-30"), "available": 150, "spent_today": spent, "savings_needed": 0}
+        fields = {
+            "today": d("2026-12-30"),
+            "available": 150,
+            "spent_today": spent,
+            "savings_needed": 0,
+        }
         return db.plan(db.Inputs(**{**_fields(INPUTS), **fields}))
 
     # The insurance, overdue since the 26th, comes off today.
@@ -99,7 +104,15 @@ def test_income_tomorrow_takes_only_what_today_overspends() -> None:
 
 
 def test_overspending_on_the_last_day_comes_off_the_next_period() -> None:
-    last = db.Inputs(**{**_fields(INPUTS), "today": INPUTS.period_end, "incomes": (), "dues": (), "savings_needed": 0})
+    last = db.Inputs(
+        **{
+            **_fields(INPUTS),
+            "today": INPUTS.period_end,
+            "incomes": (),
+            "dues": (),
+            "savings_needed": 0,
+        }
+    )
     over = db.plan(db.Inputs(**{**_fields(last), "available": 50, "spent_today": 80}))
     assert over.budget(INPUTS.period_end) == 50
     assert over.budget(d("2027-01-25")) == round((3320 - 30) / 31, 2)
@@ -114,7 +127,13 @@ def test_view_attributes() -> None:
     spent = {data.TODAY: 15.0, d("2026-12-09"): 40.0, d("2026-12-12"): 107.5}
     history = {d("2026-12-07") + timedelta(days=n): 20.0 for n in range(7)}
     view = db.view(db.plan(INPUTS, history), data.TODAY, spent)
-    assert view["today"] == {"date": "2026-12-20", "budget": 20, "spent": 15, "left": 5, "holiday": None}
+    assert view["today"] == {
+        "date": "2026-12-20",
+        "budget": 20,
+        "spent": 15,
+        "left": 5,
+        "holiday": None,
+    }
     assert view["tomorrow"] == {
         "date": "2026-12-21",
         "budget": 20,
@@ -157,17 +176,32 @@ def test_view_attributes() -> None:
 
 def test_notes_for_income_and_tight_days() -> None:
     view = db.view(db.plan(INPUTS), d("2026-12-29"), {})
-    notes = {day["date"]: (day["note_key"], day["note_params"]) for day in view["week_from_tomorrow"]["days"]}
+    notes = {
+        day["date"]: (day["note_key"], day["note_params"])
+        for day in view["week_from_tomorrow"]["days"]
+    }
     assert notes["2026-12-31"] == ("income_expected", {"person": "Person B"})
     assert notes["2027-01-01"] == ("normal", {})
-    tight = db.view(db.plan(db.Inputs(**{**_fields(INPUTS), "tight_below": 21})), d("2026-12-29"), {})
-    assert [day["note_key"] for day in tight["week_from_tomorrow"]["days"][:3]] == ["tight", "income_expected", "normal"]
+    tight = db.view(
+        db.plan(db.Inputs(**{**_fields(INPUTS), "tight_below": 21})), d("2026-12-29"), {}
+    )
+    assert [day["note_key"] for day in tight["week_from_tomorrow"]["days"][:3]] == [
+        "tight",
+        "income_expected",
+        "normal",
+    ]
 
 
 def test_past_days_use_the_budget_as_it_was() -> None:
     plan = db.plan(INPUTS, {d("2026-12-18"): 55.0})
     view = db.view(plan, d("2026-12-18"), {d("2026-12-18"): 60.0})
-    assert view["today"] == {"date": "2026-12-18", "budget": 55, "spent": 60, "left": -5, "holiday": None}
+    assert view["today"] == {
+        "date": "2026-12-18",
+        "budget": 55,
+        "spent": 60,
+        "left": -5,
+        "holiday": None,
+    }
     assert view["tomorrow"]["budget"] is None  # nothing kept for the 19th
     assert view["week_from_tomorrow"]["days"][1]["budget"] == plan.budget(data.TODAY)
 
@@ -192,7 +226,10 @@ def _fields(inputs: db.Inputs) -> dict:
 
 
 def test_two_incomes_on_one_day_add_up() -> None:
-    both = (db.Expected(date(2026, 12, 31), "Person B", 2000), db.Expected(date(2026, 12, 31), "Person A", 300))
+    both = (
+        db.Expected(date(2026, 12, 31), "Person B", 2000),
+        db.Expected(date(2026, 12, 31), "Person A", 300),
+    )
     plan = db.plan(db.Inputs(**{**_fields(INPUTS), "incomes": both, "next_period": None}))
     assert plan.budget(d("2026-12-31")) == FROM_SALARY
 
@@ -205,7 +242,9 @@ def test_this_week_runs_monday_to_sunday_with_what_was_spent() -> None:
     spent = {monday: 70.0, d("2026-12-17"): 10.0, data.TODAY: 15.0}
     week = db.view(plan, data.TODAY, spent)["this_week"]
     assert (week["start"], week["end"]) == ("2026-12-14", "2026-12-20")
-    assert [day["budget_source"] for day in week["days"]] == ["kept"] * 3 + ["reconstructed"] * 3 + ["plan"]
+    assert [day["budget_source"] for day in week["days"]] == ["kept"] * 3 + [
+        "reconstructed"
+    ] * 3 + ["plan"]
     today = plan.budget(data.TODAY)
     assert week["total"] == round(3 * 50 + 3 * 60 + today, 2)
     assert (week["spent"], week["left"]) == (95, round(week["total"] - 95, 2))
@@ -221,7 +260,9 @@ def test_this_week_runs_monday_to_sunday_with_what_was_spent() -> None:
     }
     # Midweek, the days ahead count with the plan's budget and nothing spent yet.
     midweek = db.view(db.plan(INPUTS), data.TODAY, {})
-    ahead = db.this_week(db.plan(db.Inputs(**{**_fields(INPUTS), "today": d("2026-12-16")})), d("2026-12-16"), {})
+    ahead = db.this_week(
+        db.plan(db.Inputs(**{**_fields(INPUTS), "today": d("2026-12-16")})), d("2026-12-16"), {}
+    )
     assert [day["spent"] for day in ahead["days"]][2:4] == [0, None]
     assert midweek["week_from_tomorrow"]["start"] == "2026-12-21"
 
@@ -238,7 +279,10 @@ def test_explanation_keys() -> None:
     base = {"per_day": 20, "days": 11, "date": "2026-12-31", "person": "Person B"}
     assert db.explanation(plan, {data.TODAY: 15.0}) == ("until_income", base)
     over = db.plan(db.Inputs(**{**_fields(INPUTS), "spent_today": 100}))
-    assert db.explanation(over, {data.TODAY: 100.0}) == ("over_budget", {**base, "over": 80, "per_day_from_tomorrow": 12})
+    assert db.explanation(over, {data.TODAY: 100.0}) == (
+        "over_budget",
+        {**base, "over": 80, "per_day_from_tomorrow": 12},
+    )
     # 5.50 left yesterday is 0.50 a day over the 11 days: under a tenth of the budget.
     kept = db.plan(INPUTS, {d("2026-12-19"): 25.5})
     assert db.explanation(kept, {d("2026-12-19"): 20.0})[0] == "until_income"
@@ -257,8 +301,14 @@ def test_explanation_keys() -> None:
 def test_days_without_money_have_no_budget_to_be_over() -> None:
     """Before payday the money ran out: those days' budget is 0. Spending on them
     is reported apart and never makes the week or a day "over"."""
-    history = {d(f"2026-12-{n:02d}"): b for n, b in ((7, 20), (8, 20), (9, 20), (10, 20), (11, 0), (12, 0), (13, 0))}
-    spent = {d(f"2026-12-{n:02d}"): a for n, a in ((7, 10), (8, 25), (9, 10), (10, 10), (11, 30), (12, 5), (13, 0))}
+    history = {
+        d(f"2026-12-{n:02d}"): b
+        for n, b in ((7, 20), (8, 20), (9, 20), (10, 20), (11, 0), (12, 0), (13, 0))
+    }
+    spent = {
+        d(f"2026-12-{n:02d}"): a
+        for n, a in ((7, 10), (8, 25), (9, 10), (10, 10), (11, 30), (12, 5), (13, 0))
+    }
     view = db.view(db.plan(INPUTS, history), d("2026-12-20"), spent)
     last = view["last_week"]
     assert last["budget"] == 80
@@ -274,7 +324,9 @@ def test_where_the_money_goes_until_the_period_ends() -> None:
     assert flow["to_savings"] == 342.86
     # Free is what today has left and the budgets of the days after it, to the cent.
     days = [data.TODAY + timedelta(days=n) for n in range(1, 36)]
-    assert flow["free"] == pytest.approx(TODAYS - 15 + sum(plan.budget(day) for day in days), abs=0.2)
+    assert flow["free"] == pytest.approx(
+        TODAYS - 15 + sum(plan.budget(day) for day in days), abs=0.2
+    )
     assert flow["free"] == round(335 + 2300 - flow["bills"] - 342.86, 2)
     assert flow["bills"] > 0
 
@@ -371,11 +423,21 @@ def test_bills_are_short_only_when_the_money_comes_too_late() -> None:
 def test_last_week_compares_only_the_days_with_a_budget() -> None:
     """Nothing known for two days, no money on the third: four days compared."""
     history = {d("2026-12-09"): 0.0, **{d(f"2026-12-{n}"): 50.0 for n in range(10, 14)}}
-    spent = {d("2026-12-07"): 60.0, d("2026-12-09"): 30.0, d("2026-12-10"): 70.0, d("2026-12-12"): 40.0}
+    spent = {
+        d("2026-12-07"): 60.0,
+        d("2026-12-09"): 30.0,
+        d("2026-12-10"): 70.0,
+        d("2026-12-12"): 40.0,
+    }
     last = db.last_week(db.plan(INPUTS, history), data.TODAY, spent)
     assert [day["budget"] for day in last["days"]] == [None, None, 0, 50, 50, 50, 50]
     assert (last["days_compared"], last["days_without_budget"]) == (4, 3)
-    assert (last["spent"], last["spent_budgeted"], last["budget"], last["left"]) == (200, 110, 200, 90)
+    assert (last["spent"], last["spent_budgeted"], last["budget"], last["left"]) == (
+        200,
+        110,
+        200,
+        90,
+    )
 
 
 def test_only_budgets_that_were_shown_count_for_money_health() -> None:
@@ -396,23 +458,37 @@ def test_only_budgets_that_were_shown_count_for_money_health() -> None:
 
 def test_last_week_without_any_budget_has_nothing_to_compare() -> None:
     last = db.last_week(db.plan(INPUTS), data.TODAY, {d("2026-12-07"): 60.0})
-    assert (last["days_compared"], last["budget"], last["left"], last["spent"]) == (0, None, None, 60)
+    assert (last["days_compared"], last["budget"], last["left"], last["spent"]) == (
+        0,
+        None,
+        None,
+        60,
+    )
 
 
 # Three normal periods after the running one, from the 19th of each month.
 PAYDAYS = [date(2027, 1, 19), date(2027, 2, 19), date(2027, 3, 19)]
 
 
-@pytest.mark.parametrize("goal_day", [date(2027, 1, 10), date(2027, 3, 18), date(2027, 3, 19), date(2027, 3, 20)])
+@pytest.mark.parametrize(
+    "goal_day", [date(2027, 1, 10), date(2027, 3, 18), date(2027, 3, 19), date(2027, 3, 20)]
+)
 def test_spending_the_day_budget_ends_on_the_plan(goal_day: date) -> None:
     """Before any payday, the day before one, on it and the day after."""
     paydays = [day for day in PAYDAYS if day <= goal_day]
     normal = db.NextPeriod(PAYDAYS[0], date(2027, 2, 18), income=3000, bills=1000, to_savings=140)
     dues = (_bill("2027-01-05", 100),)
-    inputs = _until_18_jan(900, (ALLOWANCE,), dues=dues, savings_needed=50, spent_today=30, next_period=normal)
+    inputs = _until_18_jan(
+        900, (ALLOWANCE,), dues=dues, savings_needed=50, spent_today=30, next_period=normal
+    )
     base = db.projection(inputs, 5000, goal_day, paydays, date(2027, 4, 19))
 
-    budgets = dict(zip((data.TODAY + timedelta(days=n) for n in range(30)), _budgets(db.plan(db.Inputs(**{**_fields(inputs), "spent_today": 0})))))
+    budgets = dict(
+        zip(
+            (data.TODAY + timedelta(days=n) for n in range(30)),
+            _budgets(db.plan(db.Inputs(**{**_fields(inputs), "spent_today": 0}))),
+        )
+    )
     for start, end in zip(paydays, [*paydays[1:], date(2027, 4, 19)]):
         days = (end - start).days
         budgets |= {start + timedelta(days=n): (3000 - 1000 - 140) / days for n in range(days)}
@@ -426,15 +502,22 @@ def test_the_projection_says_when_the_money_isnt_there() -> None:
     inputs = _until_18_jan(100, dues=(_bill("2027-01-05", 600),), next_period=normal)
     assert db.projection(inputs, 5000, date(2027, 1, 10), [], PAYDAYS[0]) == 4500
     # The payday on the goal date only saves; the period before it came 200 short.
-    assert db.projection(inputs, 5000, PAYDAYS[1], PAYDAYS[:2], PAYDAYS[2]) == 5000 - 500 + 2 * 300 - 200
+    assert (
+        db.projection(inputs, 5000, PAYDAYS[1], PAYDAYS[:2], PAYDAYS[2])
+        == 5000 - 500 + 2 * 300 - 200
+    )
 
 
 def test_the_projection_with_a_salary_that_is_months_late() -> None:
-    normal = db.NextPeriod(date(2026, 12, 21), date(2027, 1, 24), income=1000, bills=300, to_savings=0)
+    normal = db.NextPeriod(
+        date(2026, 12, 21), date(2027, 1, 24), income=1000, bills=300, to_savings=0
+    )
     late = db.Inputs(data.TODAY, 100, 0, date(2026, 9, 25), data.TODAY, (), next_period=normal)
     paydays = [date(2026, 10, 25), date(2026, 11, 25), date(2027, 1, 25)]
     # The running period's 100 and the 35 days from tomorrow to 25 January.
-    assert db.projection(late, 5000, date(2027, 1, 25), paydays, date(2027, 2, 25)) == 5000 + 100 + 700
+    assert (
+        db.projection(late, 5000, date(2027, 1, 25), paydays, date(2027, 2, 25)) == 5000 + 100 + 700
+    )
 
 
 @pytest.mark.parametrize(
@@ -450,9 +533,15 @@ def test_the_projection_with_a_salary_that_is_months_late() -> None:
         (9000, 0, date(2027, 1, 18), False),  # longer than the period
     ],
 )
-def test_how_long_the_money_lasts_at_the_usual_pace(available: float, spent: float, last: date | None, below: bool) -> None:
+def test_how_long_the_money_lasts_at_the_usual_pace(
+    available: float, spent: float, last: date | None, below: bool
+) -> None:
     plan = db.plan(_until_18_jan(available, spent_today=spent, usual_per_day=100))
-    assert db.usual(plan) == {"usual_per_day": 100, "lasts_until": last and last.isoformat(), "below_usual": below}
+    assert db.usual(plan) == {
+        "usual_per_day": 100,
+        "lasts_until": last and last.isoformat(),
+        "below_usual": below,
+    }
 
 
 def test_nothing_usual_known_yet() -> None:

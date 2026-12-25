@@ -70,7 +70,9 @@ class Names:
     def counterparty(self, tx: Mapping[str, Any]) -> str | None:
         """The own account on the other side of a transfer, if it's known."""
         if number := savings_number(dict(tx), self.pattern):
-            return self.savings_names.get(savings_key(number)) or savings_name(number, self.savings_prefix)
+            return self.savings_names.get(savings_key(number)) or savings_name(
+                number, self.savings_prefix
+            )
         return self.by_iban.get(tx.get("iban") or "")
 
 
@@ -158,7 +160,9 @@ def to_item(account: str, item: Classified, names: Names, currency: str) -> dict
         "detail": detail(tx, how, counterparty, names.banks, names.pattern),
         "method": how,
         "category": category,
-        "category_label": (names.labels.get(category) or category_label(category)) if category else None,
+        "category_label": (names.labels.get(category) or category_label(category))
+        if category
+        else None,
         "category_source": item.source if category else None,
         "kind": kind,
         "income": income_of(item, names),
@@ -180,7 +184,9 @@ class Shown:
         self._by: tuple[Names, str] | None = None
         self._known: dict[str, tuple[Classified, dict[str, Any]]] = {}
 
-    def rows(self, pairs: Iterable[tuple[str, Classified]], names: Names, currency: str) -> list[dict[str, Any]]:
+    def rows(
+        self, pairs: Iterable[tuple[str, Classified]], names: Names, currency: str
+    ) -> list[dict[str, Any]]:
         if (names, currency) != self._by:
             self._by, self._known = (names, currency), {}
         out = []
@@ -196,7 +202,9 @@ def newest_first(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(rows, key=sort_key, reverse=True)
 
 
-def items(pairs: Iterable[tuple[str, Classified]], names: Names, currency: str) -> list[dict[str, Any]]:
+def items(
+    pairs: Iterable[tuple[str, Classified]], names: Names, currency: str
+) -> list[dict[str, Any]]:
     return newest_first(Shown().rows(pairs, names, currency))
 
 
@@ -213,7 +221,9 @@ def _is_amount(text: str, amount: float) -> bool:
 
 def _found(row: Mapping[str, Any], search: str) -> bool:
     """In the shop or the category's name, an account a move is between, or as the amount."""
-    named = "\n".join(row.get(field) or "" for field in ("counterparty", "category_label", "from", "to")).lower()
+    named = "\n".join(
+        row.get(field) or "" for field in ("counterparty", "category_label", "from", "to")
+    ).lower()
     return search in named or _is_amount(search, row["amount"])
 
 
@@ -261,6 +271,10 @@ def page(
 def recent(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """The attribute: the newest 25, descriptions and notes capped."""
     return [
-        {**r, "description": r["description"][:DESCRIPTION_CAP], "note": r["note"] and r["note"][:DESCRIPTION_CAP]}
+        {
+            **r,
+            "description": r["description"][:DESCRIPTION_CAP],
+            "note": r["note"] and r["note"][:DESCRIPTION_CAP],
+        }
         for r in rows[:RECENT]
     ]

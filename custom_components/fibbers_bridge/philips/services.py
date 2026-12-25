@@ -115,7 +115,9 @@ async def _tv_probe_settings(hass: HomeAssistant, data: dict[str, Any], context:
 
 
 async def _tv_settings_list(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
-    return await tvsettings.list_settings(get_source(hass, data["entry_id"]), refresh=data["refresh"])
+    return await tvsettings.list_settings(
+        get_source(hass, data["entry_id"]), refresh=data["refresh"]
+    )
 
 
 async def _tv_settings_get(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:

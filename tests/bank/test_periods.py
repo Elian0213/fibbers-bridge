@@ -8,9 +8,16 @@ from custom_components.fibbers_bridge.finance import periods as p
 from custom_components.fibbers_bridge.finance.classify import Classified
 
 
-def item(day: str, amount: float, kind: str = "spend", category: str | None = "boodschappen",
-         shop: str = "Shop") -> Classified:
-    return Classified(f"k{day}{amount}{shop}", {"d": day, "a": amount, "shop": shop}, kind, category)
+def item(
+    day: str,
+    amount: float,
+    kind: str = "spend",
+    category: str | None = "boodschappen",
+    shop: str = "Shop",
+) -> Classified:
+    return Classified(
+        f"k{day}{amount}{shop}", {"d": day, "a": amount, "shop": shop}, kind, category
+    )
 
 
 def test_periods_table_splits_fixed_and_variable() -> None:
@@ -89,7 +96,10 @@ def test_the_running_period_compares_with_as_many_days_of_the_previous() -> None
 
 
 # Four periods of 30 days; the fifth is running.
-FULL = [(date(2026, 8, 1) + timedelta(days=30 * n), date(2026, 8, 30) + timedelta(days=30 * n)) for n in range(4)]
+FULL = [
+    (date(2026, 8, 1) + timedelta(days=30 * n), date(2026, 8, 30) + timedelta(days=30 * n))
+    for n in range(4)
+]
 
 
 def _daily(amount: float) -> list[tuple[date, float]]:

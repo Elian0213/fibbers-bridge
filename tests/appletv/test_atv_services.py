@@ -132,9 +132,7 @@ async def test_no_companion_connection(hass: HomeAssistant) -> None:
     assert exc.value.translation_key == "atv_no_companion"
 
 
-async def test_stalled_key_times_out(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_stalled_key_times_out(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(touch, "CALL_TIMEOUT_S", 0.01)
     device_id = await _setup(hass, _Atv(stall=True))
     with pytest.raises(HomeAssistantError) as exc:

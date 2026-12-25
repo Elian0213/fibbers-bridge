@@ -22,7 +22,9 @@ LOGGER = "custom_components.fibbers_bridge.household.coordinator"
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     """The sample household from Monday 3 to Thursday 6 March, with a budget kept on each day."""
     freezer.move_to(sample.NOW)
     fake_client.transactions = sample.payments()
@@ -35,7 +37,11 @@ async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenD
 def week(hass: HomeAssistant) -> dict[str, tuple[float, str]]:
     """{day: (budget, source)} of this week up to today."""
     days = hass.states.get("sensor.household_day_budget").attributes["this_week"]["days"]
-    return {day["date"]: (day["budget"], day["budget_source"]) for day in days if day["spent"] is not None}
+    return {
+        day["date"]: (day["budget"], day["budget_source"])
+        for day in days
+        if day["spent"] is not None
+    }
 
 
 def sources(hass: HomeAssistant) -> list[str]:
@@ -86,7 +92,11 @@ async def test_other_settings_of_a_bank_rebuild_the_period(
     await change_bank(hass, "entry-sam", **options)
     assert sources(hass) == ["reconstructed"] * 3 + ["plan"]
     assert list(stored(hass)) == ["2031-03-06"]
-    said = [record.getMessage() for record in caplog.records if "worked out again" in record.getMessage()]
+    said = [
+        record.getMessage()
+        for record in caplog.records
+        if "worked out again" in record.getMessage()
+    ]
     assert len(said) == 1 and "2031-02-21" in said[0]
 
 
@@ -122,7 +132,9 @@ async def test_a_new_salary_only_starts_its_own_period_again(
         await later(hass, freezer, 24)
     fake_client.transactions["uid-sam"].append(raw(1710, "2031-03-21", "Harbor Cafe", text="Wages"))
     await later(hass, freezer, 9)
-    assert hass.states.get("sensor.household_day_budget").attributes["period"]["start"] == "2031-03-21"
+    assert (
+        hass.states.get("sensor.household_day_budget").attributes["period"]["start"] == "2031-03-21"
+    )
     assert sources(hass) == ["kept"] * 4 + ["plan"]
 
 
@@ -131,7 +143,10 @@ async def test_choosing_what_to_save_keeps_the_budget_of_the_start_of_the_day(
 ) -> None:
     before = week(hass)
     await hass.services.async_call(
-        "number", "set_value", {"entity_id": "number.household_save_this_period", "value": 0}, blocking=True
+        "number",
+        "set_value",
+        {"entity_id": "number.household_save_this_period", "value": 0},
+        blocking=True,
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert week(hass)["2031-03-06"][0] > before["2031-03-06"][0]
@@ -148,7 +163,9 @@ async def test_the_day_starts_once_yesterday_is_known(
     await later(hass, freezer, 20)  # read at 23:00
     await later(hass, freezer, 1.02)  # just after midnight, no read due
     waiting = stored(hass)["2031-03-07"]
-    fake_client.transactions["uid-joint"].append(raw(-150, "2031-03-06", "Daily Basket", ref="evening"))
+    fake_client.transactions["uid-joint"].append(
+        raw(-150, "2031-03-06", "Daily Basket", ref="evening")
+    )
     fake_client.balances = sample.balances({"uid-joint": -150})
     await later(hass, freezer, 9)
     assert stored(hass)["2031-03-07"] == pytest.approx(waiting - 150 / 14, abs=0.01)
@@ -161,13 +178,17 @@ async def test_a_restart_without_changes_keeps_them(hass: HomeAssistant, househo
     assert stored(hass) == before
 
 
-async def test_a_change_while_home_assistant_was_down_is_noticed(hass: HomeAssistant, household) -> None:
+async def test_a_change_while_home_assistant_was_down_is_noticed(
+    hass: HomeAssistant, household
+) -> None:
     await restart(hass, payday_day=24)
     assert sources(hass) == ["reconstructed"] * 3 + ["plan"]
     assert list(stored(hass)) == ["2031-03-06"]
 
 
-async def test_budgets_without_a_record_of_their_settings_are_rebuilt_once(hass: HomeAssistant, household) -> None:
+async def test_budgets_without_a_record_of_their_settings_are_rebuilt_once(
+    hass: HomeAssistant, household
+) -> None:
     """Version 0.9.0 kept budgets without one, wrong ones too."""
     entries = hass.config_entries.async_entries(DOMAIN)
     for entry in entries:
@@ -221,5 +242,8 @@ async def test_the_database_of_the_version_before(tmp_path: Path) -> None:
     await db.async_set_budget_basis("first")
     assert await db.async_budgets() == {"2031-03-02": 40.0, "2031-03-03": 30.0}
     await db.async_set_budget_basis("second", "2031-03-03")
-    assert (await db.async_budget_basis(), await db.async_budgets()) == ("second", {"2031-03-02": 40.0})
+    assert (await db.async_budget_basis(), await db.async_budgets()) == (
+        "second",
+        {"2031-03-02": 40.0},
+    )
     await db.async_close()

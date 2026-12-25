@@ -160,7 +160,9 @@ OPT_TIGHT_THRESHOLD = "tight_threshold"
 OPT_JOINT_NAME = "joint_account_name"
 OPT_SAVINGS_NAME = "savings_account_name"
 
-OPT_TABLE_PCT = "table_threshold_pct"  # spending table: a cell this far off its row's average is flagged
+OPT_TABLE_PCT = (
+    "table_threshold_pct"  # spending table: a cell this far off its row's average is flagged
+)
 OPT_TABLE_MIN = "table_threshold_min"  # and at least this much
 OPT_TABLE_TOTAL_PCT = "table_threshold_total_pct"  # the same as OPT_TABLE_PCT, for the total row
 
@@ -205,4 +207,3 @@ REAUTH_BEFORE_DAYS = 7  # start re-authorisation this long before access ends
 MAX_KEY_FILE_BYTES = 32 * 1024
 ISSUE_CONSENT_EXPIRING = "consent_expiring"
 ISSUE_KEY_REJECTED = "key_rejected"
-

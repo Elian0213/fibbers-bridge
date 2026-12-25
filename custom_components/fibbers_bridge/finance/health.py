@@ -78,7 +78,9 @@ def last_week(i: Inputs) -> Signal | None:
     if week.left >= 0:
         return _signal("ok", "last_week_under", amount=week.left, days_compared=week.days)
     level = "bad" if -week.left > OVER_BAD * week.budget else "warn"
-    return _signal(level, "last_week_over", amount=-week.left, days=week.days_over, days_compared=week.days)
+    return _signal(
+        level, "last_week_over", amount=-week.left, days=week.days_over, days_compared=week.days
+    )
 
 
 def today(i: Inputs) -> Signal | None:
@@ -112,7 +114,11 @@ def below_usual(i: Inputs) -> Signal | None:
     if not i.below_usual:
         return None
     return _signal(
-        "warn", "budget_below_usual", per_day=i.budget, usual_per_day=i.usual_per_day, date=i.lasts_until
+        "warn",
+        "budget_below_usual",
+        per_day=i.budget,
+        usual_per_day=i.usual_per_day,
+        date=i.lasts_until,
     )
 
 
@@ -129,7 +135,11 @@ def income(i: Inputs) -> list[Signal]:
 
 
 def signals(i: Inputs) -> list[Signal]:
-    found = [s for rule in (last_week, today, savings, chosen_savings, fixed_costs, below_usual) if (s := rule(i)) is not None]
+    found = [
+        s
+        for rule in (last_week, today, savings, chosen_savings, fixed_costs, below_usual)
+        if (s := rule(i)) is not None
+    ]
     return found + income(i)
 
 

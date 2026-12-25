@@ -77,11 +77,15 @@ def _resolve_wait(key: str, overrides: Mapping[str, Any], defaults: Mapping[str,
     return wait
 
 
-def _key_step(key: str, overrides: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[str, Any]:
+def _key_step(
+    key: str, overrides: Mapping[str, Any], defaults: Mapping[str, Any]
+) -> dict[str, Any]:
     return {"key": key, "wait_ms": _resolve_wait(key, overrides, defaults)}
 
 
-def expand_steps(steps: list[Step], defaults: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+def expand_steps(
+    steps: list[Step], defaults: Mapping[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """Flatten strings / {key,repeat,...} / {select:{...}} into timed key steps."""
     defaults = defaults or {}
     out: list[dict[str, Any]] = []

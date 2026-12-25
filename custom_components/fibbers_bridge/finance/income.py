@@ -177,7 +177,9 @@ def assign(
     return out
 
 
-def learned(rule: PaydayRule, salaries: Iterable[Mapping[str, Any]], is_holiday: HolidayCheck) -> PaydayRule:
+def learned(
+    rule: PaydayRule, salaries: Iterable[Mapping[str, Any]], is_holiday: HolidayCheck
+) -> PaydayRule:
     """What to do with a payday on a weekend day or holiday when nobody chose: leave it
     there once one of the employer's last six salaries came on such a day, else move it
     to the working day before."""
@@ -185,7 +187,9 @@ def learned(rule: PaydayRule, salaries: Iterable[Mapping[str, Any]], is_holiday:
     if rule.shift != "auto" or not paid:
         return rule
     employer = counterparty(paid[-1])
-    days = [date.fromisoformat(tx["d"]) for tx in paid if counterparty(tx) == employer][-LEARN_FROM:]
+    days = [date.fromisoformat(tx["d"]) for tx in paid if counterparty(tx) == employer][
+        -LEARN_FROM:
+    ]
     moved = all(is_working_day(day, is_holiday) for day in days)
     return replace(rule, shift="previous" if moved else "none")
 
@@ -199,13 +203,20 @@ def expected(
     """The income a rule finds; None for a rule without keywords."""
     if not rule.keywords:
         return None
-    matching = [tx for tx in transactions if tx["a"] > 0 and matches_any(tx, rule.keywords) and not is_claim(tx)]
+    matching = [
+        tx
+        for tx in transactions
+        if tx["a"] > 0 and matches_any(tx, rule.keywords) and not is_claim(tx)
+    ]
     if rule.kind == "salary":
         paid = _salaries(matching, max(rule.min_gap_days, SALARY_GAP_DAYS))
         regular = set(paid)
         starts = sorted(paid)
         opening = {day.isoformat() for day in starts}
-        rule = replace(rule, payday=learned(rule.payday, (tx for tx in matching if tx["d"] in opening), is_holiday))
+        rule = replace(
+            rule,
+            payday=learned(rule.payday, (tx for tx in matching if tx["d"] in opening), is_holiday),
+        )
     else:
         paid, regular = _allowance_payments(matching, rule.min_gap_days)
         starts = salary_starts(paid, rule.min_gap_days)
@@ -265,7 +276,9 @@ def _apart(paid: Iterable[_Paid], min_gap: int) -> list[_Paid]:
     starts: list[_Paid] = []
     for one in sorted(paid, key=lambda p: p.day):
         if starts and (one.day - starts[-1].day).days < min_gap:
-            if one.off <= starts[-1].off and (len(starts) < 2 or (one.day - starts[-2].day).days >= min_gap):
+            if one.off <= starts[-1].off and (
+                len(starts) < 2 or (one.day - starts[-2].day).days >= min_gap
+            ):
                 starts[-1] = one
             continue
         starts.append(one)
@@ -295,7 +308,8 @@ def _of_employer(transactions: list[Mapping[str, Any]]) -> list[_Paid]:
         largest[day] = max(tx["a"], largest.get(day, 0.0))
     typical = _typical(total.items())
     return _regular(
-        (day, min(total[day], largest[day], key=lambda amount: abs(amount - typical[_month(day)]))) for day in total
+        (day, min(total[day], largest[day], key=lambda amount: abs(amount - typical[_month(day)])))
+        for day in total
     )
 
 
@@ -339,7 +353,9 @@ def main_earner(incomes: Iterable[Income], chosen: str | None = None) -> Income 
     return max(salaries, key=lambda i: i.amount or 0.0, default=None)
 
 
-def household_period(today: date, main: Income | None, fallback_day: int = DEFAULT_RULE.day) -> Period:
+def household_period(
+    today: date, main: Income | None, fallback_day: int = DEFAULT_RULE.day
+) -> Period:
     """From the main earner's last salary to their next one; the day-number period
     (on `fallback_day`) while no salary is known."""
     if main is None or not main.starts:
@@ -369,7 +385,9 @@ def allowance_name(tx: Mapping[str, Any]) -> str | None:
 def when_booked(item: Classified) -> Classified:
     """A salary or an allowance without the day it was made, so everything goes by its
     booking date; one made that same day keeps its time. Any other payment as it is."""
-    if item.tx.get("made") in (None, item.tx["d"]) or not (item.kind == "salary" or allowance_name(item.tx)):
+    if item.tx.get("made") in (None, item.tx["d"]) or not (
+        item.kind == "salary" or allowance_name(item.tx)
+    ):
         return item
     return replace(item, tx=as_booked(item.tx))
 
@@ -405,7 +423,9 @@ def detect_allowances(
                 starts=tuple(days),
                 last_amount=money(paid[days[-1]]),
                 next_date=next_date,
-                amount=_next_amount([paid[d] for d in days if d in regular], (amounts or {}).get(owner, "last")),
+                amount=_next_amount(
+                    [paid[d] for d in days if d in regular], (amounts or {}).get(owner, "last")
+                ),
                 late=next_date < today,
                 name=name,
             )

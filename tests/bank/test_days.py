@@ -18,11 +18,22 @@ from .conftest import add_subentry, admin_client, later, refresh, setup, ws_call
 from .household_data import raw
 from .test_booked_later import card
 
-FIELDS = {"date", "spent", "complete", "budget", "budget_source", "within", "categories", "unbooked"}
+FIELDS = {
+    "date",
+    "spent",
+    "complete",
+    "budget",
+    "budget_source",
+    "within",
+    "categories",
+    "unbooked",
+}
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     freezer.move_to(sample.NOW)
     fake_client.transactions = sample.payments()
     fake_client.balances = sample.balances()
@@ -59,7 +70,9 @@ def attributes(hass: HomeAssistant) -> dict[str, Any]:
 
 def stored(hass: HomeAssistant) -> list[tuple[str, float, int]]:
     with sqlite3.connect(hass.config.path("fibbers_bridge.db")) as conn:
-        return conn.execute("SELECT start, per_day, settled FROM period_plans ORDER BY start").fetchall()
+        return conn.execute(
+            "SELECT start, per_day, settled FROM period_plans ORDER BY start"
+        ).fetchall()
 
 
 async def same_as_the_circles(hass: HomeAssistant, client) -> int:
@@ -69,7 +82,11 @@ async def same_as_the_circles(hass: HomeAssistant, client) -> int:
     assert len(found) == len(circles)
     for circle in circles:
         day = found[circle["date"]]
-        assert (day["spent"], day["complete"], day["within"]) == (circle["spent"], circle["known"], circle["within"])
+        assert (day["spent"], day["complete"], day["within"]) == (
+            circle["spent"],
+            circle["known"],
+            circle["within"],
+        )
     return len(circles)
 
 
@@ -85,7 +102,9 @@ async def test_every_day_of_this_period_is_as_the_circles_have_it(
         day = date(2031, 3, 3) + timedelta(days=n)
         amount = round(spends[n % len(spends)], 2)
         if amount:
-            fake_client.transactions["uid-joint"].append(raw(-amount, day.isoformat(), "Daily Basket", ref=f"day-{n}"))
+            fake_client.transactions["uid-joint"].append(
+                raw(-amount, day.isoformat(), "Daily Basket", ref=f"day-{n}")
+            )
         await later(hass, freezer, 24)
         seen += await same_as_the_circles(hass, client)
         results |= {circle["within"] for circle in attributes(hass)["insights"]["days"]}
@@ -95,7 +114,9 @@ async def test_every_day_of_this_period_is_as_the_circles_have_it(
 async def test_the_same_amounts_as_last_week(hass: HomeAssistant, client) -> None:
     week = attributes(hass)["last_week"]
     found = await days(client, week["start"], week["end"])
-    assert {day: one["spent"] for day, one in found.items()} == {day["date"]: day["spent"] for day in week["days"]}
+    assert {day: one["spent"] for day, one in found.items()} == {
+        day["date"]: day["spent"] for day in week["days"]
+    }
     assert all(set(one) == FIELDS for one in found.values())
 
 
@@ -111,8 +132,12 @@ async def test_the_budget_is_the_plan_of_the_period(hass: HomeAssistant, client)
         assert conn.execute("SELECT COUNT(*) FROM budget_history").fetchone()[0] >= 1
 
 
-async def test_the_categories_add_up_with_a_refund(hass: HomeAssistant, client, fake_client, freezer) -> None:
-    await add_subentry(hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1)
+async def test_the_categories_add_up_with_a_refund(
+    hass: HomeAssistant, client, fake_client, freezer
+) -> None:
+    await add_subentry(
+        hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1
+    )
     fake_client.transactions["uid-joint"] += [
         raw(-20.15, "2031-03-02", "Example Tools", ref="tools"),
         raw(7.05, "2031-03-02", "Daily Basket", ref="back"),
@@ -126,8 +151,12 @@ async def test_the_categories_add_up_with_a_refund(hass: HomeAssistant, client, 
     assert day["spent"] == 96.4 and day["unbooked"] == 0
 
 
-async def test_a_refund_larger_than_the_spending(hass: HomeAssistant, client, fake_client, freezer) -> None:
-    await add_subentry(hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1)
+async def test_a_refund_larger_than_the_spending(
+    hass: HomeAssistant, client, fake_client, freezer
+) -> None:
+    await add_subentry(
+        hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1
+    )
     fake_client.transactions["uid-joint"].append(raw(100, "2031-03-02", "Daily Basket", ref="back"))
     await later(hass, freezer, 9)
     day = (await days(client, "2031-03-02", "2031-03-02"))["2031-03-02"]
@@ -153,19 +182,25 @@ async def test_what_is_not_booked_yet_is_part_of_the_day(
     assert (await days(client, today, today))[today]["complete"] is False
 
 
-async def test_a_day_without_spending_and_one_that_is_not_over(hass: HomeAssistant, client, freezer) -> None:
+async def test_a_day_without_spending_and_one_that_is_not_over(
+    hass: HomeAssistant, client, freezer
+) -> None:
     found = await days(client, "2031-02-20", "2031-03-03")
     assert (found["2031-02-20"]["spent"], found["2031-02-20"]["categories"]) == (0, [])
     today = found["2031-03-03"]
     assert (today["complete"], today["within"], today["spent"]) == (False, None, 0)
 
 
-async def test_a_plan_of_nothing_is_no_budget(hass: HomeAssistant, client, fake_client, freezer) -> None:
+async def test_a_plan_of_nothing_is_no_budget(
+    hass: HomeAssistant, client, fake_client, freezer
+) -> None:
     fake_client.balances = sample.balances({"uid-sam": -4000})
     await later(hass, freezer, 9)
     assert attributes(hass)["insights"]["plan"]["per_day"] == 0
     found = await days(client, "2031-02-24", "2031-03-02")
-    assert {(one["budget"], one["budget_source"], one["within"]) for one in found.values()} == {(None, None, None)}
+    assert {(one["budget"], one["budget_source"], one["within"]) for one in found.values()} == {
+        (None, None, None)
+    }
     await same_as_the_circles(hass, client)
 
 
@@ -188,7 +223,9 @@ async def test_the_plan_of_a_period_is_kept_once_it_is_over(
     await later(hass, freezer, 7.5)
     assert stored(hass)[0] == ("2031-02-21", last, 1)
     # Whatever comes in or changes after that, it stays; also after a restart.
-    fake_client.transactions["uid-joint"].append(raw(-300, "2031-03-19", "Daily Basket", ref="late"))
+    fake_client.transactions["uid-joint"].append(
+        raw(-300, "2031-03-19", "Daily Basket", ref="late")
+    )
     fake_client.balances = sample.balances({"uid-joint": -300})
     await add_subentry(hass, "fixed_cost", "Example Gym", match="Example Gym", day=10, amount=180.0)
     await later(hass, freezer, 24)
@@ -227,13 +264,22 @@ async def test_a_salary_that_is_two_days_late_makes_the_period_longer(
 )
 async def test_a_range(client, start: str, end: str, count: int) -> None:
     answer = (await ask(client, start, end))["result"]
-    assert (len(answer["days"]), answer["first_day"], answer["currency"]) == (count, "2030-12-20", "EUR")
+    assert (len(answer["days"]), answer["first_day"], answer["currency"]) == (
+        count,
+        "2030-12-20",
+        "EUR",
+    )
     if count:
-        assert answer["days"][0]["date"] == max(start, "2030-12-20") and answer["days"][-1]["date"] == end
+        assert (
+            answer["days"][0]["date"] == max(start, "2030-12-20")
+            and answer["days"][-1]["date"] == end
+        )
 
 
 @pytest.mark.parametrize("changes", ["2031-03-09", "2031-11-02"])
-async def test_the_days_the_clock_changes(hass, client, freezer: FrozenDateTimeFactory, changes: str) -> None:
+async def test_the_days_the_clock_changes(
+    hass, client, freezer: FrozenDateTimeFactory, changes: str
+) -> None:
     freezer.move_to(f"{changes}T20:00:00+00:00")
     freezer.tick(timedelta(days=3))
     await later(hass, freezer, 0)
@@ -269,8 +315,12 @@ async def test_the_payments_of_one_day(hass: HomeAssistant, client, fake_client,
     answer = (await ask(client, "2031-03-02", "2031-03-02"))["result"]
     assert [one["title"] for one in answer["payments"]] == ["Noodle Bar", "Daily Basket"]
     assert [one["title"] for one in answer["fixed_costs"]] == ["Blinkfone"]
-    assert -sum(one["amount"] for one in answer["payments"]) == pytest.approx(answer["days"][0]["spent"])
-    page = await client("transactions", entity_id="sensor.example_bank_sam_joint_0103_balance", limit=500)
+    assert -sum(one["amount"] for one in answer["payments"]) == pytest.approx(
+        answer["days"][0]["spent"]
+    )
+    page = await client(
+        "transactions", entity_id="sensor.example_bank_sam_joint_0103_balance", limit=500
+    )
     rows = {row["id"]: row for row in page["result"]["transactions"]}
     for one in (*answer["payments"], *answer["fixed_costs"]):
         assert one == rows[one["id"]]

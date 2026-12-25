@@ -34,7 +34,9 @@ from ..finance.set_aside import PURPOSES
 from .config import PURPOSE, set_aside_data, set_aside_problem
 from .data import savings_accounts
 
-MONEY = NumberSelector(NumberSelectorConfig(min=0, max=1_000_000, step=0.01, mode=NumberSelectorMode.BOX))
+MONEY = NumberSelector(
+    NumberSelectorConfig(min=0, max=1_000_000, step=0.01, mode=NumberSelectorMode.BOX)
+)
 WORDS = TextSelector(TextSelectorConfig(multiple=True))
 NAME = TextSelector()
 NOT_SET_ASIDE = "nothing"
@@ -57,7 +59,9 @@ class _ListFlow(ConfigSubentryFlow):
         """(title, data), or an error key."""
         raise NotImplementedError
 
-    def _form(self, step_id: str, values: dict[str, Any], error: str | None = None) -> SubentryFlowResult:
+    def _form(
+        self, step_id: str, values: dict[str, Any], error: str | None = None
+    ) -> SubentryFlowResult:
         schema = vol.Schema(self._schema(values))
         return self.async_show_form(
             step_id=step_id,
@@ -74,11 +78,15 @@ class _ListFlow(ConfigSubentryFlow):
         title, data = result
         return self.async_create_entry(title=title, data=data)
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
         if user_input is None:
             return self._form("reconfigure", {"name": subentry.title, **subentry.data})
-        result = self._entry({**{k: subentry.data[k] for k in self._kept if k in subentry.data}, **user_input})
+        result = self._entry(
+            {**{k: subentry.data[k] for k in self._kept if k in subentry.data}, **user_input}
+        )
         if isinstance(result, str):
             return self._form("reconfigure", user_input, result)
         title, data = result
@@ -132,7 +140,9 @@ class AmountRuleFlow(_ListFlow):
 
     def _entry(self, user_input: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
         try:
-            amounts = [round(float(str(a).replace(",", ".")), 2) for a in user_input.get("amounts") or ()]
+            amounts = [
+                round(float(str(a).replace(",", ".")), 2) for a in user_input.get("amounts") or ()
+            ]
         except ValueError:
             return "invalid_amounts"
         low, high = user_input.get("min"), user_input.get("max")
@@ -159,7 +169,11 @@ class StoreFlow(_ListFlow):
 
     def _entry(self, user_input: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
         needles = _words(user_input.get("needles"))
-        return (str(user_input["name"]).strip(), {"needles": needles}) if needles else "invalid_keywords"
+        return (
+            (str(user_input["name"]).strip(), {"needles": needles})
+            if needles
+            else "invalid_keywords"
+        )
 
 
 class OwnAccountFlow(_ListFlow):
@@ -184,14 +198,18 @@ class SavingsAccountFlow(_ListFlow):
 
     def _schema(self, values: dict[str, Any]) -> dict[Any, Any]:
         found = savings_accounts(self.hass)
-        options = [SelectOptionDict(value=a["id"], label=f"{a['name']} ({a['number']})") for a in found]
+        options = [
+            SelectOptionDict(value=a["id"], label=f"{a['name']} ({a['number']})") for a in found
+        ]
         if (current := values.get("account")) and current not in {o["value"] for o in options}:
             options.append(SelectOptionDict(value=current, label=current))
         return {
             vol.Required("account"): SelectSelector(SelectSelectorConfig(options=options)),
             vol.Required("name"): NAME,
             vol.Required(PURPOSE, default=NOT_SET_ASIDE): SelectSelector(
-                SelectSelectorConfig(options=[NOT_SET_ASIDE, *PURPOSES], translation_key="set_aside_for")
+                SelectSelectorConfig(
+                    options=[NOT_SET_ASIDE, *PURPOSES], translation_key="set_aside_for"
+                )
             ),
             vol.Optional("balance"): MONEY,
             vol.Optional("date"): DateSelector(),
@@ -202,7 +220,9 @@ class SavingsAccountFlow(_ListFlow):
         purpose = user_input.get(PURPOSE) if user_input.get(PURPOSE) in PURPOSES else None
         balance, day = user_input.get("balance"), user_input.get("date")
         linked = any(a["linked"] for a in savings_accounts(self.hass) if a["id"] == account)
-        if purpose and (problem := set_aside_problem(self._get_entry(), account, balance, day, linked=linked)):
+        if purpose and (
+            problem := set_aside_problem(self._get_entry(), account, balance, day, linked=linked)
+        ):
             return problem
         return name, {"account": account, **set_aside_data(purpose, balance, day, linked=linked)}
 
@@ -215,7 +235,9 @@ class FixedCostFlow(_ListFlow):
             vol.Required("name"): NAME,
             vol.Optional("match"): NAME,
             vol.Optional("ignore", default=bool(values.get("ignore"))): BooleanSelector(),
-            vol.Optional("day"): NumberSelector(NumberSelectorConfig(min=1, max=31, step=1, mode=NumberSelectorMode.BOX)),
+            vol.Optional("day"): NumberSelector(
+                NumberSelectorConfig(min=1, max=31, step=1, mode=NumberSelectorMode.BOX)
+            ),
             vol.Optional("amount"): MONEY,
             vol.Optional("owner"): NAME,
         }

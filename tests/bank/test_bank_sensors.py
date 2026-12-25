@@ -61,7 +61,15 @@ async def test_sensors_follow_the_fibbers_contract(
     assert value(hass, "sensor.bank_bezorgd_periode") == 12.0  # ordering in
     # The 600 to savings is an own transfer, not spending.
     assert value(hass, "sensor.bank_overig_periode") == 0.0
-    for category in ("wonen", "vaste_lasten", "kleding", "winkelen", "uitjes", "vervoer", "eenmalig"):
+    for category in (
+        "wonen",
+        "vaste_lasten",
+        "kleding",
+        "winkelen",
+        "uitjes",
+        "vervoer",
+        "eenmalig",
+    ):
         assert hass.states.get(f"sensor.bank_{category}_periode") is not None
 
     # The savings account is the household's.
@@ -86,9 +94,13 @@ async def test_sensors_follow_the_fibbers_contract(
 
 async def test_ids_never_hold_a_readable_iban(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     no_hash = {k: v for k, v in CHECKING.items() if k != "identification_hash"}
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "accounts": [no_hash, SAVINGS]})
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "accounts": [no_hash, SAVINGS]}
+    )
     await setup(hass, entry)
-    unique_ids = [e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)]
+    unique_ids = [
+        e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    ]
     assert unique_ids and not any("NL01" in u for u in unique_ids)
 
 
@@ -99,7 +111,10 @@ async def test_new_pay_period_at_midnight_without_a_read(
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     freezer.move_to("2026-12-24T23:59:00+01:00")
     await setup(hass, entry)
-    assert hass.states.get("sensor.bank_boodschappen_periode").attributes["period_start"] == "2026-11-25"
+    assert (
+        hass.states.get("sensor.bank_boodschappen_periode").attributes["period_start"]
+        == "2026-11-25"
+    )
     calls = len(FakeClient.calls)
     freezer.move_to("2026-12-25T00:00:11+01:00")
     async_fire_time_changed(hass)
@@ -110,9 +125,13 @@ async def test_new_pay_period_at_midnight_without_a_read(
     assert len(FakeClient.calls) == calls
 
 
-async def test_busy_payday_sensor_doesnt_rederive(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+async def test_busy_payday_sensor_doesnt_rederive(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
     hass.states.async_set("sensor.payday", "25", {"updated": 1})
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "sensor.payday"})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_entity": "sensor.payday"}
+    )
     await setup(hass, entry)
     coordinator = entry.runtime_data
     with patch.object(coordinator, "_derive", wraps=coordinator._derive) as derive:
@@ -124,7 +143,9 @@ async def test_busy_payday_sensor_doesnt_rederive(hass: HomeAssistant, entry: Mo
         assert derive.call_count == 1
 
 
-async def test_no_savings_account(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
+async def test_no_savings_account(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
     """Savings set to "—": no goal account, and the savings account's transfers stay own."""
     freezer.move_to(NOW)
     await setup(hass, entry)
@@ -132,7 +153,9 @@ async def test_no_savings_account(hass: HomeAssistant, entry: MockConfigEntry, f
     assert hass.states.get("sensor.spaarrekening") is None
     # The savings account's 100 "to Me" is an own transfer (checking's IBAN): not spending.
     assert value(hass, "sensor.bank_overig_periode") == 0.0
-    accounts = await hass.services.async_call(DOMAIN, "bank_accounts", {}, blocking=True, return_response=True)
+    accounts = await hass.services.async_call(
+        DOMAIN, "bank_accounts", {}, blocking=True, return_response=True
+    )
     assert not any(a["savings_goal"] for a in accounts["banks"][0]["accounts"])
 
 
@@ -142,7 +165,9 @@ async def test_payday_helper_until_a_salary_is_seen(
     freezer.move_to(NOW)
     without_salary()
     hass.states.async_set("input_number.payday", "1")
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "input_number.payday"})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_entity": "input_number.payday"}
+    )
     await setup(hass, entry)
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
     assert groceries.attributes["period_start"] == "2026-12-01"
@@ -170,7 +195,10 @@ async def test_salary_period_and_an_unlinked_savings_account(
     assert payday.attributes["days_left"] == 36
     assert payday.attributes["employer"] == "Werkgever"
     assert payday.attributes["late"] is False
-    assert hass.states.get("sensor.bank_boodschappen_periode").attributes["period_start"] == "2026-12-18"
+    assert (
+        hass.states.get("sensor.bank_boodschappen_periode").attributes["period_start"]
+        == "2026-12-18"
+    )
 
     # The linked savings account holds 8,450; five paydays from 25 January up to
     # the goal date on 25 May.
@@ -194,7 +222,9 @@ async def test_savings_without_a_linked_account_count_from_an_anchor(
 ) -> None:
     freezer.move_to(NOW)
     goal_month()
-    household_mock(hass, {**GOAL, "savings_anchor_amount": 9_700, "savings_anchor_date": "2026-12-17"})
+    household_mock(
+        hass, {**GOAL, "savings_anchor_amount": 9_700, "savings_anchor_date": "2026-12-17"}
+    )
     hass.config_entries.async_update_entry(entry, data={**entry.data, "accounts": [CHECKING]})
     await setup(hass, entry)
     # 9,700 on the anchor date, then 500 into the unlinked account and 200 out.
@@ -239,8 +269,17 @@ async def test_diagnostics_hold_no_secrets(hass: HomeAssistant, entry: MockConfi
         for key in ("uid", "identification_hash", "account_id", "product", "name"):
             assert account.get(key, "**REDACTED**") == "**REDACTED**", key
     text = repr(diag)
-    for secret in ("PRIVATE KEY", "sess-1", APP_ID, "NL00TEST0001234567", "uid-checking", "hash-checking",
-                   "Albert Heijn", "Betaalrekening", "J. Doe"):
+    for secret in (
+        "PRIVATE KEY",
+        "sess-1",
+        APP_ID,
+        "NL00TEST0001234567",
+        "uid-checking",
+        "hash-checking",
+        "Albert Heijn",
+        "Betaalrekening",
+        "J. Doe",
+    ):
         assert secret not in text
 
 
@@ -248,8 +287,15 @@ async def test_diagnostics_count_the_pending_payments(
     hass: HomeAssistant, entry: MockConfigEntry, fake_client, caplog
 ) -> None:
     """How many there are and which fields they have, never what is in them."""
-    pending = {**tx(3141.59, "2026-12-19", name="Example Bakery", text="Example text"), "status": "PDNG", "value_date": None}
-    fake_client.transactions["uid-checking"] += [pending, {**pending, "transaction_date": "2026-12-18"}]
+    pending = {
+        **tx(3141.59, "2026-12-19", name="Example Bakery", text="Example text"),
+        "status": "PDNG",
+        "value_date": None,
+    }
+    fake_client.transactions["uid-checking"] += [
+        pending,
+        {**pending, "transaction_date": "2026-12-18"},
+    ]
     await setup(hass, entry)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["sync"]["pending"] == {
@@ -262,7 +308,11 @@ async def test_diagnostics_count_the_pending_payments(
     }  # fmt: skip
     shown = [str(state.as_dict()) for state in hass.states.async_all()]
     # The test storage logs what is written to it; Home Assistant's doesn't.
-    logged = [record.getMessage() for record in caplog.records if record.name.startswith("custom_components")]
+    logged = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components")
+    ]
     for text in (*shown, repr(diag), *logged):
         assert "3141.59" not in text and "Example Bakery" not in text and "Example text" not in text
     # The next read replaces it.

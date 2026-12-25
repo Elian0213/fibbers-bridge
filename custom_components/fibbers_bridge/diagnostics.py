@@ -86,7 +86,10 @@ async def async_get_config_entry_diagnostics(
     if entry.data.get(CONF_KIND) == KIND_BANK:
         return _bank_diagnostics(hass, entry, async_redact_data)
     if entry.data.get(CONF_KIND) == KIND_HOUSEHOLD:
-        return {"options": async_redact_data(dict(entry.options), BANK_TO_REDACT), "household": _household_diagnostics(entry)}
+        return {
+            "options": async_redact_data(dict(entry.options), BANK_TO_REDACT),
+            "household": _household_diagnostics(entry),
+        }
 
     source = getattr(entry, "runtime_data", None)
 
@@ -125,9 +128,7 @@ def _bank_diagnostics(hass: HomeAssistant, entry: ConfigEntry, redact: Any) -> d
     data = getattr(coordinator, "data", None)
     return {
         "entry_data": redact(dict(entry.data), BANK_TO_REDACT),
-        "options": redact(
-            dict(entry.options), BANK_TO_REDACT
-        ),
+        "options": redact(dict(entry.options), BANK_TO_REDACT),
         "accounts": [
             {"type": a.get("cash_account_type"), "currency": a.get("currency")}
             for a in entry.data.get(CONF_ACCOUNTS) or []
@@ -170,10 +171,10 @@ def _household_diagnostics(entry: ConfigEntry) -> dict[str, Any] | None:
     return {
         "persons": len(home.persons),
         "accounts_by_role": {role: len(home.keys(role)) for role in ("person", "joint", "savings")},
-        "incomes": [
-            {"kind": i.kind, "seen": len(i.starts), "late": i.late} for i in data.incomes
-        ],
-        "transactions_per_category": {c: len(b.get("transactions", [])) for c, b in data.categories.items()},
+        "incomes": [{"kind": i.kind, "seen": len(i.starts), "late": i.late} for i in data.incomes],
+        "transactions_per_category": {
+            c: len(b.get("transactions", [])) for c, b in data.categories.items()
+        },
         "main_earner_known": data.main is not None,
         "period_from_salary": data.period.from_salary,
         "fixed_costs": len(data.fixed_costs),

@@ -100,12 +100,8 @@ def test_clamp_rate_bounds_and_default() -> None:
 
 
 def test_target_supports_rgb(hass: HomeAssistant) -> None:
-    hass.states.async_set(
-        "light.rgb", "on", {"supported_color_modes": ["rgb", "brightness"]}
-    )
-    hass.states.async_set(
-        "light.dimmable", "on", {"supported_color_modes": ["brightness"]}
-    )
+    hass.states.async_set("light.rgb", "on", {"supported_color_modes": ["rgb", "brightness"]})
+    hass.states.async_set("light.dimmable", "on", {"supported_color_modes": ["brightness"]})
     assert target_supports_rgb(hass, "light.rgb") is True
     assert target_supports_rgb(hass, "light.dimmable") is False
     assert target_supports_rgb(hass, "light.missing") is False
@@ -118,12 +114,12 @@ async def test_start_sync_unknown_source_raises(hass: HomeAssistant) -> None:
     assert exc.value.translation_key == "tv_not_set_up"
 
 
-async def test_start_sync_non_rgb_target_raises(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_start_sync_non_rgb_target_raises(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A fake source gets past the source check to the target check.
     monkeypatch.setattr(ambilight, "get_source", lambda hass_, entry_id: object())
-    hass.states.async_set(
-        "light.dimmable", "on", {"supported_color_modes": ["brightness"]}
-    )
+    hass.states.async_set("light.dimmable", "on", {"supported_color_modes": ["brightness"]})
     with pytest.raises(ServiceValidationError) as exc:
         await start_sync(hass, entry_id="src", target="light.dimmable")
     assert exc.value.translation_key == "target_not_rgb"

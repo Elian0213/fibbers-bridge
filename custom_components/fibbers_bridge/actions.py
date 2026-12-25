@@ -41,7 +41,9 @@ def register_services(hass: HomeAssistant, services: Iterable[Service]) -> None:
         async def call(data: ServiceCall, handler: Handler = service.handler) -> ServiceResponse:
             return await handler(hass, dict(data.data), data.context)
 
-        schema = service.schema if isinstance(service.schema, vol.Schema) else vol.Schema(service.schema)
+        schema = (
+            service.schema if isinstance(service.schema, vol.Schema) else vol.Schema(service.schema)
+        )
         if service.admin:
             async_register_admin_service(
                 hass, DOMAIN, service.name, call, schema=schema, supports_response=service.response

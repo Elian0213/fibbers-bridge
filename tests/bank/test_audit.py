@@ -39,7 +39,10 @@ def payments() -> dict[str, list[dict[str, Any]]]:
     found = data.transactions()
     for uid, day in (("uid-a", 11), ("uid-joint", 12), ("uid-b", 14)):
         found[uid] += [data.raw(-4, f"2026-{month}-{day}", "Bank fee") for month in (10, 11, 12)]
-    found["uid-savings"] += [data.raw(12.5, "2026-11-30", "Example Bank"), data.raw(-60, "2026-10-12", "Example Shop")]
+    found["uid-savings"] += [
+        data.raw(12.5, "2026-11-30", "Example Bank"),
+        data.raw(-60, "2026-10-12", "Example Shop"),
+    ]
     found["uid-joint"].append(data.raw(15, "2026-10-20", "Friend via Tikkie", text="Dinner"))
     return found
 
@@ -57,7 +60,13 @@ def outside(raw: dict[str, Any]) -> bool:
     return not booked(raw)[2].startswith("Person ")
 
 
-CURRENT = [booked(raw) for uid, rows in payments().items() if uid != "uid-savings" for raw in rows if outside(raw)]
+CURRENT = [
+    booked(raw)
+    for uid, rows in payments().items()
+    if uid != "uid-savings"
+    for raw in rows
+    if outside(raw)
+]
 SAVINGS = [booked(raw)[:2] for raw in payments()["uid-savings"]]
 PAID_BACK = "Friend via Tikkie"
 SPENDING = [(day, -amount, who) for day, amount, who in CURRENT if who not in (*INCOME, PAID_BACK)]
@@ -74,7 +83,9 @@ def spent_today() -> float:
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     """Both banks, with the joint account linked through each."""
     freezer.move_to(NOW)
     fake_client.transactions = payments()
@@ -101,7 +112,9 @@ async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenD
 
 
 async def ask(hass: HomeAssistant, action: str, **fields: Any) -> dict[str, Any]:
-    return await hass.services.async_call(DOMAIN, action, fields, blocking=True, return_response=True)
+    return await hass.services.async_call(
+        DOMAIN, action, fields, blocking=True, return_response=True
+    )
 
 
 def day_budget(hass: HomeAssistant) -> dict[str, Any]:
@@ -129,11 +142,15 @@ async def test_the_day_budget_spends_what_is_there(hass: HomeAssistant, househol
     # The balances have today's spending off already.
     free = ON_ACCOUNTS + spent_today() + STILL_COMING - bills_due() - flow["to_savings"]
     assert flow["free"] == pytest.approx(free - spent_today(), abs=0.01)
-    assert normal["free"] == pytest.approx(PER_PERIOD - bills_due() - normal["to_savings"], abs=0.01)
+    assert normal["free"] == pytest.approx(
+        PER_PERIOD - bills_due() - normal["to_savings"], abs=0.01
+    )
 
     days = (PERIOD_END - TODAY).days
     ahead = [
-        (await ask(hass, "bank_day_budget", date=(TODAY + timedelta(days=n)).isoformat()))["today"]["budget"]
+        (await ask(hass, "bank_day_budget", date=(TODAY + timedelta(days=n)).isoformat()))["today"][
+            "budget"
+        ]
         for n in range(1, days + 1)
     ]
     # Today went over its budget, so nothing is left of it.
@@ -144,10 +161,14 @@ async def test_the_day_budget_spends_what_is_there(hass: HomeAssistant, househol
 async def test_the_calculation_is_the_day_budget(hass: HomeAssistant, household) -> None:
     budget = day_budget(hass)
     found = budget["calculation"]
-    lines = {(line["key"], line["person"]): (line["done"], line["expected"]) for line in found["lines"]}
+    lines = {
+        (line["key"], line["person"]): (line["done"], line["expected"]) for line in found["lines"]
+    }
     period = [(day, amount, who) for day, amount, who in CURRENT if day >= PERIOD_START]
     paid = sum(amount for _, amount, who in period if who in BILLS)
-    before_today = sum(amount for day, amount, who in period if who not in INCOME + BILLS and day < TODAY)
+    before_today = sum(
+        amount for day, amount, who in period if who not in INCOME + BILLS and day < TODAY
+    )
     saved = sum(amount for day, amount in SAVINGS if day >= PERIOD_START)
     # The balances less every payment since; between the own accounts it's zero.
     opening = ON_ACCOUNTS - sum(amount for _, amount, _ in period) + saved
@@ -162,7 +183,9 @@ async def test_the_calculation_is_the_day_budget(hass: HomeAssistant, household)
     }
     assert round(found["remaining"] - spent_today(), 2) == budget["period_flow"]["free"]
     (part,) = found["parts"]
-    assert part["per_day"] == budget["today"]["budget"] == round(found["remaining"] / found["days"], 2)
+    assert (
+        part["per_day"] == budget["today"]["budget"] == round(found["remaining"] / found["days"], 2)
+    )
 
 
 async def test_the_payments_behind_a_line_add_up_to_it(hass: HomeAssistant, household) -> None:
@@ -174,19 +197,40 @@ async def test_the_payments_behind_a_line_add_up_to_it(hass: HomeAssistant, hous
         assert round(sum(row["amount"] for row in rows), 2) == line["done"], line
         behind += len(rows)
     # Everything but what moved between the current accounts and what was spent today.
-    period = [raw for uid, rows in payments().items() if uid != "uid-savings" for raw in rows if booked(raw)[0] >= PERIOD_START]
-    to_savings = [raw for raw in period if (raw.get("creditor_account") or raw.get("debtor_account") or {}).get("iban") == data.IBAN_SAVINGS]
+    period = [
+        raw
+        for uid, rows in payments().items()
+        if uid != "uid-savings"
+        for raw in rows
+        if booked(raw)[0] >= PERIOD_START
+    ]
+    to_savings = [
+        raw
+        for raw in period
+        if (raw.get("creditor_account") or raw.get("debtor_account") or {}).get("iban")
+        == data.IBAN_SAVINGS
+    ]
     counted = [raw for raw in period if outside(raw) and booked(raw)[0] < TODAY]
     assert behind == len(counted) + len(to_savings)
-    (phone,) = (await ask(hass, "bank_transactions", line="fixed_costs", search="phone"))["transactions"]
+    (phone,) = (await ask(hass, "bank_transactions", line="fixed_costs", search="phone"))[
+        "transactions"
+    ]
     assert phone["counterparty"] == "Phone Company"
     assert (await ask(hass, "bank_transactions", line="opening"))["transactions"] == []
 
 
-async def test_what_if_ends_on_the_goal_when_the_day_budget_is_spent(hass: HomeAssistant, household) -> None:
+async def test_what_if_ends_on_the_goal_when_the_day_budget_is_spent(
+    hass: HomeAssistant, household
+) -> None:
     budget = day_budget(hass)
     normal = budget["next_period"]["free"]
-    this_period = ON_ACCOUNTS + spent_today() + STILL_COMING - bills_due() - budget["period_flow"]["to_savings"]
+    this_period = (
+        ON_ACCOUNTS
+        + spent_today()
+        + STILL_COMING
+        - bills_due()
+        - budget["period_flow"]["to_savings"]
+    )
     days = (GOAL_DAY - TODAY).days
     # The payday on the goal date only saves; the five periods before it are spent.
     per_day = (this_period + (len(PAYDAYS) - 1) * normal) / days
@@ -207,7 +251,10 @@ async def test_calculating_a_spend_is_spending_it(
     balance["balance_amount"]["amount"] = f"{1000 - amount:.2f}"
     await later(hass, freezer, 9)
     budget = day_budget(hass)
-    assert budget["today"]["date"] == TODAY.isoformat() and budget["today"]["spent"] == spent_today() + amount
+    assert (
+        budget["today"]["date"] == TODAY.isoformat()
+        and budget["today"]["spent"] == spent_today() + amount
+    )
     assert after["left_to_spend"] == budget["period_flow"]["free"]
     assert after["left_today"] == max(0, budget["today"]["left"])
     assert after["per_day"] == budget["tomorrow"]["budget"]
@@ -227,20 +274,28 @@ async def test_the_months(hass: HomeAssistant, household, hass_ws_client, hass_a
     spent = per_month((day, amount) for day, amount, _ in SPENDING)
     came_in = per_month((day, amount) for day, amount, who in CURRENT if who in INCOME)
     client = await admin_client(hass, hass_ws_client, hass_admin_user)
-    table = (await ws_call(client, {"type": "fibbers_bridge/spending_table", "months": 4}))["result"]
+    table = (await ws_call(client, {"type": "fibbers_bridge/spending_table", "months": 4}))[
+        "result"
+    ]
     assert [column["key"] for column in table["columns"]] == months
     assert table["total"]["values"] == spent
-    assert [round(sum(values), 2) for values in zip(*(row["values"] for row in table["rows"]))] == spent
+    assert [
+        round(sum(values), 2) for values in zip(*(row["values"] for row in table["rows"]))
+    ] == spent
     assert table["income"]["values"] == came_in
     saved = per_month(SAVINGS)
     assert table["savings"]["values"] == saved
 
     # What is left is every payment on the current accounts, so the change in their total.
-    every = per_month(booked(raw)[:2] for uid, rows in payments().items() if uid != "uid-savings" for raw in rows)
+    every = per_month(
+        booked(raw)[:2] for uid, rows in payments().items() if uid != "uid-savings" for raw in rows
+    )
     left = table["left"]
     assert left["values"] == every
     assert [round(sum(parts), 2) for parts in zip(*left["lines"].values())] == every
-    assert left["lines"]["income"] == came_in and left["lines"]["spent"] == [-amount for amount in spent]
+    assert left["lines"]["income"] == came_in and left["lines"]["spent"] == [
+        -amount for amount in spent
+    ]
     assert table["reimbursed"]["values"] == [0, 15, 0, 0]
     # On 7 December 100 went to Person B's account at another bank.
     assert table["other_pots"]["values"] == [0, 0, 0, 100]
@@ -252,9 +307,13 @@ async def test_the_months(hass: HomeAssistant, household, hass_ws_client, hass_a
         "savings": round(sum(saved[1:3]) / 2, 2),
     }
     for count in (1, 4, 13):
-        asked = (await ws_call(client, {"type": "fibbers_bridge/spending_table", "months": count}))["result"]
+        asked = (await ws_call(client, {"type": "fibbers_bridge/spending_table", "months": count}))[
+            "result"
+        ]
         assert {row: asked[row]["average"] for row in usual} == usual
-        assert sum(row["average"] for row in asked["rows"]) == pytest.approx(usual["total"], abs=0.05)
+        assert sum(row["average"] for row in asked["rows"]) == pytest.approx(
+            usual["total"], abs=0.05
+        )
 
     # The other two ways to ask for the same months.
     query = await ask(hass, "bank_query", range={"months": 4}, group_by=["month"], order="key")
@@ -271,5 +330,9 @@ async def test_the_months(hass: HomeAssistant, household, hass_ws_client, hass_a
 async def test_usual_spending(hass: HomeAssistant, household) -> None:
     """The three full periods; no payment is larger than an average week."""
     start, end = date(2026, 9, 25), PERIOD_START - timedelta(days=1)
-    ordinary = sum(amount for day, amount, who in SPENDING if start <= day <= end and who not in BILLS)
-    assert day_budget(hass)["usual_per_day"] == pytest.approx(ordinary / ((end - start).days + 1), abs=0.01)
+    ordinary = sum(
+        amount for day, amount, who in SPENDING if start <= day <= end and who not in BILLS
+    )
+    assert day_budget(hass)["usual_per_day"] == pytest.approx(
+        ordinary / ((end - start).days + 1), abs=0.01
+    )

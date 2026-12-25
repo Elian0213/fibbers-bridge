@@ -36,7 +36,10 @@ ITEM_FIELDS = {
     "description",
     "counterparty",
     "title",
-    "note", "detail", "method", "income",
+    "note",
+    "detail",
+    "method",
+    "income",
     "category",
     "category_label",
     "category_source",
@@ -52,14 +55,20 @@ async def test_transactions_service_returns_item_rows(
 ) -> None:
     freezer.move_to(NOW)
     hass.states.async_set("input_number.payday", "1")
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_entity": "input_number.payday"})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_entity": "input_number.payday"}
+    )
     await setup(hass, entry)
     # A salary was seen: the period runs from it, whatever day the helper says.
     groceries = hass.states.get("sensor.bank_boodschappen_periode")
     assert groceries.attributes["period_start"] == "2026-11-25"
 
     result = await hass.services.async_call(
-        DOMAIN, "bank_transactions", {"start_date": "2026-11-01"}, blocking=True, return_response=True
+        DOMAIN,
+        "bank_transactions",
+        {"start_date": "2026-11-01"},
+        blocking=True,
+        return_response=True,
     )
     rows = result["transactions"]
     assert all(set(t) == ITEM_FIELDS for t in rows)
@@ -73,14 +82,20 @@ async def test_transactions_service_returns_item_rows(
         "boodschappen",
         "Groceries",
     )
-    assert (groceries["category_source"], groceries["account"], groceries["currency"]) == ("rule", "Example Bank (NL)", "EUR")
+    assert (groceries["category_source"], groceries["account"], groceries["currency"]) == (
+        "rule",
+        "Example Bank (NL)",
+        "EUR",
+    )
     assert all(t["date"] >= "2026-11-01" for t in rows)
     dates = [t["date"] for t in rows]
     assert dates == sorted(dates, reverse=True)
     only = await hass.services.async_call(
-        DOMAIN, "bank_transactions", {"entry_id": entry.entry_id, "start_date": "2026-12-09",
-                                      "end_date": "2026-12-09"},
-        blocking=True, return_response=True,
+        DOMAIN,
+        "bank_transactions",
+        {"entry_id": entry.entry_id, "start_date": "2026-12-09", "end_date": "2026-12-09"},
+        blocking=True,
+        return_response=True,
     )
     assert [t["counterparty"] for t in only["transactions"]] == ["Albert Heijn"]
     with pytest.raises(ServiceValidationError):
@@ -136,7 +151,11 @@ async def test_transactions_with_time_account_and_limit(
     )
     first = result["transactions"][0]
     assert len(result["transactions"]) == 2
-    assert (first["counterparty"], first["time"], first["account"]) == ("Jumbo", "14:32", "Example Bank (NL)")
+    assert (first["counterparty"], first["time"], first["account"]) == (
+        "Jumbo",
+        "14:32",
+        "Example Bank (NL)",
+    )
     assert first["id"] and first["title"] == "Jumbo"
     assert result["has_more"] is True
     # The next page starts after the last row of this one.
@@ -151,7 +170,11 @@ async def test_transactions_with_time_account_and_limit(
     assert older["transactions"] and not seen & {t["id"] for t in older["transactions"]}
     with pytest.raises(ServiceValidationError, match="no transaction"):
         await hass.services.async_call(
-            DOMAIN, "bank_transactions", {"limit": 2, "before": "nope"}, blocking=True, return_response=True
+            DOMAIN,
+            "bank_transactions",
+            {"limit": 2, "before": "nope"},
+            blocking=True,
+            return_response=True,
         )
     none = await hass.services.async_call(
         DOMAIN, "bank_transactions", {"account": "9999"}, blocking=True, return_response=True
@@ -302,26 +325,40 @@ async def test_budget_websocket_overrides_and_what_if(
     base = 8_450 + 1_234.56 + 100 + 4 * 3_000 + 1_975
     assert goal["base_at_goal"] == pytest.approx(base)
     assert budget["what_if"] == [
-        {"per_day": 30, "projected": pytest.approx(base - 30 * 156), "difference": pytest.approx(base - 30 * 156 - 20_000)},
-        {"per_day": 60, "projected": pytest.approx(base - 60 * 156), "difference": pytest.approx(base - 60 * 156 - 20_000)},
+        {
+            "per_day": 30,
+            "projected": pytest.approx(base - 30 * 156),
+            "difference": pytest.approx(base - 30 * 156 - 20_000),
+        },
+        {
+            "per_day": 60,
+            "projected": pytest.approx(base - 60 * 156),
+            "difference": pytest.approx(base - 60 * 156 - 20_000),
+        },
     ]
-    assert (await ws_call(client, {"type": "fibbers_bridge/bank_budget"}))["result"]["what_if"] == []
+    assert (await ws_call(client, {"type": "fibbers_bridge/bank_budget"}))["result"][
+        "what_if"
+    ] == []
 
     # Another goal: 2,000 more is spread over this period and the five paydays.
-    bigger = (await ws_call(
-        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 22_000}
-    ))["result"]
+    bigger = (await ws_call(client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 22_000}))[
+        "result"
+    ]
     for part in ("needed_this_period", "needed_per_payday"):
         assert bigger["goal"][part] == pytest.approx(goal[part] + 2000 / 6, abs=0.01)
-    assert bigger["goal"]["base_at_goal"] == pytest.approx(goal["base_at_goal"] + 2000 / 6, abs=0.01)
-    sooner = (await ws_call(
-        client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2027-02-25"}
-    ))["result"]
+    assert bigger["goal"]["base_at_goal"] == pytest.approx(
+        goal["base_at_goal"] + 2000 / 6, abs=0.01
+    )
+    sooner = (
+        await ws_call(client, {"type": "fibbers_bridge/bank_budget", "goal_date": "2027-02-25"})
+    )["result"]
     assert (sooner["goal"]["goal_date"], sooner["goal"]["days_left"]) == ("2027-02-25", 67)
     assert sooner["goal"]["paydays_left"] == 2
-    none = (await ws_call(
-        client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 0, "per_day": [30]}
-    ))["result"]
+    none = (
+        await ws_call(
+            client, {"type": "fibbers_bridge/bank_budget", "goal_amount": 0, "per_day": [30]}
+        )
+    )["result"]
     assert (none["goal"], none["what_if"]) == (None, [])
     # The configured goal is untouched.
     assert household(hass).options["goal_amount"] == 20_000
@@ -459,7 +496,10 @@ async def test_add_rule_service(
     assert value(hass, "sensor.bank_bezorgd_periode") == 0
     # Once is enough.
     await hass.services.async_call(
-        DOMAIN, "bank_add_rule", {"category": "Boodschappen", "keyword": " thuisbezorgd.NL "}, blocking=True
+        DOMAIN,
+        "bank_add_rule",
+        {"category": "Boodschappen", "keyword": " thuisbezorgd.NL "},
+        blocking=True,
     )
     groceries = next(s for s in subentries(hass, "category") if s.data["key"] == "boodschappen")
     assert groceries.data["keywords"].count("thuisbezorgd.nl") == 1
@@ -475,7 +515,9 @@ async def test_set_category_service(
     freezer.move_to(NOW)
     await setup(hass, entry)
     rows = (
-        await hass.services.async_call(DOMAIN, "bank_transactions", {"limit": 50}, blocking=True, return_response=True)
+        await hass.services.async_call(
+            DOMAIN, "bank_transactions", {"limit": 50}, blocking=True, return_response=True
+        )
     )["transactions"]
     delivery = next(t for t in rows if t["category"] == "bezorgd")
     result = await hass.services.async_call(
@@ -562,7 +604,11 @@ async def test_bank_websocket_commands_need_admin(
 
 @pytest.mark.parametrize("command", ["categories", "savings_accounts", "spending_table"])
 async def test_reading_commands_are_open_to_any_user(
-    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client, hass_read_only_access_token, command: str
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token,
+    command: str,
 ) -> None:
     await setup(hass, entry)
     reader = await hass_ws_client(hass, hass_read_only_access_token)

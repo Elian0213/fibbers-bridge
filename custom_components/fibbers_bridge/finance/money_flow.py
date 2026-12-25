@@ -72,7 +72,10 @@ def _pairs(
             for candidate in waiting[-item.tx["a"]]:
                 to, back = other(item), other(candidate[1])
                 named = (to == candidate[0]) + (back == account)
-                if candidate[0] == account or abs((made_day(candidate[1].tx) - made_day(item.tx)).days) > MIRROR_DAYS:
+                if (
+                    candidate[0] == account
+                    or abs((made_day(candidate[1].tx) - made_day(item.tx)).days) > MIRROR_DAYS
+                ):
                     continue
                 if named == 2 or (not both and named == 1 and None in (to, back)):
                     found[item.key] = candidate
@@ -120,7 +123,9 @@ def entries(
         small[(entry.day, *way, item.kind)].append(entry)
     for same in small.values():
         first, *rest = sorted(same, key=lambda entry: _when(entry.listed[0]))
-        out.append(Entry("moved", first.day, money(sum(e.amount for e in same)), first.listed, tuple(rest)))
+        out.append(
+            Entry("moved", first.day, money(sum(e.amount for e in same)), first.listed, tuple(rest))
+        )
     return out
 
 
@@ -143,7 +148,10 @@ def _same(values: Iterable[Any]) -> Any:
 
 
 def row(
-    entry: Entry, items: Mapping[str, dict[str, Any]], names: Names, asked: Mapping[str, Question] | None = None
+    entry: Entry,
+    items: Mapping[str, dict[str, Any]],
+    names: Names,
+    asked: Mapping[str, Question] | None = None,
 ) -> dict[str, Any]:
     """The transaction item it shows as, with its flow; `items` are per payment key and
     `asked` the questions about a shop's category."""
@@ -160,14 +168,20 @@ def row(
     if len(entry.listed) == 2:
         there = names.account(entry.listed[1][0])
     else:
-        there = shown["transfer_account"] or (None if shown["counterparty"] == "?" else shown["counterparty"])
+        there = shown["transfer_account"] or (
+            None if shown["counterparty"] == "?" else shown["counterparty"]
+        )
     out = item.tx["a"] < 0
     sides = [[items[one.key] for _, one in part.listed] for part in (entry, *entry.more)]
     details = [next((side["detail"] for side in part if side["detail"]), None) for part in sides]
     return {
         **shown,
         "date": entry.day,
-        "time": max((side["time"] or "" for part in sides for side in part if side["date"] == entry.day), default="") or None,
+        "time": max(
+            (side["time"] or "" for part in sides for side in part if side["date"] == entry.day),
+            default="",
+        )
+        or None,
         "amount": money(entry.amount),
         "detail": _same(details),
         "from": here if out else there,

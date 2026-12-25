@@ -25,7 +25,9 @@ from .household_data import raw
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory
+) -> None:
     freezer.move_to(sample.NOW)
     fake_client.transactions = sample.payments()
     fake_client.balances = sample.balances()
@@ -58,8 +60,12 @@ def count(monkeypatch) -> Counter[str]:
     return calls
 
 
-async def test_a_read_only_works_out_what_changed(hass: HomeAssistant, household, fake_client, count: Counter[str]) -> None:
-    fake_client.transactions["uid-joint"].append(raw(-12.5, "2031-03-03", "Daily Basket", ref="new"))
+async def test_a_read_only_works_out_what_changed(
+    hass: HomeAssistant, household, fake_client, count: Counter[str]
+) -> None:
+    fake_client.transactions["uid-joint"].append(
+        raw(-12.5, "2031-03-03", "Daily Basket", ref="new")
+    )
     compiled = rules.keyword_pattern.cache_info().misses, rules._any_of.cache_info().misses
     await refresh(hass)
     assert hass.states.get("sensor.household_day_budget").attributes["today"]["spent"] == 12.5
@@ -69,10 +75,15 @@ async def test_a_read_only_works_out_what_changed(hass: HomeAssistant, household
     assert count["named"] == 1
     # Two banks, today twice at most and the seven days nobody kept a budget for.
     assert count["_derive"] <= 2 + 2 + 7
-    assert (rules.keyword_pattern.cache_info().misses, rules._any_of.cache_info().misses) == compiled
+    assert (
+        rules.keyword_pattern.cache_info().misses,
+        rules._any_of.cache_info().misses,
+    ) == compiled
 
 
-async def test_a_read_without_anything_new_sorts_nothing(hass: HomeAssistant, household, count: Counter[str]) -> None:
+async def test_a_read_without_anything_new_sorts_nothing(
+    hass: HomeAssistant, household, count: Counter[str]
+) -> None:
     await refresh(hass)
     assert (count["sort"], count["to_item"]) == (0, 0)
 
@@ -94,7 +105,9 @@ async def test_the_past_days_leave_room_for_other_work(
             await asyncio.sleep(0)
 
     monkeypatch.setattr(HouseholdCoordinator, "_derive", recorded)
-    fake_client.transactions["uid-joint"].append(raw(-12.5, "2031-03-03", "Daily Basket", ref="new"))
+    fake_client.transactions["uid-joint"].append(
+        raw(-12.5, "2031-03-03", "Daily Basket", ref="new")
+    )
     other = asyncio.create_task(other_work())
     try:
         await hass.services.async_call(DOMAIN, "bank_refresh", {}, blocking=True)
@@ -108,24 +121,36 @@ async def test_the_past_days_leave_room_for_other_work(
 
 async def shown(hass: HomeAssistant, search: str = "") -> list[dict[str, Any]]:
     fields = {"start_date": "2030-12-01", **({"search": search} if search else {})}
-    found = await hass.services.async_call(DOMAIN, "bank_transactions", fields, blocking=True, return_response=True)
+    found = await hass.services.async_call(
+        DOMAIN, "bank_transactions", fields, blocking=True, return_response=True
+    )
     return found["transactions"]
 
 
 async def test_other_settings_sort_everything_again(hass: HomeAssistant, household) -> None:
     assert {row["category"] for row in await shown(hass, "daily basket")} == {"overig"}
-    await add_subentry(hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1)
-    assert {(row["category"], row["category_label"]) for row in await shown(hass, "daily basket")} == {("food", "Food")}
+    await add_subentry(
+        hass, "category", "Food", key="food", keywords=["daily basket"], icon="", order=1
+    )
+    assert {
+        (row["category"], row["category_label"]) for row in await shown(hass, "daily basket")
+    } == {("food", "Food")}
     (food,) = subentries(hass, "category")
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     hass.config_entries.async_update_subentry(entry, food, title="Groceries")
     await hass.async_block_till_done(wait_background_tasks=True)
     assert {row["category_label"] for row in await shown(hass, "daily basket")} == {"Groceries"}
-    await add_subentry(hass, "amount_rule", "x", category="overig", keywords=["daily basket"], amounts=[120.0])
-    assert {row["category"] for row in await shown(hass, "daily basket") if row["amount"] == -120} == {"overig"}
+    await add_subentry(
+        hass, "amount_rule", "x", category="overig", keywords=["daily basket"], amounts=[120.0]
+    )
+    assert {
+        row["category"] for row in await shown(hass, "daily basket") if row["amount"] == -120
+    } == {"overig"}
 
 
-async def test_an_own_account_and_its_name_sort_everything_again(hass: HomeAssistant, household) -> None:
+async def test_an_own_account_and_its_name_sort_everything_again(
+    hass: HomeAssistant, household
+) -> None:
     before = hass.states.get("sensor.household_day_budget").attributes["calculation"]["lines"]
     assert "own_accounts" not in [line["key"] for line in before]
     added = await add_subentry(hass, "own_account", "Basket", match=["daily basket"])
@@ -136,7 +161,9 @@ async def test_an_own_account_and_its_name_sort_everything_again(hass: HomeAssis
     hass.config_entries.async_remove_subentry(entry, added.subentry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert {row["kind"] for row in await shown(hass, "daily basket")} == {"expense"}
-    assert hass.states.get("sensor.household_day_budget").attributes["calculation"]["lines"] == before
+    assert (
+        hass.states.get("sensor.household_day_budget").attributes["calculation"]["lines"] == before
+    )
     await set_household(hass, joint_account_name="Ours")
     assert {row["account"] for row in await shown(hass, "daily basket")} == {"Ours"}
 

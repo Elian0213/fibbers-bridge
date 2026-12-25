@@ -77,10 +77,15 @@ def _behind(hass: HomeAssistant, data: dict[str, Any]) -> set[str] | None:
 
     def asked(line: LineId) -> bool:
         return line.key == data["line"] and all(
-            data.get(field) in (None, value) for field, value in (("person", line.person), ("name", line.name))
+            data.get(field) in (None, value)
+            for field, value in (("person", line.person), ("name", line.name))
         )
 
-    in_line = {txview.item_id(key) for key, line in loaded_household(hass).data.lines.items() if asked(line)}
+    in_line = {
+        txview.item_id(key)
+        for key, line in loaded_household(hass).data.lines.items()
+        if asked(line)
+    }
     return in_line if ids is None else in_line & ids
 
 
@@ -97,7 +102,9 @@ async def _transactions(hass: HomeAssistant, data: dict[str, Any], context: Cont
             start = bank.data.period_start
         end = data.get("end_date") or dt_util.now().date()
         if start is not None and end < start:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="end_before_start")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="end_before_start"
+            )
         for row in bank.transactions(start, end, account=data.get("account")):
             found.setdefault(row["id"], row)
     chosen = txview.select(found.values(), **_filters(data), ids=ids)
@@ -106,7 +113,9 @@ async def _transactions(hass: HomeAssistant, data: dict[str, Any], context: Cont
         page, more = txview.page(rows, limit or len(rows) or 1, data.get("before"))
     except KeyError as err:
         raise ServiceValidationError(
-            translation_domain=DOMAIN, translation_key="no_transaction", translation_placeholders={"id": data["before"]}
+            translation_domain=DOMAIN,
+            translation_key="no_transaction",
+            translation_placeholders={"id": data["before"]},
         ) from err
     return {"transactions": page, "has_more": more}
 
@@ -117,7 +126,9 @@ async def _accounts(hass: HomeAssistant, data: dict[str, Any], context: Context)
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/transactions", **_PAGE_FIELDS})
 @callback
-def _ws_page(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+def _ws_page(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
     """One balance sensor's transactions, newest first, a page at a time; any user."""
     entity = er.async_get(hass).async_get(msg["entity_id"])
     entry = hass.config_entries.async_get_entry(entity.config_entry_id or "") if entity else None
@@ -130,13 +141,19 @@ def _ws_page(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         or entry.data.get(CONF_KIND) != KIND_BANK
         or not entity.unique_id.startswith(prefix)
     ):
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{msg['entity_id']} isn't a bank balance")
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, f"{msg['entity_id']} isn't a bank balance"
+        )
         return
     try:
         rows = entry.runtime_data.account_transactions(entity.unique_id[len(prefix) :])
-        found, more = txview.page(txview.select(rows, **_filters(msg)), msg["limit"], msg.get("before"))
+        found, more = txview.page(
+            txview.select(rows, **_filters(msg)), msg["limit"], msg.get("before")
+        )
     except KeyError:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"No transaction {msg['before']}")
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, f"No transaction {msg['before']}"
+        )
         return
     connection.send_result(msg["id"], {"transactions": found, "has_more": more})
 

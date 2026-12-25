@@ -95,12 +95,17 @@ _TABLE_FIELDS = {
 }
 _FLOW_FIELDS = {
     vol.Required("flow"): vol.In((*money_flow.FLOWS, "all")),
-    vol.Optional("period", default=0): vol.All(vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0)),
+    vol.Optional("period", default=0): vol.All(
+        vol.Coerce(int), vol.Range(min=1 - BANK_MAX_PERIODS, max=0)
+    ),
     vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
     vol.Optional("before"): cv.string,
     vol.Optional("search"): cv.string,
 }
-_RENAME_FIELDS = {vol.Required("account"): cv.string, vol.Optional("name"): vol.Any(None, cv.string)}
+_RENAME_FIELDS = {
+    vol.Required("account"): cv.string,
+    vol.Optional("name"): vol.Any(None, cv.string),
+}
 _SET_ASIDE_FIELDS = {
     vol.Required("account"): cv.string,
     vol.Optional(PURPOSE): vol.Any(None, vol.In(PURPOSES)),
@@ -108,11 +113,16 @@ _SET_ASIDE_FIELDS = {
     vol.Optional("date"): cv.date,
 }
 _ANSWER_QUESTION_FIELDS = {vol.Required("question"): cv.string, vol.Required("yes"): cv.boolean}
-_SET_CATEGORY_FIELDS = {vol.Required("transaction_id"): cv.string, vol.Optional("category"): vol.Any(None, cv.string)}
+_SET_CATEGORY_FIELDS = {
+    vol.Required("transaction_id"): cv.string,
+    vol.Optional("category"): vol.Any(None, cv.string),
+}
 
 
 def _invalid(key: str, **placeholders: Any) -> ServiceValidationError:
-    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
 
 
 async def _query(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -154,8 +164,13 @@ async def _periods(hass: HomeAssistant, data: dict[str, Any], context: Context) 
     accounts = {k for bank in loaded_banks(hass, data.get("entry_id")) for k in bank.query_accounts}
     home = loaded_household(hass).data
     items = [item for account, item in home.pairs if account in accounts]
-    rows = periods_table(items, home.bounds[-data["count"] :], lambda item: item.key in home.fixed_paid, home.flows)
-    return {"periods": rows, "comparison": comparison(items, home.bounds, lambda item: item.key in home.fixed_paid)}
+    rows = periods_table(
+        items, home.bounds[-data["count"] :], lambda item: item.key in home.fixed_paid, home.flows
+    )
+    return {
+        "periods": rows,
+        "comparison": comparison(items, home.bounds, lambda item: item.key in home.fixed_paid),
+    }
 
 
 async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -163,8 +178,14 @@ async def _day_budget(hass: HomeAssistant, data: dict[str, Any], context: Contex
     household = loaded_household(hass)
     home = household.data
     day = data.get("date") or home.today
-    if not home.today - timedelta(days=BANK_HISTORY_DAYS) <= day <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS):
-        raise _invalid("date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS))
+    if (
+        not home.today - timedelta(days=BANK_HISTORY_DAYS)
+        <= day
+        <= home.today + timedelta(days=DAY_BUDGET_AHEAD_DAYS)
+    ):
+        raise _invalid(
+            "date_out_of_range", back=str(BANK_HISTORY_DAYS), ahead=str(DAY_BUDGET_AHEAD_DAYS)
+        )
     return household.day_budget_on(day)
 
 
@@ -182,7 +203,9 @@ async def _days(hass: HomeAssistant, data: dict[str, Any], context: Context) -> 
     found = household.days(start, end)
     keys, fixed = found.pop("keys"), found.pop("fixed")
     if start == end:
-        rows = {row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(start, end)}
+        rows = {
+            row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(start, end)
+        }
         for name, asked in (("payments", keys), ("fixed_costs", fixed)):
             shown = [rows[one] for key in asked if (one := txview.item_id(key)) in rows]
             found[name] = sorted(shown, key=txview.sort_key, reverse=True)
@@ -215,7 +238,11 @@ async def _spending_table(hass: HomeAssistant, data: dict[str, Any], context: Co
     )
     due = by_month and data["month_basis"] == "due"
     result = household.spending_table(home, columns, by_month=by_month, due=due)
-    return {"basis": "month" if by_month else "period", "month_basis": data["month_basis"], **result}
+    return {
+        "basis": "month" if by_month else "period",
+        "month_basis": data["month_basis"],
+        **result,
+    }
 
 
 async def _money_flow(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -230,17 +257,27 @@ async def _money_flow(hass: HomeAssistant, data: dict[str, Any], context: Contex
     entries = household.money_flow(start, end)
     shown = [entry for entry in entries if data["flow"] in ("all", entry.flow)]
     names = account_names(hass)
-    known = {row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(None, home.today)}
+    known = {
+        row["id"]: row for bank in loaded_banks(hass) for row in bank.transactions(None, home.today)
+    }
     items = {
-        item.key: known.get(txview.item_id(item.key)) or txview.to_item(account, item, names, home.currency)
+        item.key: known.get(txview.item_id(item.key))
+        or txview.to_item(account, item, names, home.currency)
         for entry in shown
         for part in (entry, *entry.more)
         for account, item in part.listed
     }
-    asked = {key: question for question in home.questions if question.kind == "category" for key in question.keys}
+    asked = {
+        key: question
+        for question in home.questions
+        if question.kind == "category"
+        for key in question.keys
+    }
     rows = txview.newest_first(money_flow.row(entry, items, names, asked) for entry in shown)
     try:
-        page, more = txview.page(txview.select(rows, search=data.get("search")), data["limit"], data.get("before"))
+        page, more = txview.page(
+            txview.select(rows, search=data.get("search")), data["limit"], data.get("before")
+        )
     except KeyError as err:
         raise _invalid("no_transaction", id=data["before"]) from err
     return {
@@ -259,7 +296,9 @@ async def _set_savings_account(hass: HomeAssistant, data: dict[str, Any], contex
     aside = config(hass).set_aside
     if aside is not None and aside.account == data["account"]:
         raise _invalid("goal_set_aside")
-    hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPT_SAVINGS_ACCOUNT: data["account"]}
+    )
 
 
 async def _add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context) -> None:
@@ -267,7 +306,12 @@ async def _add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context)
     entry = loaded_household(hass).config_entry
     key, keyword = slug(data["category"]), " ".join(data["keyword"].lower().split())
     subentry = next(
-        (s for s in entry.subentries.values() if s.subentry_type == SUB_CATEGORY and s.data.get("key") == key), None
+        (
+            s
+            for s in entry.subentries.values()
+            if s.subentry_type == SUB_CATEGORY and s.data.get("key") == key
+        ),
+        None,
     )
     if subentry is None:
         raise _invalid("no_category", category=key)
@@ -278,16 +322,24 @@ async def _add_rule(hass: HomeAssistant, data: dict[str, Any], context: Context)
         )
 
 
-async def _rename_savings_account(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+async def _rename_savings_account(
+    hass: HomeAssistant, data: dict[str, Any], context: Context
+) -> Any:
     """Name a savings account; an empty name goes back to the default."""
     known, existing = _savings_account(hass, data["account"])
     name = (data.get("name") or "").strip()
-    kept = {k: v for k, v in (existing.data if existing else {}).items() if k not in ("account", UNNAMED)}
+    kept = {
+        k: v
+        for k, v in (existing.data if existing else {}).items()
+        if k not in ("account", UNNAMED)
+    }
     _keep_savings_account(hass, known, existing, name, kept)
     return {"account": data["account"], "name": name or None}
 
 
-def _savings_account(hass: HomeAssistant, account: str) -> tuple[dict[str, Any], ConfigSubentry | None]:
+def _savings_account(
+    hass: HomeAssistant, account: str
+) -> tuple[dict[str, Any], ConfigSubentry | None]:
     """The savings account with this id, and the subentry that is about it."""
     known = next((a for a in savings_accounts(hass) if a["id"] == account), None)
     if known is None:
@@ -298,7 +350,11 @@ def _savings_account(hass: HomeAssistant, account: str) -> tuple[dict[str, Any],
 
 
 def _keep_savings_account(
-    hass: HomeAssistant, known: dict[str, Any], existing: ConfigSubentry | None, name: str, aside: dict[str, Any]
+    hass: HomeAssistant,
+    known: dict[str, Any],
+    existing: ConfigSubentry | None,
+    name: str,
+    aside: dict[str, Any],
 ) -> None:
     """One subentry has both its name and what it's set aside for; it goes when it has neither."""
     entry = loaded_household(hass).config_entry
@@ -312,7 +368,10 @@ def _keep_savings_account(
         hass.config_entries.async_update_subentry(entry, existing, title=title, data=data)
     else:
         hass.config_entries.async_add_subentry(
-            entry, ConfigSubentry(data=data, subentry_type=SUB_SAVINGS_ACCOUNT, title=title, unique_id=None)
+            entry,
+            ConfigSubentry(
+                data=data, subentry_type=SUB_SAVINGS_ACCOUNT, title=title, unique_id=None
+            ),
         )
 
 
@@ -328,13 +387,21 @@ async def _set_aside(hass: HomeAssistant, data: dict[str, Any], context: Context
     aside = set_aside_data(purpose, balance, day, linked=known["linked"])
     name = existing.title if existing is not None and not existing.data.get(UNNAMED) else ""
     _keep_savings_account(hass, known, existing, name, aside)
-    return {"account": known["id"], PURPOSE: purpose, "balance": aside.get("balance"), "date": aside.get("date")}
+    return {
+        "account": known["id"],
+        PURPOSE: purpose,
+        "balance": aside.get("balance"),
+        "date": aside.get("date"),
+    }
 
 
 async def _set_category(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """Set one transaction's category by its id; without one the rules decide
     again. Survives a re-sync and wins over the rules."""
-    key = next((k for bank in loaded_banks(hass) if (k := bank.keys_by_id.get(data["transaction_id"]))), None)
+    key = next(
+        (k for bank in loaded_banks(hass) if (k := bank.keys_by_id.get(data["transaction_id"]))),
+        None,
+    )
     if key is None:
         raise _invalid("no_transaction", id=data["transaction_id"])
     category = slug(data.get("category") or "") or None
@@ -368,7 +435,11 @@ def open_question(hass: HomeAssistant, question_id: str) -> Question:
 
 async def _questions(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """What only the household knows, the first ten."""
-    return {"questions": [question.as_dict() for question in loaded_household(hass).data.questions[:MAX_QUESTIONS]]}
+    return {
+        "questions": [
+            question.as_dict() for question in loaded_household(hass).data.questions[:MAX_QUESTIONS]
+        ]
+    }
 
 
 async def _answer(hass: HomeAssistant, question: Question, yes: bool) -> None:
@@ -391,7 +462,10 @@ async def _answer(hass: HomeAssistant, question: Question, yes: bool) -> None:
         hass.config_entries.async_add_subentry(
             household.config_entry,
             ConfigSubentry(
-                data=data, subentry_type=SUB_OWN_ACCOUNT, title=question.title or question.name, unique_id=None
+                data=data,
+                subentry_type=SUB_OWN_ACCOUNT,
+                title=question.title or question.name,
+                unique_id=None,
             ),
         )
 
@@ -401,7 +475,9 @@ def _add_salary_keyword(hass: HomeAssistant, question: Question) -> None:
     entry = hass.config_entries.async_get_known_entry(question.entry_id)
     known = entry.options.get(OPT_INCOME_MATCH, DEFAULT_SALARY_KEYWORDS).strip().rstrip(",")
     keywords = f"{known}, {question.keyword}" if known else question.keyword
-    hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_INCOME_MATCH: keywords})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPT_INCOME_MATCH: keywords}
+    )
 
 
 async def _answer_question(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -412,13 +488,21 @@ async def _answer_question(hass: HomeAssistant, data: dict[str, Any], context: C
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/categories"})
 @callback
-def _ws_categories(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+def _ws_categories(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
     """The household's categories in their order, with label and icon."""
     connection.send_result(
         msg["id"],
         {
             "categories": [
-                {"key": c.key, "label": c.label, "icon": c.icon, "order": n, "builtin": c.key in DEFAULT_CATEGORIES}
+                {
+                    "key": c.key,
+                    "label": c.label,
+                    "icon": c.icon,
+                    "order": n,
+                    "builtin": c.key in DEFAULT_CATEGORIES,
+                }
                 for n, c in enumerate(config(hass).rules.categories)
             ]
         },
@@ -435,10 +519,14 @@ SERVICES = (
     Service("bank_set_savings_account", _set_savings_account, _SET_SAVINGS_FIELDS, admin=True),
     Service("bank_add_rule", _add_rule, _ADD_RULE_FIELDS, admin=True),
     Service("bank_set_category", _set_category, _SET_CATEGORY_FIELDS, OPTIONAL, admin=True),
-    Service("bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True),
+    Service(
+        "bank_rename_savings_account", _rename_savings_account, _RENAME_FIELDS, OPTIONAL, admin=True
+    ),
     Service("bank_set_aside", _set_aside, _SET_ASIDE_FIELDS, OPTIONAL, admin=True),
     Service("bank_questions", _questions, {}, ONLY, admin=True),
-    Service("bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True),
+    Service(
+        "bank_answer_question", _answer_question, _ANSWER_QUESTION_FIELDS, OPTIONAL, admin=True
+    ),
 )
 WS_COMMANDS = (
     ws_twin("bank_query", _QUERY_FIELDS, _query, admin=True),

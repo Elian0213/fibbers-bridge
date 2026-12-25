@@ -24,10 +24,18 @@ FULL_NAME = "S. Example-Sample"  # as Sam's bank writes it
 WALLET = "Pocketly"
 
 
-def item(key: str, amount: float, shop: str, iban: str | None = None, kind: str = "", **fields: Any) -> Classified:
+def item(
+    key: str, amount: float, shop: str, iban: str | None = None, kind: str = "", **fields: Any
+) -> Classified:
     kind = kind or ("spend" if amount < 0 else "extra_income")
     category = "overig" if kind == "spend" else None
-    tx = {"d": f"2031-02-{int(key[1:]) + 1:02d}", "a": amount, "shop": shop, "text": "", "iban": iban}
+    tx = {
+        "d": f"2031-02-{int(key[1:]) + 1:02d}",
+        "a": amount,
+        "shop": shop,
+        "text": "",
+        "iban": iban,
+    }
     return Classified(key, tx, kind, fields.pop("category", category), **fields)
 
 
@@ -63,7 +71,11 @@ def test_money_from_a_member_at_another_bank_is_a_question() -> None:
     assert own_accounts(items, {question.id}, HOLDERS) == []
     # Without an account number it's the name.
     (question,) = own_accounts([item("k1", 300, "S Example-Sample")], set(), HOLDERS)
-    assert (question.name, question.iban, question.keyword) == ("S Example-Sample", "", "S Example-Sample")
+    assert (question.name, question.iban, question.keyword) == (
+        "S Example-Sample",
+        "",
+        "S Example-Sample",
+    )
     assert question.whole_name
 
 
@@ -75,9 +87,18 @@ def test_money_from_a_member_at_another_bank_is_a_question() -> None:
         item("k1", -300, "S Example-Sample", ELSEWHERE),
         item("k1", 300, "S Example-Sample", ELSEWHERE, "salary"),
         item("k1", 300, "S Example-Sample", ELSEWHERE, "own"),
-        item("k1", 300, "S Example-Sample", ELSEWHERE, "refund", category="hobby", source="override"),
+        item(
+            "k1", 300, "S Example-Sample", ELSEWHERE, "refund", category="hobby", source="override"
+        ),
     ],
-    ids=["someone else", "half a name", "money to them", "a salary", "own already", "category by hand"],
+    ids=[
+        "someone else",
+        "half a name",
+        "money to them",
+        "a salary",
+        "own already",
+        "category by hand",
+    ],
 )
 def test_what_isnt_asked_about_a_member(one: Classified) -> None:
     assert own_accounts([one], set(), HOLDERS) == []
@@ -91,7 +112,12 @@ def test_a_wallet_that_gets_money_more_than_five_times_is_a_question() -> None:
     wallets = (f"{WALLET.lower()}*",)
     assert own_accounts(_topped_up(5), set(), wallets=wallets) == []
     (question,) = own_accounts(_topped_up(6), set(), wallets=wallets)
-    assert (question.name, question.total, question.keyword, question.whole_name) == (WALLET, 150, "pocketly", False)
+    assert (question.name, question.total, question.keyword, question.whole_name) == (
+        WALLET,
+        150,
+        "pocketly",
+        False,
+    )
     assert own_accounts(_topped_up(6), {question.id}, wallets=wallets) == []
     assert own_accounts(_topped_up(6, category="hobby"), set(), wallets=wallets) == []
     assert own_accounts(_topped_up(6, "Example Shop"), set(), wallets=wallets) == []
@@ -102,24 +128,34 @@ def test_a_wallet_that_gets_money_more_than_five_times_is_a_question() -> None:
 
 
 @pytest.fixture
-async def household(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory, monkeypatch) -> None:
+async def household(
+    hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory, monkeypatch
+) -> None:
     """Sam moves money to the joint account, gets some from another bank and tops up a wallet."""
-    monkeypatch.setattr("custom_components.fibbers_bridge.finance.questions.WALLETS", ("pocketly*",))
+    monkeypatch.setattr(
+        "custom_components.fibbers_bridge.finance.questions.WALLETS", ("pocketly*",)
+    )
     freezer.move_to(sample.NOW)
     found = sample.payments()
     found["uid-sam"].append(raw(-100, "2031-01-22", "Joint", iban=sample.IBANS["joint"]))
     found["uid-joint"].append(raw(100, "2031-01-22", FULL_NAME, iban=sample.IBANS["sam"]))
-    found["uid-sam"] += [raw(300, day, "S EXAMPLE SAMPLE", iban=ELSEWHERE) for day in ("2031-01-15", "2031-02-25")]
+    found["uid-sam"] += [
+        raw(300, day, "S EXAMPLE SAMPLE", iban=ELSEWHERE) for day in ("2031-01-15", "2031-02-25")
+    ]
     found["uid-joint"] += [raw(-25, f"2031-02-{day}", f"{WALLET}**0042*") for day in range(10, 17)]
     # Someone's note with the name in it is no payment to them.
-    found["uid-robin"].append(raw(-12, "2031-02-25", "Example Florist", text="For S Example-Sample"))
+    found["uid-robin"].append(
+        raw(-12, "2031-02-25", "Example Florist", text="For S Example-Sample")
+    )
     fake_client.transactions = found
     fake_client.balances = sample.balances()
     await setup(hass, sample.add_entries(hass, pem))
 
 
 async def ask(hass: HomeAssistant, action: str, **fields: Any) -> dict[str, Any]:
-    result = await hass.services.async_call(DOMAIN, action, fields, blocking=True, return_response=True)
+    result = await hass.services.async_call(
+        DOMAIN, action, fields, blocking=True, return_response=True
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     return result
 
@@ -130,7 +166,9 @@ async def own_questions(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
 
 
 async def kinds(hass: HomeAssistant, search: str) -> list[str]:
-    rows = (await ask(hass, "bank_transactions", start_date="2030-12-01", search=search))["transactions"]
+    rows = (await ask(hass, "bank_transactions", start_date="2030-12-01", search=search))[
+        "transactions"
+    ]
     return [row["kind"] for row in rows]
 
 
@@ -145,7 +183,10 @@ async def test_yes_makes_all_of_it_transfers(hass: HomeAssistant, household, cap
     assert await kinds(hass, "example sample") == ["income", "income"]
     for question in found.values():
         rows = (await ask(hass, "bank_transactions", question=question["id"]))["transactions"]
-        assert (len(rows), abs(sum(row["amount"] for row in rows))) == (question["count"], question["total"])
+        assert (len(rows), abs(sum(row["amount"] for row in rows))) == (
+            question["count"],
+            question["total"],
+        )
         await ask(hass, "bank_answer_question", question=question["id"], yes=True)
     assert await own_questions(hass) == {}
     assert await kinds(hass, "example sample") == ["transfer"] * 2
@@ -154,13 +195,20 @@ async def test_yes_makes_all_of_it_transfers(hass: HomeAssistant, household, cap
     # Kept as any own account elsewhere: the account under the member's own name.
     kept = {entry.title: dict(entry.data) for entry in subentries(hass, "own_account")}
     assert kept == {"Sam": {"match": [ELSEWHERE]}, WALLET: {"match": ["pocketly"]}}
-    entries = [str(entry.options) + str(entry.title) for entry in hass.config_entries.async_entries(DOMAIN)]
+    entries = [
+        str(entry.options) + str(entry.title) for entry in hass.config_entries.async_entries(DOMAIN)
+    ]
     states = [state.state for state in hass.states.async_all()]
-    assert not any("example sample" in text.lower() or ELSEWHERE in text for text in [caplog.text, *entries, *states])
+    assert not any(
+        "example sample" in text.lower() or ELSEWHERE in text
+        for text in [caplog.text, *entries, *states]
+    )
     assert not any(ELSEWHERE in str(state.as_dict()) for state in hass.states.async_all())
 
 
-async def test_no_is_remembered(hass: HomeAssistant, household, freezer: FrozenDateTimeFactory) -> None:
+async def test_no_is_remembered(
+    hass: HomeAssistant, household, freezer: FrozenDateTimeFactory
+) -> None:
     for question in (await own_questions(hass)).values():
         await ask(hass, "bank_answer_question", question=question["id"], yes=False)
     await later(hass, freezer, 9)
@@ -174,7 +222,9 @@ async def test_no_is_remembered(hass: HomeAssistant, household, freezer: FrozenD
 async def test_a_member_without_an_account_number_is_known_by_the_whole_name(
     hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory
 ) -> None:
-    fake_client.transactions["uid-sam"].append(raw(80, "2031-03-02", "S. Example-Sample", ref="no account"))
+    fake_client.transactions["uid-sam"].append(
+        raw(80, "2031-03-02", "S. Example-Sample", ref="no account")
+    )
     await later(hass, freezer, 9)
     (question,) = [one for one in (await own_questions(hass)).values() if one["total"] == 80]
     await ask(hass, "bank_answer_question", question=question["id"], yes=True)
@@ -189,10 +239,17 @@ async def test_a_member_without_an_account_number_is_known_by_the_whole_name(
 async def test_a_members_own_money_is_no_salary(
     hass: HomeAssistant, household, fake_client, freezer: FrozenDateTimeFactory
 ) -> None:
-    robin = [tx for tx in fake_client.transactions["uid-robin"] if tx["booking_date"] != "2031-02-28"]
-    fake_client.transactions["uid-robin"] = [*robin, raw(1960, "2031-02-28", "S Example Sample", iban=ELSEWHERE)]
+    robin = [
+        tx for tx in fake_client.transactions["uid-robin"] if tx["booking_date"] != "2031-02-28"
+    ]
+    fake_client.transactions["uid-robin"] = [
+        *robin,
+        raw(1960, "2031-02-28", "S Example Sample", iban=ELSEWHERE),
+    ]
     for tx in list(fake_client.transactions["uid-robin"]):
         assert tx["booking_date"] != "2031-02-28" or "Northwind" not in str(tx)
     await later(hass, freezer, 9)
-    kinds_asked = [question["kind"] for question in (await ask(hass, "bank_questions"))["questions"]]
+    kinds_asked = [
+        question["kind"] for question in (await ask(hass, "bank_questions"))["questions"]
+    ]
     assert "own_account" in kinds_asked and "salary" not in kinds_asked

@@ -48,7 +48,9 @@ def test_the_costs_it_is_for() -> None:
     assert sa.to_pay(dues, sa.RENT, {RENT}, TODAY, LAST) == [FIRST]
     assert sa.to_pay(dues, sa.FIXED_COSTS, {RENT}, TODAY, LAST) == [late, FIRST, due(ENERGY, 12)]
     # The last day of the period counts, the next one doesn't.
-    assert sa.to_pay([due(RENT, 20), due(RENT, 21)], sa.RENT, {RENT}, TODAY, LAST) == [due(RENT, 20)]
+    assert sa.to_pay([due(RENT, 20), due(RENT, 21)], sa.RENT, {RENT}, TODAY, LAST) == [
+        due(RENT, 20)
+    ]
 
 
 def test_a_cost_that_is_paid_and_not_booked_needs_nothing_more() -> None:
@@ -90,7 +92,11 @@ def test_on_its_way_and_not_linked(money: dict, balance: float, leaving: float) 
         (0, {"to_it": 500}, sa.Pot(500, 500)),  # listed on one side: any amount
         (500, {"from_it": 500}, sa.Pot(0, 0)),
         (0, {"to_current": 500}, sa.Pot(0, 0, 500)),
-        (845, {"above": (845,)}, sa.Pot(845, 0)),  # the bank has its balance: that is not this money
+        (
+            845,
+            {"above": (845,)},
+            sa.Pot(845, 0),
+        ),  # the bank has its balance: that is not this money
     ],
 )
 def test_on_its_way_and_linked(before: float, money: dict, pot: sa.Pot) -> None:
@@ -98,7 +104,9 @@ def test_on_its_way_and_linked(before: float, money: dict, pot: sa.Pot) -> None:
 
 
 def gone(room: float, *lots: float) -> tuple[float, float]:
-    found = unbooked.spending({"joint": Open(tuple(Lot(one, TODAY) for one in lots))}, (), (), (room, sa.amounts(BOTH)))
+    found = unbooked.spending(
+        {"joint": Open(tuple(Lot(one, TODAY) for one in lots))}, (), (), (room, sa.amounts(BOTH))
+    )
     return found.aside, found.total
 
 
@@ -119,7 +127,11 @@ def inputs(dues: list[Due], available: float = 1000.0) -> db.Inputs:
 def test_the_budget_takes_off_what_is_not_covered_on_its_own_day() -> None:
     dues = [*BOTH, due(ENERGY, 12)]
     without, all_of_it, part = (inputs(sa.cover(dues, BOTH, balance)) for balance in (0, 845, 500))
-    assert [round(db.remaining(one), 2) for one in (without, all_of_it, part)] == [58.8, 903.8, 558.8]
+    assert [round(db.remaining(one), 2) for one in (without, all_of_it, part)] == [
+        58.8,
+        903.8,
+        558.8,
+    ]
     assert db.most_to_save(all_of_it) == 903.8
     assert db.shortfall(inputs(sa.cover(dues, BOTH, 845), 50)) == 46.2
     # The bills are still what they are.
@@ -131,7 +143,9 @@ def test_before_an_income_only_what_is_on_the_accounts_can_be_spent() -> None:
         salary = db.Expected(d(10), "Robin", 1000)
         parts = [due(RENT, 12), due(RENT, 12)]
         rent = sa.cover(parts, parts, covered)
-        found = db.start_of_day(db.Inputs(TODAY, available, 0.0, date(2031, 2, 21), LAST, (salary,), dues=tuple(rent)))
+        found = db.start_of_day(
+            db.Inputs(TODAY, available, 0.0, date(2031, 2, 21), LAST, (salary,), dues=tuple(rent))
+        )
         return [(one.days, one.per_day) for one in found]
 
     # 1,400 until payday either way: evenly, or less until the salary is in and more after it.

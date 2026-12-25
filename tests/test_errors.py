@@ -65,7 +65,9 @@ async def test_probe_fire_service_with_bad_data(hass: HomeAssistant) -> None:
     async def handler(call) -> None:
         pass
 
-    hass.services.async_register("test", "strict", handler, schema=vol.Schema({vol.Required("x"): int}))
+    hass.services.async_register(
+        "test", "strict", handler, schema=vol.Schema({vol.Required("x"): int})
+    )
     with pytest.raises(ServiceValidationError) as exc:
         await notebook.fire(
             hass, nb, kind="service", stimulus={"domain": "test", "service": "strict", "data": {}}

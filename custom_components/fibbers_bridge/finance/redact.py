@@ -14,8 +14,7 @@ from .merchants import FIELD, SAVINGS_RE, masked_number
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE)
 # A field that starts with a date and time keeps those: they say when it was.
 _FIELD_RE = re.compile(
-    FIELD +
-    r"(?:(?P<moment>\d{2}[-/.]\d{2}[-/.]\d{4}\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?)(?![A-Z0-9])"
+    FIELD + r"(?:(?P<moment>\d{2}[-/.]\d{2}[-/.]\d{4}\s+\d{2}[:.]\d{2}(?:[:.]\d{2})?)(?![A-Z0-9])"
     r"(?:\s+(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]{5,})?"
     r"|(?=[A-Z0-9/\-.]*\d)[A-Z0-9][A-Z0-9/\-.]*)",
     re.IGNORECASE,

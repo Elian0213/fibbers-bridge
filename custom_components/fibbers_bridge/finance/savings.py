@@ -224,7 +224,12 @@ def pace(
 
 
 def moves(
-    now: Standing, to_save: float, save_on: date, flows: Iterable[Flow], paydays: Iterable[date], period_start: date
+    now: Standing,
+    to_save: float,
+    save_on: date,
+    flows: Iterable[Flow],
+    paydays: Iterable[date],
+    period_start: date,
 ) -> list[dict[str, Any]]:
     """The plan as a list: what this period moved, what it still moves and what each
     payday adds, with the savings after it. The last one ends on the goal.
@@ -235,7 +240,15 @@ def moves(
     after = now.balance
 
     def add(day: date, amount: float, *, done: bool = False, **more: float) -> None:
-        out.append({"date": day.isoformat(), "amount": money(amount), "done": done, "after": money(after), **more})
+        out.append(
+            {
+                "date": day.isoformat(),
+                "amount": money(amount),
+                "done": done,
+                "after": money(after),
+                **more,
+            }
+        )
 
     moved = [flow for flow in flows if flow[0] >= period_start]
     if deposits := [flow for flow in moved if flow[1] > 0]:
@@ -312,7 +325,9 @@ def outlook(
     }
 
 
-def reached_on(now: Standing, per_payday: float, first: date, following: Callable[[date], date]) -> date | None:
+def reached_on(
+    now: Standing, per_payday: float, first: date, following: Callable[[date], date]
+) -> date | None:
     """The payday the goal is reached on when each adds `per_payday`, from the `first`
     one on and past the goal date; None when it already is or never will be.
     `following` gives the payday after one."""
@@ -344,7 +359,11 @@ def withdrawals(
                 "amount": money(-amount),
                 "probably_for": None
                 if biggest is None
-                else {"name": biggest[2], "amount": money(biggest[1]), "date": biggest[0].isoformat()},
+                else {
+                    "name": biggest[2],
+                    "amount": money(biggest[1]),
+                    "date": biggest[0].isoformat(),
+                },
             }
         )
     return out

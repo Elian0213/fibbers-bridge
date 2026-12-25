@@ -49,10 +49,16 @@ async def _start_bank_flow(hass: HomeAssistant, pem: str, redirect: str = REDIRE
         result["flow_id"], {"next_step_id": "bank"}
     )
     assert result["type"] == FlowResultType.FORM and result["step_id"] == "bank"
-    with patch("custom_components.fibbers_bridge.bank.config_flow._read_key_upload", return_value=pem):
+    with patch(
+        "custom_components.fibbers_bridge.bank.config_flow._read_key_upload", return_value=pem
+    ):
         return await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            {"application_id": f" {APP_ID} ", "key_file": "0b3fd2a4-2b1d-4b8a-9d7c-2f1d5a9e6c11", "redirect_url": redirect},
+            {
+                "application_id": f" {APP_ID} ",
+                "key_file": "0b3fd2a4-2b1d-4b8a-9d7c-2f1d5a9e6c11",
+                "redirect_url": redirect,
+            },
         )
 
 
@@ -61,7 +67,9 @@ async def _to_bank(hass: HomeAssistant, pem: str) -> dict:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"country": "NL", "psu_type": "personal"}
     )
-    return await hass.config_entries.flow.async_configure(result["flow_id"], {"aspsp": "Example Bank"})
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"aspsp": "Example Bank"}
+    )
 
 
 async def test_full_flow_through_the_real_callback(
@@ -77,7 +85,9 @@ async def test_full_flow_through_the_real_callback(
         result["flow_id"], {"country": "NL", "psu_type": "personal"}
     )
     assert result["step_id"] == "bank_aspsp"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"aspsp": "Example Bank"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"aspsp": "Example Bank"}
+    )
     assert result["type"] == FlowResultType.EXTERNAL_STEP
     assert result["url"] == "https://bank.example/consent"
     auth = FakeClient.last_auth
@@ -111,7 +121,9 @@ async def test_stored_key_is_normalised(hass: HomeAssistant, pem: str) -> None:
     assert flow._bank["private_key"] == pem
 
 
-async def test_forged_callback_is_refused(hass: HomeAssistant, pem: str, hass_client_no_auth) -> None:
+async def test_forged_callback_is_refused(
+    hass: HomeAssistant, pem: str, hass_client_no_auth
+) -> None:
     await async_setup_component(hass, "http", {})
     await async_setup_component(hass, "auth", {})
     await _to_bank(hass, pem)
@@ -144,7 +156,9 @@ async def test_resume_without_the_flows_nonce_is_refused(hass: HomeAssistant, pe
         "https://ha.example/auth/external/callback/../x",
     ],
 )
-async def test_redirect_must_be_https_callback(hass: HomeAssistant, pem: str, redirect: str) -> None:
+async def test_redirect_must_be_https_callback(
+    hass: HomeAssistant, pem: str, redirect: str
+) -> None:
     result = await _start_bank_flow(hass, pem, redirect)
     assert result["errors"] == {"redirect_url": "redirect_invalid"}
     assert "application" not in FakeClient.calls
@@ -345,7 +359,9 @@ def _session_until(valid_until: str):
 
 async def _reauth_with(hass: HomeAssistant, entry: MockConfigEntry, accounts: list[dict]) -> dict:
     async def create_session(self, code):
-        return Session("sess-other", "2027-12-01T00:00:00+00:00", accounts, {"name": "Example Bank"})
+        return Session(
+            "sess-other", "2027-12-01T00:00:00+00:00", accounts, {"name": "Example Bank"}
+        )
 
     entry.async_start_reauth(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -431,7 +447,9 @@ async def test_bank_options_are_general_and_person(
     assert result["type"] == FlowResultType.MENU
     assert result["menu_options"] == ["general", "person"]
     result = await _options_page(hass, entry, "general")
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"update_hours": 12})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"update_hours": 12}
+    )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
@@ -443,7 +461,9 @@ async def test_person_options_default_and_set_the_payday_rule(
 ) -> None:
     await setup(hass, entry)
     result = await _options_page(hass, entry, "person")
-    defaults = {str(key): key.default() for key in result["data_schema"].schema if callable(key.default)}
+    defaults = {
+        str(key): key.default() for key in result["data_schema"].schema if callable(key.default)
+    }
     assert defaults["payday_shift"] == "auto"
     assert defaults["december_day"] == 0 and defaults["december_weekday"] == "none"
     assert defaults["allowance_day"] == 20 and defaults["income_amount"] == "last"
@@ -459,22 +479,36 @@ async def test_person_options_default_and_set_the_payday_rule(
     # Chosen by hand, and back to what the salaries say.
     assert entry.options["payday_shift"] == entry.runtime_data.payday_rule.shift == "previous"
     result = await _options_page(hass, entry, "person")
-    defaults = {str(key): key.default() for key in result["data_schema"].schema if callable(key.default)}
+    defaults = {
+        str(key): key.default() for key in result["data_schema"].schema if callable(key.default)
+    }
     assert defaults["payday_shift"] == "previous"
-    await hass.config_entries.options.async_configure(result["flow_id"], {**PERSON, "payday_shift": "auto"})
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {**PERSON, "payday_shift": "auto"}
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.runtime_data.payday_rule.shift == "auto"
 
 
-@pytest.mark.parametrize(("stored", "kept"), [("previous", None), ("next", "next"), ("none", "none")])
+@pytest.mark.parametrize(
+    ("stored", "kept"), [("previous", None), ("next", "next"), ("none", "none")]
+)
 async def test_the_default_payday_shift_was_stored_as_if_chosen(
     hass: HomeAssistant, entry: MockConfigEntry, stored: str, kept: str | None
 ) -> None:
     """The form of before saved every field, so *previous* doesn't say who picked it."""
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_shift": stored, "payday_day": 23})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_shift": stored, "payday_day": 23}
+    )
     await setup(hass, entry)
-    assert (entry.options.get("payday_shift"), entry.options["payday_day"], entry.minor_version) == (kept, 23, 4)
+    assert (
+        entry.options.get("payday_shift"),
+        entry.options["payday_day"],
+        entry.minor_version,
+    ) == (kept, 23, 4)
     # From now on it does.
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "payday_shift": "previous"})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "payday_shift": "previous"}
+    )
     await hass.config_entries.async_reload(entry.entry_id)
     assert entry.options["payday_shift"] == "previous"

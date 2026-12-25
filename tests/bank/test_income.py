@@ -88,7 +88,10 @@ def _salary(day: str, shop: str) -> dict:
 
 def test_a_payment_two_rules_match_belongs_to_one() -> None:
     first, second = inc.IncomeRule("Person A", ("salary",)), inc.IncomeRule("Person B", ("salary",))
-    joint = {"joint:1": _salary("2026-11-25", "Employer B"), "joint:2": _salary("2026-12-24", "Employer B")}
+    joint = {
+        "joint:1": _salary("2026-11-25", "Employer B"),
+        "joint:2": _salary("2026-12-24", "Employer B"),
+    }
     own = {"a:1": _salary("2026-11-20", "Employer A")}
     # Equal keywords: the person without a salary of their own, else the first.
     assert inc.assign([(first, {**own, **joint}), (second, joint)]) == [own, joint]
@@ -159,7 +162,8 @@ def test_monthly_belastingdienst_payments_are_allowances() -> None:
         "last_amount": 123.0,
         "next_date": "2027-01-18",
         "amount": 123.0,
-        "expected": True, "late": False,
+        "expected": True,
+        "late": False,
         "name": "zorgtoeslag",
     }
     late = inc.detect_allowances([("Joint", tx) for tx in ZORG], date(2027, 1, 22), holiday)
@@ -168,8 +172,13 @@ def test_monthly_belastingdienst_payments_are_allowances() -> None:
 
 def test_one_offs_stopped_and_other_money_are_not_allowances() -> None:
     refund = [("Joint", _paid("2026-06-02", 870.0, "Teruggaaf inkomstenbelasting 2025"))]
-    stopped = [("Joint", _paid(d, 300.0, "Huurtoeslag")) for d in ("2026-07-20", "2026-08-20", "2026-09-18")]
-    stranger = [("Joint", _paid(d, 50.0, "Gift", shop="Grandma")) for d in ("2026-11-20", "2026-12-18")]
+    stopped = [
+        ("Joint", _paid(d, 300.0, "Huurtoeslag"))
+        for d in ("2026-07-20", "2026-08-20", "2026-09-18")
+    ]
+    stranger = [
+        ("Joint", _paid(d, 50.0, "Gift", shop="Grandma")) for d in ("2026-11-20", "2026-12-18")
+    ]
     out = [("Joint", _paid("2026-11-20", -40.0, "Aanslag"))]
     assert inc.detect_allowances(refund + stopped + stranger + out, data.TODAY) == []
 
@@ -239,7 +248,9 @@ def test_a_back_payment_isnt_the_new_monthly_amount() -> None:
     assert instead.next_date == date(2027, 1, 18) and not instead.late
     # Next to it, some days apart or on the same day.
     for day in ("2026-12-11", "2026-12-18"):
-        extra = _zorgtoeslag([*RAISED, _paid(day, 500.0, "Zorgtoeslag definitieve berekening 2025")])
+        extra = _zorgtoeslag(
+            [*RAISED, _paid(day, 500.0, "Zorgtoeslag definitieve berekening 2025")]
+        )
         assert (extra.last_date, extra.amount) == (date(2026, 12, 18), 150)
     only = [_paid(d, 500.0, "Nabetaling toeslagen") for d in ("2026-11-19", "2026-12-18")]
     assert inc.detect_allowances([("Joint", tx) for tx in only], data.TODAY) == []
@@ -283,13 +294,20 @@ def test_a_salary_that_came_in_a_weekend_isnt_moved() -> None:
 def test_nor_one_that_came_on_a_holiday() -> None:
     paid = _paid_on("2026-11-25", "2026-12-25", "2027-01-25")
     assert _next(PaydayRule(day=28, shift="auto"), paid) == date(2027, 2, 28)
-    assert inc.expected(inc.IncomeRule("Person A", ("salary",), AUTO), paid, date(2027, 1, 26)).payday.shift == "previous"
+    assert (
+        inc.expected(
+            inc.IncomeRule("Person A", ("salary",), AUTO), paid, date(2027, 1, 26)
+        ).payday.shift
+        == "previous"
+    )
 
 
 def test_only_the_last_six_of_the_same_employer_say_so() -> None:
     months = ("2026-08-21", "2026-09-21", "2026-10-21", "2026-11-20", "2026-12-21", "2027-01-21")
     assert _next(AUTO, _paid_on("2026-06-21", *months)) == date(2027, 2, 19)
-    assert _next(AUTO, [*_paid_on("2026-11-21", shop="Employer B"), *_paid_on("2026-12-21", "2027-01-21")]) == date(2027, 2, 19)
+    assert _next(
+        AUTO, [*_paid_on("2026-11-21", shop="Employer B"), *_paid_on("2026-12-21", "2027-01-21")]
+    ) == date(2027, 2, 19)
 
 
 def test_a_payday_chosen_by_hand_wins() -> None:
@@ -300,4 +318,6 @@ def test_a_payday_chosen_by_hand_wins() -> None:
 
 def test_a_bonus_in_a_weekend_says_nothing_about_payday() -> None:
     bonus = {**_salary("2027-01-23", "Employer A"), "a": 300.0}
-    assert _next(AUTO, [*_paid_on("2026-11-20", "2026-12-21", "2027-01-21"), bonus]) == date(2027, 2, 19)
+    assert _next(AUTO, [*_paid_on("2026-11-20", "2026-12-21", "2027-01-21"), bonus]) == date(
+        2027, 2, 19
+    )

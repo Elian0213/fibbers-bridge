@@ -224,9 +224,7 @@ def _kind_from_current(cur_data: Mapping[str, Any]) -> str:
 _CURRENT_CHUNK = 10
 
 
-async def read_current(
-    source: AmbilightSource, node_ids: list[int]
-) -> dict[int, dict[str, Any]]:
+async def read_current(source: AmbilightSource, node_ids: list[int]) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for i in range(0, len(node_ids), _CURRENT_CHUNK):
         body = {"nodes": [{"nodeid": nid} for nid in node_ids[i : i + _CURRENT_CHUNK]]}
@@ -317,14 +315,12 @@ async def _ambilight_info(source: AmbilightSource) -> dict[str, Any]:
             source.static["leds"] = sum(
                 int(topo.get(side, 0)) for side in ("left", "top", "right", "bottom")
             )
-        except (jointspace.JointSpaceError, TypeError, ValueError):
+        except jointspace.JointSpaceError, TypeError, ValueError:
             pass
     return {"power": power, "leds": source.static.get("leds")}
 
 
-async def list_settings(
-    source: AmbilightSource, *, refresh: bool = False
-) -> dict[str, Any]:
+async def list_settings(source: AmbilightSource, *, refresh: bool = False) -> dict[str, Any]:
     structure = await source.settings_structure(refresh=refresh)
 
     node_ids = [

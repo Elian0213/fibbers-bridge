@@ -32,7 +32,13 @@ def test_to_markdown_renders_device_and_entries():
         "name": "N",
         "device": {"Model": "43PUS7608/12"},
         "entries": [
-            {"ts": "t1", "kind": "remote_key", "stimulus": {"keys": ["Home"]}, "outcome": "works", "observation": "home"},
+            {
+                "ts": "t1",
+                "kind": "remote_key",
+                "stimulus": {"keys": ["Home"]},
+                "outcome": "works",
+                "observation": "home",
+            },
         ],
     }
     md = to_markdown(notebook)
@@ -47,10 +53,18 @@ def _fired(*keys) -> dict:
 
 def test_macro_steps_from_fired_entries():
     steps = macro_steps_from_entries(
-        [_fired("CursorUp"), _fired("CursorUp", "Confirm"), _fired({"key": "CursorDown", "repeat": 2})],
+        [
+            _fired("CursorUp"),
+            _fired("CursorUp", "Confirm"),
+            _fired({"key": "CursorDown", "repeat": 2}),
+        ],
         anchor=False,
     )
-    assert steps == [{"key": "CursorUp", "repeat": 2}, "Confirm", {"key": "CursorDown", "repeat": 2}]
+    assert steps == [
+        {"key": "CursorUp", "repeat": 2},
+        "Confirm",
+        {"key": "CursorDown", "repeat": 2},
+    ]
 
 
 def test_macro_steps_keep_select_steps():
@@ -63,7 +77,11 @@ def _card_fire(*keys) -> dict:
     # how the fibbers-probe card records a key: remote.send_command via kind service
     return {
         "kind": "service",
-        "stimulus": {"domain": "remote", "service": "send_command", "data": {"entity_id": "remote.tv", "command": list(keys)}},
+        "stimulus": {
+            "domain": "remote",
+            "service": "send_command",
+            "data": {"entity_id": "remote.tv", "command": list(keys)},
+        },
     }
 
 

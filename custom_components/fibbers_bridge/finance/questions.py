@@ -39,7 +39,16 @@ SALARY_DAYS = 7  # from the expected payday, either way
 MONTHS = 3  # with money to it before it's asked
 SAVINGS_WORDS = ("spaar*", "sparen", "saving", "savings", "pot", "potje")
 # Accounts people top up to pay from; what they pay with it isn't seen here.
-WALLETS = ("revolut*", "wise payments*", "wise europe*", "transferwise*", "n26*", "skrill*", "neteller*", "vivid money*")
+WALLETS = (
+    "revolut*",
+    "wise payments*",
+    "wise europe*",
+    "transferwise*",
+    "n26*",
+    "skrill*",
+    "neteller*",
+    "vivid money*",
+)
 WALLET_PAYMENTS = 5  # more than this before it's asked
 _JOINT_RE = re.compile(r"\s+(?:en/of|e/o|and/or)\s+", re.IGNORECASE)
 ONE_OFF_FROM = 200.0  # a payment this large, and this many times what the shop normally gets
@@ -58,14 +67,22 @@ class Question:
     day: date | None = None  # of the one payment
     person: str | None = None  # salary: whose
     entry_id: str = ""  # salary: that person's bank
-    keyword: str = ""  # salary: what finds the next one; own_account: the name when it has no number
+    keyword: str = (
+        ""  # salary: what finds the next one; own_account: the name when it has no number
+    )
     usual: float | None = None  # one_off: what the shop normally gets
     iban: str = ""  # own_account
     title: str = ""  # own_account: what to call it, when that isn't `name`
-    whole_name: bool = False  # own_account: `keyword` is a person, so only the whole sender's name counts
+    whole_name: bool = (
+        False  # own_account: `keyword` is a person, so only the whole sender's name counts
+    )
 
     def as_dict(self) -> dict[str, Any]:
-        more = {"person": self.person, "date": self.day and self.day.isoformat(), "usual": self.usual}
+        more = {
+            "person": self.person,
+            "date": self.day and self.day.isoformat(),
+            "usual": self.usual,
+        }
         return {
             "id": self.id,
             "kind": self.kind,
@@ -117,7 +134,11 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
         if not amount:
             continue
         for item in one.received:
-            if item.kind != "extra_income" or allowance_name(item.tx) is not None or is_claim(item.tx):
+            if (
+                item.kind != "extra_income"
+                or allowance_name(item.tx) is not None
+                or is_claim(item.tx)
+            ):
                 continue
             day, received = date.fromisoformat(item.tx["d"]), item.tx["a"]
             off = abs((day - income.next_date).days)
@@ -131,7 +152,9 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
     out: list[Question] = []
     for *_, asked, one, item in sorted(found, key=lambda match: match[:3]):
         person, keyword = one.income.person, _keyword(item)
-        if keyword is None or any(question.person == person or item.key in question.keys for question in out):
+        if keyword is None or any(
+            question.person == person or item.key in question.keys for question in out
+        ):
             continue
         out.append(
             Question(
@@ -152,12 +175,18 @@ def salaries(awaited: Iterable[Awaited], declined: Container[str]) -> list[Quest
 # --- own accounts --------------------------------------------------------------------
 
 
-def holders(items: Iterable[Classified], owners: Mapping[str, str], persons: Iterable[str]) -> dict[str, str]:
+def holders(
+    items: Iterable[Classified], owners: Mapping[str, str], persons: Iterable[str]
+) -> dict[str, str]:
     """{full name, as `person_key`: whose it is}. The bank puts the holder's name on money
     that comes in from a linked account; `owners` is per account number who that is."""
     found: dict[str, str] = {}
     for item in items:
-        if item.kind == "own" and item.tx["a"] > 0 and (owner := owners.get(item.tx.get("iban") or "")):
+        if (
+            item.kind == "own"
+            and item.tx["a"] > 0
+            and (owner := owners.get(item.tx.get("iban") or ""))
+        ):
             for name in _JOINT_RE.split(item.tx["shop"]):
                 found.setdefault(person_key(name), owner)
     for person in persons:
@@ -166,7 +195,10 @@ def holders(items: Iterable[Classified], owners: Mapping[str, str], persons: Ite
 
 
 def _uncategorised(paid: list[Classified]) -> bool:
-    return all(item.source != "override" and item.category in (FALLBACK_CATEGORY, SAVINGS_CATEGORY) for item in paid)
+    return all(
+        item.source != "override" and item.category in (FALLBACK_CATEGORY, SAVINGS_CATEGORY)
+        for item in paid
+    )
 
 
 def _looks_like_savings(paid: list[Classified]) -> bool:
@@ -178,14 +210,20 @@ def _looks_like_savings(paid: list[Classified]) -> bool:
 
 
 def _is_wallet(paid: list[Classified], wallets: tuple[str, ...]) -> bool:
-    return len(paid) > WALLET_PAYMENTS and _uncategorised(paid) and all(
-        matches_any({"shop": item.tx["shop"]}, wallets) for item in paid
+    return (
+        len(paid) > WALLET_PAYMENTS
+        and _uncategorised(paid)
+        and all(matches_any({"shop": item.tx["shop"]}, wallets) for item in paid)
     )
 
 
 def _member(items: list[Classified], names: Mapping[str, str]) -> str | None:
     """Whose name the money came in under, if it's a member's."""
-    senders = (person_key(item.tx["shop"]) for item in items if item.tx["a"] > 0 and item.source != "override")
+    senders = (
+        person_key(item.tx["shop"])
+        for item in items
+        if item.tx["a"] > 0 and item.source != "override"
+    )
     return next((names[sender] for sender in senders if sender in names), None)
 
 
@@ -202,7 +240,9 @@ def own_accounts(
     for item in items:
         if item.kind not in ("own", "savings"):
             iban = item.tx.get("iban")
-            by_account[iban or f"name:{clean_name(without_numbers(shop_name(item.tx))).lower()}"].append(item)
+            by_account[
+                iban or f"name:{clean_name(without_numbers(shop_name(item.tx))).lower()}"
+            ].append(item)
     found = []
     for account, group in by_account.items():
         asked = _id("own", account)
@@ -211,7 +251,11 @@ def own_accounts(
         iban = group[0].tx.get("iban") or ""
         paid = [item for item in group if item.kind == "spend"]
         member = _member(group, names or {})
-        if member is None and not _is_wallet(paid, wallets) and not (iban and _looks_like_savings(paid)):
+        if (
+            member is None
+            and not _is_wallet(paid, wallets)
+            and not (iban and _looks_like_savings(paid))
+        ):
             continue
         last = max(group, key=lambda i: made_on(i.tx))
         keyword = "" if iban else without_numbers(last.tx["shop"]) if member else _keyword(last)
@@ -249,7 +293,12 @@ def one_offs(
     for paid in by_shop.values():
         for item in paid:
             amount, asked = -item.tx["a"], _id("one_off", item.key)
-            if amount < ONE_OFF_FROM or made_day(item.tx) < since or item.key in fixed or item.source == "override":
+            if (
+                amount < ONE_OFF_FROM
+                or made_day(item.tx) < since
+                or item.key in fixed
+                or item.source == "override"
+            ):
                 continue
             earlier = [-other.tx["a"] for other in paid if made_on(other.tx) < made_on(item.tx)]
             if len(earlier) < EARLIER_PAYMENTS or asked in declined:
@@ -257,7 +306,15 @@ def one_offs(
             usual = money(median(earlier))
             if amount >= ONE_OFF_TIMES * usual:
                 found.append(
-                    Question(asked, "one_off", _name(item), amount, frozenset((item.key,)), day=made_day(item.tx), usual=usual)
+                    Question(
+                        asked,
+                        "one_off",
+                        _name(item),
+                        amount,
+                        frozenset((item.key,)),
+                        day=made_day(item.tx),
+                        usual=usual,
+                    )
                 )
     return _largest_first(found)
 
@@ -266,10 +323,16 @@ def shops(items: Iterable[Classified], since: date) -> list[Question]:
     """The shops without a category that got enough since `since` to matter."""
     by_shop: dict[str, list[Classified]] = defaultdict(list)
     for item in items:
-        if item.kind in SPEND_KINDS and item.category == FALLBACK_CATEGORY and made_day(item.tx) >= since:
+        if (
+            item.kind in SPEND_KINDS
+            and item.category == FALLBACK_CATEGORY
+            and made_day(item.tx) >= since
+        ):
             by_shop[clean_name(without_numbers(shop_name(item.tx)))].append(item)
     found = [
-        Question(_id("category", name), "category", name, total, frozenset(item.key for item in paid))
+        Question(
+            _id("category", name), "category", name, total, frozenset(item.key for item in paid)
+        )
         for name, paid in by_shop.items()
         if (total := money(-sum(item.tx["a"] for item in paid))) >= CATEGORY_FROM
     ]

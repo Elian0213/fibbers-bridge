@@ -23,7 +23,10 @@ def _categories(items: Iterable[Classified], label: Callable[[str], str]) -> lis
     for item in items:
         key = item.category or FALLBACK_CATEGORY
         totals[key] = totals.get(key, 0.0) - item.tx["a"]
-    found = [{"category": key, "label": label(key), "amount": money(total)} for key, total in totals.items()]
+    found = [
+        {"category": key, "label": label(key), "amount": money(total)}
+        for key, total in totals.items()
+    ]
     return sorted(found, key=lambda one: (-one["amount"], one["category"]))
 
 

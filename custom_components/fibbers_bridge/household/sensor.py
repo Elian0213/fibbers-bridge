@@ -23,16 +23,24 @@ if TYPE_CHECKING:
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: HouseholdConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: HouseholdConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    categories = [CategorySensor(coordinator, c.key, c.label) for c in coordinator.config.rules.categories]
+    categories = [
+        CategorySensor(coordinator, c.key, c.label) for c in coordinator.config.rules.categories
+    ]
     _drop_old_categories(hass, entry, {sensor.unique_id for sensor in categories})
-    async_add_entities([DayBudgetSensor(coordinator), MoneyHealthSensor(coordinator), SavingsSensor(coordinator)])
+    async_add_entities(
+        [DayBudgetSensor(coordinator), MoneyHealthSensor(coordinator), SavingsSensor(coordinator)]
+    )
     async_add_entities(categories)
 
 
-def _drop_old_categories(hass: HomeAssistant, entry: HouseholdConfigEntry, keep: set[str | None]) -> None:
+def _drop_old_categories(
+    hass: HomeAssistant, entry: HouseholdConfigEntry, keep: set[str | None]
+) -> None:
     """A category taken out of the rules doesn't linger as unavailable."""
     registry = er.async_get(hass)
     for old in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -45,7 +53,10 @@ class _HouseholdSensor(HouseholdEntity, SensorEntity):
         """The balance sensor of an account, whatever it was renamed to."""
         registry = er.async_get(self.hass)
         entries = [entry.entry_id for entry in bank_entries(self.hass)]
-        ids = (registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_balance_{key}") for entry_id in entries)
+        ids = (
+            registry.async_get_entity_id("sensor", DOMAIN, f"{entry_id}_balance_{key}")
+            for entry_id in entries
+        )
         return next((one for one in ids if one), None)
 
 
@@ -76,7 +87,10 @@ class SavingsSensor(_MoneySensor):
     def extra_state_attributes(self) -> dict[str, Any]:
         found = self._data.savings
         moves = [
-            {**{k: v for k, v in move.items() if k != "key"}, "entity": move["key"] and self._balance_sensor(move["key"])}
+            {
+                **{k: v for k, v in move.items() if k != "key"},
+                "entity": move["key"] and self._balance_sensor(move["key"]),
+            }
             for move in found["moves"]
         ]
         return {**{k: v for k, v in found.items() if k != "balance"}, "moves": moves}
@@ -145,7 +159,10 @@ class DayBudgetSensor(_MoneySensor):
         if (found := self._data.day_budget["unbooked"]) is None:
             return None
         accounts = [
-            {**{k: v for k, v in one.items() if k != "key"}, "entity": self._balance_sensor(one["key"])}
+            {
+                **{k: v for k, v in one.items() if k != "key"},
+                "entity": self._balance_sensor(one["key"]),
+            }
             for one in found["accounts"]
         ]
         return {**found, "accounts": accounts}
@@ -157,8 +174,12 @@ class DayBudgetSensor(_MoneySensor):
         registry = er.async_get(self.hass)
         return {
             **saving,
-            "number": registry.async_get_entity_id("number", DOMAIN, f"household_{SAVE_THIS_PERIOD}"),
-            "reset": registry.async_get_entity_id("button", DOMAIN, f"household_{USE_CALCULATED_AMOUNT}"),
+            "number": registry.async_get_entity_id(
+                "number", DOMAIN, f"household_{SAVE_THIS_PERIOD}"
+            ),
+            "reset": registry.async_get_entity_id(
+                "button", DOMAIN, f"household_{USE_CALCULATED_AMOUNT}"
+            ),
         }
 
 

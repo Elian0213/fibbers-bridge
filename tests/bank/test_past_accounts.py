@@ -28,7 +28,9 @@ Ask = Callable[..., Any]
 async def start(hass: HomeAssistant, pem: str, fake_client, freezer: FrozenDateTimeFactory):
     """Set it up, with `change` made to the payments first."""
 
-    async def _start(change: Callable[[dict[str, list[dict[str, Any]]]], None] | None = None, **more: Any) -> None:
+    async def _start(
+        change: Callable[[dict[str, list[dict[str, Any]]]], None] | None = None, **more: Any
+    ) -> None:
         freezer.move_to(past.NOW)
         fake_client.transactions = past.payments()
         if change:
@@ -98,19 +100,31 @@ async def test_the_running_period(start, ask: Ask, flow: str) -> None:
     found = await ask("money_flow", flow=flow, limit=100)
     assert (found["since"], found["totals"]) == (FLOW["since"], FLOW["totals"])
     assert found["has_more"] is False
-    fields = ("date", "time", "amount", "method", "detail", *(("from", "to") if flow == "moved" else ("title", "account")))
+    fields = (
+        "date",
+        "time",
+        "amount",
+        "method",
+        "detail",
+        *(("from", "to") if flow == "moved" else ("title", "account")),
+    )
     fields += {"in": ("income",), "out": (), "moved": ()}[flow]
     _same(found["transactions"], FLOW["rows"][flow], fields)
     if flow == "out":
-        assert sorted((r["title"], r["amount"], r["category_label"]) for r in found["transactions"]) == sorted(
-            (r["title"], r["amount"], r["category"]) for r in FLOW["rows"]["out"]
-        )
+        assert sorted(
+            (r["title"], r["amount"], r["category_label"]) for r in found["transactions"]
+        ) == sorted((r["title"], r["amount"], r["category"]) for r in FLOW["rows"]["out"])
     if flow == "moved":
-        assert {r["to"]: r["savings"] for r in found["transactions"]} == {"Joint": None, "Trip pot": "in"}
+        assert {r["to"]: r["savings"] for r in found["transactions"]} == {
+            "Joint": None,
+            "Trip pot": "in",
+        }
     assert added(found["transactions"]) == FLOW["totals"][flow]
 
 
-def _same(found: list[dict[str, Any]], expected: list[dict[str, Any]], fields: tuple[str, ...]) -> None:
+def _same(
+    found: list[dict[str, Any]], expected: list[dict[str, Any]], fields: tuple[str, ...]
+) -> None:
     """The order of payments without a time on one day is nobody's promise."""
 
     def key(row: dict[str, Any]) -> str:
@@ -127,11 +141,15 @@ async def test_every_period_adds_up_to_its_column(start, ask: Ask) -> None:
         found = await ask("money_flow", flow="all", period=i - 12, limit=500)
         assert found["since"] == table["columns"][i]["start"]
         assert found["totals"]["out"] == -table["total"]["values"][i]
-        assert found["totals"]["in"] == round(table["income"]["values"][i] + table["reimbursed"]["values"][i], 2)
+        assert found["totals"]["in"] == round(
+            table["income"]["values"][i] + table["reimbursed"]["values"][i], 2
+        )
         assert found["totals"]["in"] == table["came_in"]["values"][i]
         rows = found["transactions"]
         assert {f: added([r for r in rows if r["flow"] == f]) for f in FLOWS} == found["totals"]
-        assert [(r["date"], r["time"] or "") for r in rows] == sorted(((r["date"], r["time"] or "") for r in rows), reverse=True)
+        assert [(r["date"], r["time"] or "") for r in rows] == sorted(
+            ((r["date"], r["time"] or "") for r in rows), reverse=True
+        )
         for flow in FLOWS:
             alone = await ask("money_flow", flow=flow, period=i - 12, limit=500)
             assert alone["transactions"] == [r for r in rows if r["flow"] == flow]
@@ -150,7 +168,13 @@ async def test_paging_and_search_leave_the_totals(start, ask: Ask) -> None:
             break
         more = {"before": seen[-1]["id"]}
     assert seen == whole
-    for text, count in (("bookworm", 1), ("eating", 6), ("52.10", 1), ("52,1", 1), ("nothing like it", 0)):
+    for text, count in (
+        ("bookworm", 1),
+        ("eating", 6),
+        ("52.10", 1),
+        ("52,1", 1),
+        ("nothing like it", 0),
+    ):
         found = await ask("money_flow", flow="out", search=text)
         assert (len(found["transactions"]), found["totals"]) == (count, FLOW["totals"]), text
     assert len((await ask("money_flow", flow="moved", search="trip"))["transactions"]) == 1
@@ -158,7 +182,9 @@ async def test_paging_and_search_leave_the_totals(start, ask: Ask) -> None:
     assert {r["date"] for r in before["transactions"]} == {"2031-02-22", "2031-02-21"}
 
 
-async def test_what_it_refuses(hass: HomeAssistant, start, hass_ws_client, hass_read_only_user) -> None:
+async def test_what_it_refuses(
+    hass: HomeAssistant, start, hass_ws_client, hass_read_only_user
+) -> None:
     await start()
     client = await admin_client(hass, hass_ws_client, hass_read_only_user)
     for fields, code in (
@@ -181,7 +207,17 @@ async def test_a_move_listed_on_one_side_and_then_on_both(
     fake_client.transactions["uid-joint"].append(arrived)
     await later(hass, freezer, 2)
     await refresh(hass)
-    joint = [r for r in (await ask("transactions", entity_id="sensor.example_bank_sam_joint_0203_balance", kind="transfer"))["transactions"] if r["amount"] == 75]
+    joint = [
+        r
+        for r in (
+            await ask(
+                "transactions",
+                entity_id="sensor.example_bank_sam_joint_0203_balance",
+                kind="transfer",
+            )
+        )["transactions"]
+        if r["amount"] == 75
+    ]
     second = await ask("money_flow", flow="moved")
     assert len(joint) == 1  # it did come in
     assert first == second
@@ -194,7 +230,9 @@ async def test_a_move_across_payday(start, ask: Ask) -> None:
             payments[uid].append(tx)
 
     await start(add)
-    now, before = [await ask("money_flow", flow="moved", period=period, limit=100) for period in (0, -1)]
+    now, before = [
+        await ask("money_flow", flow="moved", period=period, limit=100) for period in (0, -1)
+    ]
     assert now["totals"] == FLOW["totals"]
     assert [r["date"] for r in before["transactions"] if r["amount"] == 75] == ["2031-02-20"]
     assert before["totals"]["moved"] == 200 + 250 + 75
@@ -215,7 +253,13 @@ async def test_the_first_and_the_last_day(start, ask: Ask) -> None:
             payments["uid-joint"].append(past.raw(amount, day, "Fresh Corner", ref=f"edge-{day}"))
 
     await start(add)
-    amounts = {p: {r["amount"] for r in (await ask("money_flow", flow="out", period=p, limit=100))["transactions"]} for p in (0, -1)}
+    amounts = {
+        p: {
+            r["amount"]
+            for r in (await ask("money_flow", flow="out", period=p, limit=100))["transactions"]
+        }
+        for p in (0, -1)
+    }
     assert {-1.01, -2.02} <= amounts[-1] and -4.04 in amounts[0]
     assert not {-1.01, -2.02} & amounts[0] and -4.04 not in amounts[-1]
 
@@ -224,7 +268,11 @@ async def test_a_salary_booked_a_day_after_it_was_made(start, ask: Ask) -> None:
     """The period starts when it's booked, so that is where the salary counts."""
 
     def late(payments: dict[str, list[dict[str, Any]]]) -> None:
-        salary = next(t for t in payments["uid-sam"] if t["booking_date"] == "2031-02-21" and "Salary" in t["remittance_information"][0])
+        salary = next(
+            t
+            for t in payments["uid-sam"]
+            if t["booking_date"] == "2031-02-21" and "Salary" in t["remittance_information"][0]
+        )
         salary["transaction_datetime"] = "2031-02-20T23:10:00"
 
     await start(late)
@@ -235,7 +283,9 @@ async def test_a_salary_booked_a_day_after_it_was_made(start, ask: Ask) -> None:
     assert added(found["transactions"]) == found["totals"]["in"]
 
 
-async def test_a_shop_without_a_category_asks_for_one(hass: HomeAssistant, start, ask: Ask, hass_ws_client, hass_admin_user) -> None:
+async def test_a_shop_without_a_category_asks_for_one(
+    hass: HomeAssistant, start, ask: Ask, hass_ws_client, hass_admin_user
+) -> None:
     await start()
     admin = await admin_client(hass, hass_ws_client, hass_admin_user)
     questions = (await ws_call(admin, {"type": f"{DOMAIN}/questions"}))["result"]["questions"]
@@ -244,37 +294,61 @@ async def test_a_shop_without_a_category_asks_for_one(hass: HomeAssistant, start
     asked = {r["title"]: r["question"] for r in rows if r["question"]}
     assert asked["Corner Kiosk"] == {"id": kiosk["id"], "name": "Corner Kiosk"}
     assert set(asked) == {"Corner Kiosk", "Market Stall"}
-    await add_subentry(hass, "category", "Snacks", key="snacks", keywords=["corner kiosk"], order=20)
+    await add_subentry(
+        hass, "category", "Snacks", key="snacks", keywords=["corner kiosk"], order=20
+    )
     rows = (await ask("money_flow", flow="out", limit=100))["transactions"]
     assert {r["title"] for r in rows if r["question"]} == {"Market Stall"}
 
 
-async def test_savings_after_is_unknown_without_a_balance(hass: HomeAssistant, start, ask: Ask) -> None:
+async def test_savings_after_is_unknown_without_a_balance(
+    hass: HomeAssistant, start, ask: Ask
+) -> None:
     await start()
     await set_household(hass, savings_account="cp:0123456789abcdef")
     hass.config_entries.async_update_entry(
         next(e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id == "entry-sam"),
-        options={"payday_entity": "", "person_name": "Sam", "account_roles": {"hash-joint": "joint", "hash-savings": "person"}, "income_match": "harbor café", "payday_day": 21},
+        options={
+            "payday_entity": "",
+            "person_name": "Sam",
+            "account_roles": {"hash-joint": "joint", "hash-savings": "person"},
+            "income_match": "harbor café",
+            "payday_day": 21,
+        },
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get("sensor.household_savings").state == "unknown"
     assert (await ask("spending_table", periods=3))["savings"]["after"] == [None] * 3
 
 
-async def test_an_account_set_aside_is_not_in_the_savings(hass: HomeAssistant, start, ask: Ask) -> None:
+async def test_an_account_set_aside_is_not_in_the_savings(
+    hass: HomeAssistant, start, ask: Ask
+) -> None:
     def add(payments: dict[str, list[dict[str, Any]]]) -> None:
-        payments["uid-joint"].append(past.raw(-300, "2031-02-25", "Sam", text="To savings account B5550123"))
+        payments["uid-joint"].append(
+            past.raw(-300, "2031-02-25", "Sam", text="To savings account B5550123")
+        )
 
     await start(add)
     before = (await ask("spending_table", periods=13))["savings"]
-    await add_subentry(hass, "savings_account", "Buffer", account=savings_key("B5550123"), **{"for": "rent", "balance": 0, "date": "2031-02-20"})
+    await add_subentry(
+        hass,
+        "savings_account",
+        "Buffer",
+        account=savings_key("B5550123"),
+        **{"for": "rent", "balance": 0, "date": "2031-02-20"},
+    )
     after = (await ask("spending_table", periods=13))["savings"]
     assert before == after and after["after"][-1] == 7450
-    (moved,) = [r for r in (await ask("money_flow", flow="moved"))["transactions"] if r["amount"] == 300]
+    (moved,) = [
+        r for r in (await ask("money_flow", flow="moved"))["transactions"] if r["amount"] == 300
+    ]
     assert (moved["from"], moved["to"], moved["savings"]) == ("Joint", "Buffer", None)
 
 
-async def test_nothing_the_bank_wrote_gets_out(start, ask: Ask, caplog: pytest.LogCaptureFixture) -> None:
+async def test_nothing_the_bank_wrote_gets_out(
+    start, ask: Ask, caplog: pytest.LogCaptureFixture
+) -> None:
     await start()
     shown = json.dumps(await ask("money_flow", flow="all", limit=500))
     for text in (shown, caplog.text):

@@ -17,7 +17,9 @@ SAVE_THIS_PERIOD = "save_this_period"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: HouseholdConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: HouseholdConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     async_add_entities([SaveThisPeriodNumber(entry.runtime_data)])
 

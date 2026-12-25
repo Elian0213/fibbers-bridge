@@ -16,9 +16,10 @@ def entry_keys(entry: Mapping[str, Any]) -> list[Any]:
     stimulus = entry.get("stimulus") or {}
     if entry.get("kind") == "remote_key":
         return list(stimulus.get("keys") or [])
-    if entry.get("kind") == "service" and (
-        stimulus.get("domain"), stimulus.get("service")
-    ) == ("remote", "send_command"):
+    if entry.get("kind") == "service" and (stimulus.get("domain"), stimulus.get("service")) == (
+        "remote",
+        "send_command",
+    ):
         command = (stimulus.get("data") or {}).get("command")
         return [command] if isinstance(command, str) else list(command or [])
     return []
