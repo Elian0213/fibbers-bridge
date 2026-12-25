@@ -326,6 +326,8 @@ def _nearest(candidates: Iterable[Debit], day: date, window: int, used: set[str]
 
 # A cost with the debits that can pay it.
 Payable = tuple[FixedCost, list[Debit]]
+# A cost, the debits that paid it, and others that look like it.
+Candidates = tuple[FixedCost, list[Debit], list[Debit]]
 Link = tuple[tuple[FixedCost, date], Debit]  # ((the cost, its expected day), what pays that)
 
 
@@ -407,6 +409,73 @@ def _link(
     return links
 
 
+def _can_pay(
+    costs: Iterable[FixedCost], debits: Iterable[Debit], first: date, last: date
+) -> list[Candidates]:
+    """Per cost the debits that paid it, and the ones in [first, last] of no cost that look like
+    it: the same counterparty, for an amount up to `CHANGED_AMOUNT` off."""
+    costs, by_key = list(costs), {d.key: d for d in debits}
+    claimed = {k for cost in costs for k in cost.keys}
+    unclaimed = [d for d in by_key.values() if first <= d.day <= last and d.key not in claimed]
+    out = []
+    for cost in costs:
+        paid = sorted((by_key[k] for k in cost.keys if k in by_key), key=lambda d: d.day)
+        groups = {d.group for d in paid}
+        name = (cost.match or cost.name).lower()
+        alike = [
+            d
+            for d in unclaimed
+            if (d.group in groups or name in d.name.lower())
+            and abs(d.amount - cost.amount) <= CHANGED_AMOUNT * cost.amount
+        ]
+        out.append((cost, paid, alike))
+    return out
+
+
+def _link_people(
+    can_pay: Iterable[Candidates], first: date, last: date, begin: date, end: date
+) -> tuple[dict[tuple[int, date], Debit], set[int]]:
+    """Where people have a cost at the same company: {(the cost's id, its expected day): what
+    pays that}, and the ids of those costs."""
+    linked: dict[tuple[int, date], Debit] = {}
+    together: set[int] = set()
+    payable = [
+        (cost, [d for d in (*paid, *alike) if first <= d.day <= last])
+        for cost, paid, alike in can_pay
+    ]
+    for group in filter(_people, _sharing(payable)):
+        # A payment near the period can be for a day just outside it.
+        wider = _link(
+            group, begin - timedelta(days=MAX_GAP_DAYS), end + timedelta(days=WIDE_WINDOW_DAYS)
+        )
+        belongs = {debit.key: cost for (cost, _), debit in wider}
+        links = _link(group, begin, end, belongs)
+        linked |= {(id(cost), day): debit for (cost, day), debit in links}
+        together |= {id(cost) for cost, _ in group}
+    return linked, together
+
+
+def _paid(cost: FixedCost, day: date, debit: Debit, paid: list[Debit]) -> Due:
+    """`debit` pays it. One that paid it before, close to the day, is never a changed amount."""
+    near = debit in paid and abs((debit.day - day).days) <= WINDOW_DAYS
+    return Due(
+        cost,
+        day,
+        "paid",
+        debit.day,
+        debit.amount,
+        amount_changed=not near and not _close(debit.amount, cost.amount),
+        paid_key=debit.key,
+    )
+
+
+def _overdue(cost: FixedCost, day: date, today: date) -> Due:
+    late = (today - day).days
+    if late > LATE_GRACE_DAYS:
+        return Due(cost, day, "late", days_late=late)
+    return Due(cost, day, "open")
+
+
 def schedule(
     costs: Iterable[FixedCost],
     debits: Iterable[Debit],
@@ -424,88 +493,32 @@ def schedule(
     months it wasn't paid.
 
     When people have a cost at the same company, `_link` says whose payment pays which."""
-    debits = list(debits)
-    by_key = {d.key: d for d in debits}
-    costs = list(costs)
-    claimed = {k for cost in costs for k in cost.keys}
+    begin = start - timedelta(days=WINDOW_DAYS)
     first, last = (
-        start - timedelta(days=WINDOW_DAYS + WIDE_WINDOW_DAYS),
+        begin - timedelta(days=WIDE_WINDOW_DAYS),
         end + timedelta(days=WIDE_WINDOW_DAYS),
     )
-    unclaimed = [d for d in debits if first <= d.day <= last and d.key not in claimed]
+    can_pay = _can_pay(costs, debits, first, last)
+    linked, together = _link_people(can_pay, first, last, begin, end)
     used: set[str] = set()
     out = []
-    can_pay: list[tuple[FixedCost, list[Debit], list[Debit]]] = []
-    for cost in costs:
-        paid = sorted((by_key[k] for k in cost.keys if k in by_key), key=lambda d: d.day)
-        groups = {d.group for d in paid}
-        name = (cost.match or cost.name).lower()
-        alike = [
-            d
-            for d in unclaimed
-            if (d.group in groups or name in d.name.lower())
-            and abs(d.amount - cost.amount) <= CHANGED_AMOUNT * cost.amount
-        ]
-        can_pay.append((cost, paid, alike))
-    begin = start - timedelta(days=WINDOW_DAYS)
-    linked: dict[tuple[int, date], Debit] = {}
-    together: set[int] = set()
-    for group in _sharing(
-        [
-            (cost, [d for d in (*paid, *alike) if first <= d.day <= last])
-            for cost, paid, alike in can_pay
-        ]
-    ):
-        if not _people(group):
-            continue
-        # A payment near the period can be for a day just outside it.
-        wider = _link(
-            group, begin - timedelta(days=MAX_GAP_DAYS), end + timedelta(days=WIDE_WINDOW_DAYS)
-        )
-        belongs = {debit.key: cost for (cost, _), debit in wider}
-        linked |= {
-            (id(cost), day): debit for (cost, day), debit in _link(group, begin, end, belongs)
-        }
-        together |= {id(cost) for cost, _ in group}
     for cost, paid, alike in can_pay:
         overdue: Due | None = None
         for day in expected_days(cost, begin, end):
-            changed = False
             if id(cost) in together:
                 match = linked.get((id(cost), day))
-                near = (
-                    match is not None
-                    and match in paid
-                    and abs((match.day - day).days) <= WINDOW_DAYS
+            else:
+                match = (
+                    _nearest(paid, day, WINDOW_DAYS, used)
+                    or _nearest(paid, day, WIDE_WINDOW_DAYS, used)
+                    or _nearest(alike, day, WIDE_WINDOW_DAYS, used)
                 )
-                changed = match is not None and not near and not _close(match.amount, cost.amount)
-            elif (match := _nearest(paid, day, WINDOW_DAYS, used)) is None:
-                match = _nearest(paid, day, WIDE_WINDOW_DAYS, used) or _nearest(
-                    alike, day, WIDE_WINDOW_DAYS, used
-                )
-                changed = match is not None and not _close(match.amount, cost.amount)
             if match is not None:
                 used.add(match.key)
-                if day < start and match.day < start:
-                    continue
-                out.append(
-                    Due(
-                        cost,
-                        day,
-                        "paid",
-                        match.day,
-                        match.amount,
-                        amount_changed=changed,
-                        paid_key=match.key,
-                    )
-                )
+                if day >= start or match.day >= start:
+                    out.append(_paid(cost, day, match, paid))
             elif today is not None and day < today:
-                late = (today - day).days
-                overdue = (
-                    Due(cost, day, "late", days_late=late)
-                    if late > LATE_GRACE_DAYS
-                    else Due(cost, day, "open")
-                )
+                overdue = _overdue(cost, day, today)
             else:
                 out.append(Due(cost, day, "open"))
         if overdue is not None:
