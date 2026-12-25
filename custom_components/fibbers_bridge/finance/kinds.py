@@ -13,6 +13,8 @@ DEFAULT_CURRENCY = "EUR"
 
 
 def money(amount: float) -> float:
+    """In cents. Also before a sum is divided: added up in another order it can be a hair off, and
+    half a cent then rounds the other way."""
     return round(amount, 2) + 0.0  # never -0.0
 
 

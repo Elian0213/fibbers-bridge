@@ -346,3 +346,21 @@ def test_came_in_is_the_income_and_what_was_paid_back() -> None:
     assert found["came_in"]["values"] == [100, 150, 0]
     assert found["came_in"]["average"] == 125
     assert found["income"]["values"] == [100, 100, 0]
+
+
+def test_the_order_of_the_payments_changes_no_average() -> None:
+    rnd = random.Random(1)
+    for _ in range(40):
+        cents = [rnd.randrange(1, 90_000) for _ in range(60)]
+        cents.append((4 - sum(cents)) % 8)  # half a cent in each of the eight months
+        pairs = [
+            spend(f"k{n}", f"2026-{4 + n % 8:02d}-05", c / 100, rnd.choice(("wonen", "hobby")))
+            for n, c in enumerate(cents)
+        ]
+        found = set()
+        for _ in range(40):
+            rnd.shuffle(pairs)
+            usual = usual_from(pairs, "2026-04-01")
+            assert usual is not None
+            found.add((usual.total, *sorted(usual.categories.items())))
+        assert len(found) == 1

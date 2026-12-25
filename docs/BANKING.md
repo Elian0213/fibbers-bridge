@@ -453,8 +453,10 @@ an explanation (`until_income`, `over_budget`, `carried_over`, …), as keys wit
 params that the cards put into words. The keys: [API.md](API.md#keys-and-params).
 
 The budget each day starts with is kept in the database, so last week compares
-spending with the budget that applied then. It's settled once every bank has reported
-the day before; choosing another amount to save later that day doesn't change it. A
+spending with the budget that applied then. It's fixed once every bank was read after
+12:00, so just after 13:00, whichever bank is read first; choosing another amount to save
+later that day doesn't change it. A bank that can't be read isn't waited for: one whose
+login has expired, or whose last read of the day failed. A
 day of this week or last week without a kept budget (before the database existed, or
 while Home Assistant was down) is rebuilt: the same sum, from the transactions up to
 its end and the balances without the payments made after it, with today's settings.

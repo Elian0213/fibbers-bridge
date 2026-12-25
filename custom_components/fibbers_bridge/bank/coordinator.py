@@ -135,6 +135,7 @@ class BankData:
     currency: str
     last_sync: datetime | None
     complete_until: date | None  # the last day every current account has all payments of
+    done_on: date | None  # today, once the day budget doesn't wait for this bank any more
     new_payments: int | None  # how many the last read brought
     unbooked: dict[str, unbooked.Open | None]  # per account; None when it isn't known
     emptied: frozenset[str]  # the last read said 0, which `balances` has once a second one says so
@@ -218,6 +219,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._sync_lock = asyncio.Lock()
         self._reauth_started = False
         self.closed = False  # set when the entry is removed: don't write its store again
+        self.done_at_start: date | None = None  # `done_on` of what was stored, before any read
         self._cancelled: set[str] = set()
         self._new = 0  # payments this read brought
         self.last_error: str | None = None
@@ -230,7 +232,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         )
         self.person = str(options.get(OPT_PERSON_NAME) or entry.title)
         self.accounts: list[dict[str, Any]] = list(entry.data.get(CONF_ACCOUNTS) or [])
-        self._account_keys = {account_key(a) for a in self.accounts}
+        # Not a set: everything is added up in this order, the same at every start.
+        self._account_keys = dict.fromkeys(map(account_key, self.accounts)).keys()
         self.payday_rule = payday_rule(options)
         self.income_amount = str(options.get(OPT_INCOME_AMOUNT, DEFAULT_INCOME_AMOUNT))
         self.income_rules = income_rules(
@@ -283,6 +286,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         self._cache.setdefault(
             "extra_income", {"since": dt_util.now().date().isoformat(), "total": 0.0, "seen": {}}
         )
+        self.done_at_start = self._done_on()
         self._transactions = await self._db.async_load(self._account_keys)
         key = await self.hass.async_add_executor_job(
             load_private_key, self.config_entry.data[CONF_PRIVATE_KEY]
@@ -430,6 +434,26 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             for moment in read
         )
 
+    def _done_on(self) -> date | None:
+        """Today, once every current account was read after `BOOKED_BY`, or no read of today is
+        still to come that can: the login is over, or today's last one was."""
+        now = dt_util.now()
+        read = [self._read_at(key) for key in self._current()]
+        noon = datetime.combine(now.date(), reads.BOOKED_BY, now.tzinfo)
+        planned = self._next_read()
+        done = (
+            (bool(read) and all(moment and moment >= noon for moment in read))
+            or self._login_over()
+            or (planned is not None and dt_util.as_local(planned).date() > now.date())
+        )
+        return now.date() if done else None
+
+    def _login_over(self) -> bool:
+        """Whether the bank refused this login, until a new one, or its consent has ended."""
+        until = self.config_entry.data.get(CONF_VALID_UNTIL)
+        ended = self.valid_until is not None and self.valid_until <= dt_util.utcnow()
+        return ended or ("refused" in self._cache and self._cache["refused"] == until)
+
     def _unbooked(self, key: str) -> unbooked.Open | None:
         entry = self._cache.get("accounts", {}).get(key, {})
         return unbooked.still_open(
@@ -542,8 +566,11 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     complete = await self._sync_account(
                         stored, account["uid"], account_key(account), today
                     )
-                except EnableBankingAuthError, EnableBankingKeyRejected, EnableBankingRateLimited:
-                    raise  # every further call fails the same way, or spends the budget
+                except EnableBankingAuthError, EnableBankingKeyRejected:
+                    self._cache["refused"] = self.config_entry.data.get(CONF_VALID_UNTIL)
+                    raise  # every further call fails the same way
+                except EnableBankingRateLimited:
+                    raise  # every further call spends the budget
                 except EnableBankingError as err:
                     # One closed or failing account shouldn't keep the others stale.
                     failures.append(err)
@@ -554,6 +581,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 self._note_booked(started)
                 self._cache["last_sync"] = dt_util.utcnow().isoformat()
                 self._cache["new_payments"] = self._new
+                self._cache.pop("refused", None)
         finally:
             if not self.closed:
                 await self._store.async_save(self._cache)
@@ -589,6 +617,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         entry["pending_out"] = classify.pending_out(raws)
         rows, cancelled = classify.read_batch(raws)
         gone = await self._db.async_apply(key, rows, cancelled)
+        # Another bank that links this account can have deleted it from the database first.
+        gone |= cancelled
         stored = self._transactions.setdefault(key, {})
         self._new += len(rows.keys() - stored.keys())
         stored.update(rows)
@@ -885,6 +915,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             currency=currency,
             last_sync=self._last_sync(),
             complete_until=self._complete_until(),
+            done_on=self._done_on(),
             new_payments=self._cache.get("new_payments"),
             unbooked={key: self._unbooked(key) for key in self._by_key},
             emptied=frozenset(key for key in self._by_key if accounts.get(key, {}).get("zero")),

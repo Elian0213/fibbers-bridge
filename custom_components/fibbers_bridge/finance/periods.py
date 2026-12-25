@@ -59,7 +59,7 @@ def spent_per_day(
         spent[day] = spent.get(day, 0.0) - item.tx["a"]
         if item.category != ONE_OFF_CATEGORY:
             ordinary.append((day, -item.tx["a"]))
-    return spent, ordinary
+    return {day: money(amount) for day, amount in spent.items()}, ordinary
 
 
 def spent_between(spent: Mapping[date, float], start: date, end: date) -> float:
@@ -158,7 +158,7 @@ def periods_table(
             "income": money(sums.income),
             "fixed": money(sums.fixed),
             "variable": money(sums.variable),
-            "per_day": money(sums.variable / days),
+            "per_day": money(money(sums.variable) / days),
             "savings_net": money(sum(a for d, a in savings_flows if start <= d <= end)),
             "categories": {c: money(v) for c, v in sums.categories.items() if money(v)},
         }

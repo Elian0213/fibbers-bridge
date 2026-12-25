@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import random
 
 from custom_components.fibbers_bridge.finance import periods as p
 from custom_components.fibbers_bridge.finance.classify import Classified
@@ -138,3 +139,21 @@ def test_what_a_day_spent_leaves_out_fixed_costs_and_a_one_off_is_not_usual() ->
     spent, ordinary = p.spent_per_day(paid, {rows[3].key})
     assert spent == {date(2026, 12, 1): 13}
     assert ordinary == [(date(2026, 12, 1), 10), (date(2026, 12, 1), -2)]
+
+
+def test_the_order_of_the_payments_changes_no_amount() -> None:
+    """The banks can give them in another order after a start."""
+    rnd = random.Random(1)
+    whole = [(date(2031, 1, 1), date(2031, 2, 9))]
+    for _ in range(40):
+        cents = [rnd.randrange(1, 900) for _ in range(60)]
+        cents.append((20 - sum(cents)) % 40)  # half a cent on each of the 40 days
+        days = [(whole[0][0] + timedelta(days=n % 3)).isoformat() for n in range(61)]
+        items = [item(d, -c / 100, shop=f"Shop {n}") for n, (d, c) in enumerate(zip(days, cents))]
+        per_day, spent = set(), set()
+        for _ in range(40):
+            rnd.shuffle(items)
+            per_day.add(p.periods_table(items, whole, lambda _: False, [])[0]["per_day"])
+            found, _ = p.spent_per_day(((p.made_day(i.tx), i) for i in items), ())
+            spent.add(tuple(sorted(found.items())))
+        assert (len(per_day), len(spent)) == (1, 1)

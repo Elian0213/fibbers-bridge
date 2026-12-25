@@ -732,6 +732,44 @@ async def test_extra_income_counted_twice_before_stays(
     assert bank.data.extra_income_total == 0
 
 
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["a first", "b first"])
+@pytest.mark.parametrize("again", [False, True], ids=["", "restart"])
+async def test_a_cancelled_payment_on_the_shared_account_goes_at_both_banks(
+    hass: HomeAssistant,
+    entries,
+    fake_bank,
+    freezer: FrozenDateTimeFactory,
+    order: tuple[int, int],
+    again: bool,
+) -> None:
+    """They share the database, and only the first one still finds it there. With `again` the
+    second one reads after a restart."""
+    _share_joint_account(hass, entries)
+    for entry in entries:  # one read a day, so only the reads below
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "update_hours": 24})
+    gift = data.raw(40, "2026-12-19", "Stranger", ref="gift")
+    fake_bank.transactions["uid-joint"].append(gift)
+    freezer.move_to(NOW)
+    await _setup_both(hass, entries)
+    for entry in entries:
+        entry.runtime_data._cache["extra_income"].update(
+            total=40.0, seen={"hash-joint:id:gift": ["2026-12-19", 40.0]}
+        )
+    gift["status"] = "CNCL"
+    freezer.move_to("2026-12-20T16:00:00-08:00")
+    first, second = (entries[n] for n in order)
+    await first.runtime_data.async_force_refresh()
+    if again:
+        await second.runtime_data._store.async_save(second.runtime_data._cache)
+        await hass.config_entries.async_reload(second.entry_id)
+    await second.runtime_data.async_force_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    for entry in entries:
+        bank = entry.runtime_data
+        assert "id:gift" not in bank.stored("hash-joint")
+        assert bank.data.extra_income_total == 0
+
+
 def _zorgtoeslag(fake) -> None:
     fake.transactions["uid-joint"] += [
         data.raw(123, d, "Belastingdienst", text="Zorgtoeslag 2026")
@@ -1025,3 +1063,15 @@ async def test_holiday_names_follow_home_assistants_language(
     await household_form(hass, holiday_country="BE")
     assert christmas() == holiday_names("BE", 2026, "nl")(date(2026, 12, 25))
     assert household_entry(hass).options["holiday_country"] == "BE"
+
+
+async def test_the_accounts_keep_the_order_they_were_linked_in(
+    hass: HomeAssistant, entries
+) -> None:
+    """A set of them has another one at every start, and with it all their payments."""
+    linked = [
+        data.ACCOUNT_A | {"identification_hash": f"hash-{n}", "uid": f"uid-{n}"} for n in range(9)
+    ]
+    hass.config_entries.async_update_entry(entries[0], data={**entries[0].data, "accounts": linked})
+    await _setup_both(hass, entries)
+    assert list(entries[0].runtime_data.reads_today()) == [f"hash-{n}" for n in range(9)]

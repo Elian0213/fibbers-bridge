@@ -50,6 +50,7 @@ class FinanceData:
         default_factory=dict
     )  # transaction key → category set by hand
     unsub_stop: CALLBACK_TYPE | None = None
+    fixed: date | None = None  # the last day whose budget doesn't change any more
     holds: int = 0  # who asked the household to wait, see `one_update`
     waiting: bool = False  # and whether something changed meanwhile
 

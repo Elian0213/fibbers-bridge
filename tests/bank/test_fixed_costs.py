@@ -378,3 +378,18 @@ def test_a_cost_somebody_else_really_paid_moves_to_their_account() -> None:
     assert _payers("2031-03-04", ("Robin", 27, 140), paid=paid) == ["sam"]
     # Somebody who never paid it.
     assert _payers("2031-02-25", ("Alex", 27, 140), paid=paid) == ["sam"]
+
+
+def test_of_two_payments_on_one_day_the_closest_amount_paid_it() -> None:
+    """Whatever the keys are: a set of them has another order at every start."""
+    found = set()
+    for n in range(30):
+        paid = [
+            fc.Debit(f"{n}-{amount}", date(2026, 12, 29), amount, "Gym", "gym", None)
+            for amount in (12.5, 28.0, 60.0)
+        ]
+        costs = fc.apply(
+            [], fc.Edits(added=(fc.FixedCost("Gym", None, 2, 30.0),)), paid, today=data.TODAY
+        )
+        found.update(due.paid_amount for due in fc.schedule(costs, paid, *PERIOD, data.TODAY)[:1])
+    assert found == {28.0}
