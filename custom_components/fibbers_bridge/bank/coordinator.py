@@ -12,7 +12,7 @@ Errors keep the last good data on screen, with `last_error` set.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
@@ -808,29 +808,58 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             ]
         return [(account_of[item.key], income.when_booked(item)) for item in classified]
 
-    def _derive(self) -> BankData:
-        today = dt_util.now().date()
-        pairs = self._classified()
-        classified = [item for _, item in pairs]
-        # Regular income is anyone's salary or allowance; this entry's period is its own salary.
+    def _own_income(
+        self, classified: Iterable[classify.Classified], today: date
+    ) -> tuple[income.Income | None, str | None]:
+        """This entry's own salary, and who paid the last one. Regular income is anyone's salary
+        or allowance; this entry's period is its own salary."""
         salaries = sorted(
             (
-                i
+                i.tx
                 for i in classified
                 if i.kind == "salary" and matches_any(i.tx, self.salary_keywords)
             ),
-            key=lambda i: i.tx["d"],
+            key=lambda tx: tx["d"],
         )
-        own = income.expected(
-            self.income_rules[0], (i.tx for i in salaries), today, self.is_holiday
-        )
+        own = income.expected(self.income_rules[0], salaries, today, self.is_holiday)
+        if own is None or not own.starts:
+            return own, None
         # Holiday pay and an expense claim are salary by their keyword, but start no period.
+        paid = [tx for tx in salaries if tx["d"] == own.starts[-1].isoformat()]
+        last = max(paid, key=lambda tx: tx["a"], default=None)
+        return own, merchants.clean_name(last["shop"]) if last else None
+
+    def _balances(self) -> dict[str, tuple[float, str]]:
+        return {
+            key: (entry["balance"], entry.get("currency", DEFAULT_CURRENCY))
+            for key, entry in self._cache.get("accounts", {}).items()
+            if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
+        }
+
+    def _show(
+        self,
+        pairs: Iterable[tuple[str, classify.Classified]],
+        balances: Mapping[str, tuple[float, str]],
+        currency: str,
+    ) -> None:
+        """Every account's payments as the cards show them."""
+        names = account_names(self.hass)
+        by_account: dict[str, list[tuple[str, classify.Classified]]] = {
+            k: [] for k in self._account_keys
+        }
+        for acc_key, item in pairs:
+            by_account[acc_key].append((acc_key, item))
+        self._account_rows, self.keys_by_id = {}, {}
+        for key, items in by_account.items():
+            rows = self._shown[key].rows(items, names, balances.get(key, (0.0, currency))[1])
+            self.keys_by_id.update((row["id"], item.key) for row, (_, item) in zip(rows, items))
+            self._account_rows[key] = txview.newest_first(rows)
+
+    def _derive(self) -> BankData:
+        today = dt_util.now().date()
+        pairs = self._classified()
+        own, employer = self._own_income((item for _, item in pairs), today)
         salary_days = list(own.starts) if own else []
-        last = max(
-            (i.tx for i in salaries if salary_days and i.tx["d"] == salary_days[-1].isoformat()),
-            key=lambda tx: tx["a"],
-            default=None,
-        )
         period = payday.current_period(
             today,
             salary_days,
@@ -844,28 +873,13 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         # The household's period when it's known, else this entry's own; a late
         # salary keeps it open past the predicted payday.
         shared = self._finance.period or period
-        start, end = shared.start, shared.last_day(today) + timedelta(days=1)
-        accounts = self._cache.get("accounts", {})
-        balances = {
-            key: (entry["balance"], entry.get("currency", DEFAULT_CURRENCY))
-            for key, entry in accounts.items()
-            if key in self._account_keys and isinstance(entry.get("balance"), (int, float))
-        }
+        balances = self._balances()
         currency = next((c for _, c in balances.values()), DEFAULT_CURRENCY)
-        names = account_names(self.hass)
-        by_account: dict[str, list[tuple[str, classify.Classified]]] = {
-            k: [] for k in self._account_keys
-        }
-        for acc_key, item in [*pairs, *self._classified(savings=True)]:
-            by_account[acc_key].append((acc_key, item))
-        self._account_rows, self.keys_by_id = {}, {}
-        for key, items in by_account.items():
-            rows = self._shown[key].rows(items, names, balances.get(key, (0.0, currency))[1])
-            self.keys_by_id.update((row["id"], item.key) for row, (_, item) in zip(rows, items))
-            self._account_rows[key] = txview.newest_first(rows)
+        self._show([*pairs, *self._classified(savings=True)], balances, currency)
+        accounts = self._cache.get("accounts", {})
         return BankData(
-            period_start=start,
-            period_end=end,
+            period_start=shared.start,
+            period_end=shared.last_day(today) + timedelta(days=1),
             balances=balances,
             extra_income_total=float(self._cache["extra_income"].get("total", 0.0)),
             currency=currency,
@@ -878,7 +892,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             last_error=self.last_error,
             valid_until=self.valid_until,
             period=period,
-            employer=merchants.clean_name(last["shop"]) if last else None,
+            employer=employer,
             periods_seen=len(payday.salary_starts(salary_days)) if period.from_salary else 0,
             recent={key: txview.recent(rows) for key, rows in self._account_rows.items()},
         )
