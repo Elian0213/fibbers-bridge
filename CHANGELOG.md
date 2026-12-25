@@ -3,7 +3,10 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.16.2] — Unreleased
+## [0.16.2] — 2026-12-25
+
+Budgets and averages no longer depend on which bank is read first or on a restart. The database
+doesn't change.
 
 ### Changed
 
