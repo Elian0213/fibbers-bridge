@@ -1,0 +1,97 @@
+# https://contributors.home-assistant.io/core/quality-scale/rules/
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage:
+    status: todo
+    comment: 90% of the bank's flow and of the Philips TV's.
+  dependency-transparency: done
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: There are none.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: There are none.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup:
+    status: todo
+    comment: A Philips TV is set up without trying it, as it's often off.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: >
+      A bank that can't be read keeps showing its last balance, with the time of the last read next
+      to it. The sensor of a Philips TV does become unavailable.
+  integration-owner: done
+  log-when-unavailable:
+    status: todo
+    comment: A bank that fails is logged at every read, not once.
+  parallel-updates: done
+  reauthentication-flow:
+    status: todo
+    comment: The bank has one, the Philips TV doesn't.
+  test-coverage:
+    status: todo
+    comment: 96% in all. The bank's client, both flows, appletv, philips and probe have modules under 95%.
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: todo
+    comment: A Philips TV can be found on the network. A bank can't.
+  discovery-update-info:
+    status: todo
+    comment: Goes with discovery.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: todo
+    comment: Which Philips TVs work is only written down for Titan OS.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: An entry is one device.
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow:
+    status: todo
+    comment: The household's lists have one, a bank and a Philips TV don't.
+  repair-issues: done
+  stale-devices:
+    status: exempt
+    comment: An entry is one device, removed with it.
+
+  # Platinum
+  async-dependency: done
+  inject-websession:
+    status: todo
+    comment: The bank's client does, the Philips library makes its own.
+  strict-typing:
+    status: todo
+    comment: mypy checks the bank and the household, not strictly, and not the TV modules.

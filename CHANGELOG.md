@@ -10,6 +10,11 @@ All notable changes to this project are documented here. This project adheres to
 - Needs Home Assistant 2026.10 or newer, the version it's tested with. Before, HACS also offered it
   for older ones.
 
+### Added
+
+- The README says how to remove it, and `quality_scale.yaml` where it stands on Home Assistant's
+  quality scale.
+
 ## [0.16.1] — 2026-12-24
 
 Expense claims an employer pays back no longer change the pay period. The database doesn't change,

@@ -42,6 +42,14 @@ own card.
 3. **Settings → Devices & services → Add integration → Fibbers Bridge**, then pick
    what to add.
 
+## Remove
+
+1. **Settings → Devices & services → Fibbers Bridge**: delete each entry. Deleting a bank ends its
+   access and deletes its transactions.
+2. Remove Fibbers Bridge where you installed it, and restart Home Assistant.
+3. `fibbers_bridge.db` in your configuration directory still has the day budgets and the categories
+   you set by hand. Delete it when you don't need them.
+
 ## Entry kinds
 
 - **Bank**: one Enable Banking login, so one person. Balances, transactions,
