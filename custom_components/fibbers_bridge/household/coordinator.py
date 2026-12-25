@@ -19,7 +19,7 @@ import hashlib
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -188,9 +188,6 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             unbooked.Spending()
         )  # as of today, also when a day before is worked out again
         self._rebuilding: asyncio.Task[None] | None = None
-        # The day whose budget was kept before yesterday was complete. Nobody wrote down whether
-        # today's was, so a start works it out once more.
-        self._unsettled: date | None = dt_util.now().date()
 
     @property
     def config(self) -> HouseholdConfig:
@@ -285,15 +282,23 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
     @callback
     def _remember(self, data: HouseholdData) -> None:
         """Keep the budget today started with, for the days to come to look back on.
-        It can still change until yesterday is complete, not after."""
-        if not self._all_banks():
+        It can still change until every bank is done for today, not after."""
+        if not self._all_banks(but_failed=True):
             return
-        self._check_basis(data)
-        day, budget = data.today, day_budget.start_of_day(data.plan.inputs)[0].per_day
-        settled = self._reported(day) >= day - timedelta(days=1)
-        if settled and day in self._history and self._unsettled != day:
+        day, members = data.today, self._members()
+        done = all(bank.data.done_on == day for bank in members)
+        if self._all_banks():
+            self._check_basis(data)
+        elif day in self._history or not done:
+            return  # what the whole household kept is better
+        # Every bank done before the start: then it was fixed before it, too.
+        if day in self._history and (
+            self._finance.fixed == day or all(bank.done_at_start == day for bank in members)
+        ):
             return
-        self._unsettled = None if settled else day
+        if done:
+            self._finance.fixed = day
+        budget = day_budget.start_of_day(data.plan.inputs)[0].per_day
         if self._history.get(day) != budget:
             self._history[day] = budget
             self._store_budgets(self._finance.db.async_set_budget(day.isoformat(), budget))
@@ -344,11 +349,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             self.hass, write, f"{DOMAIN} day budget history"
         )
 
-    def _all_banks(self) -> bool:
-        """Whether every bank is in: during a start or a reload the household is half of itself."""
+    def _all_banks(self, *, but_failed: bool = False) -> bool:
+        """Whether every bank is in: during a start or a reload the household is half of itself.
+        With `but_failed` one that can't be set up doesn't count."""
         loaded = {member.config_entry.entry_id for member in self._members()}
         return bool(loaded) and all(
-            entry.entry_id in loaded
+            entry.entry_id in loaded or (but_failed and entry.state is ConfigEntryState.SETUP_ERROR)
             for entry in bank_entries(self.hass)
             if entry.disabled_by is None
         )
