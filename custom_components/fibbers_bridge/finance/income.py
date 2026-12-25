@@ -25,7 +25,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from statistics import median
@@ -40,10 +40,12 @@ from .payday import (
     HolidayCheck,
     PaydayRule,
     Period,
+    day_number_bounds,
     is_working_day,
     next_payday_after,
     no_holidays,
     pay_period,
+    period_bounds,
     predicted_payday,
     salary_starts,
 )
@@ -431,3 +433,36 @@ def detect_allowances(
             )
         )
     return out
+
+
+def find(
+    received: Sequence[tuple[IncomeRule, Mapping[str, Mapping[str, Any]]]],
+    unmatched: Collection[tuple[str, str, Mapping[str, Any]]],
+    today: date,
+    is_holiday: HolidayCheck = no_holidays,
+    amounts: Mapping[str, str] | None = None,
+) -> list[Income]:
+    """Every income of the household with the keys of its payments: what the rules find in what
+    their bank `received`, and the allowances in what no rule claims: (owner, key, transaction)."""
+    out = [
+        replace(found, keys=frozenset(payments))
+        for (rule, _), payments in zip(received, assign(received))
+        if (found := expected(rule, payments.values(), today, is_holiday)) is not None
+    ]
+    keys: dict[tuple[str, str | None], set[str]] = {}
+    for owner, key, tx in unmatched:
+        keys.setdefault((owner, allowance_name(tx)), set()).add(key)
+    allowances = detect_allowances(
+        ((owner, tx) for owner, _, tx in unmatched), today, is_holiday, amounts
+    )
+    out += [replace(one, keys=frozenset(keys[one.person, one.name])) for one in allowances]
+    return out
+
+
+def household_bounds(
+    period: Period, main: Income | None, today: date, fallback_day: int, count: int
+) -> list[tuple[date, date]]:
+    """The last `count` periods up to `period`, oldest first; the running one ends today."""
+    if period.from_salary and main is not None:
+        return period_bounds(list(main.starts), today, count)
+    return day_number_bounds(today, fallback_day, count)
