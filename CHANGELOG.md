@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.2] — Unreleased
+
+### Changed
+
+- Needs Home Assistant 2026.10 or newer, the version it's tested with. Before, HACS also offered it
+  for older ones.
+
 ## [0.16.1] — 2026-12-24
 
 Expense claims an employer pays back no longer change the pay period. The database doesn't change,

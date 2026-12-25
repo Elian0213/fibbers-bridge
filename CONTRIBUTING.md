@@ -19,30 +19,34 @@ The code layout and the design rules are in
    (`translations/en.json` is a copy; `nl.json` covers the bank and household),
    and its fields and result in `docs/API.md`.
 4. Run the tests, lint and types (below), then open a PR. The **Validate**
-   workflow runs HACS, `hassfest` and the tests on every push; all must pass.
+   workflow runs HACS, `hassfest`, ruff, mypy and the tests on every push; all must pass.
 
 ## Tests
 
 No build step (pure Python + YAML/JSON). The tests use
 `pytest-homeassistant-custom-component`, which pulls a matching Home Assistant.
 HA is Linux-first and 2026.3+ needs Python 3.14, so the suite doesn't import on
-Windows. Run it in Docker, in an image with `requirements-test.txt`, `ruff` and
-`mypy` installed (here `fibbers-test:frontend`):
+Windows. Run it in Docker, in an image with `requirements-test.txt` installed
+(here `fibbers-test:frontend`):
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src" -w /src fibbers-test:frontend \
-  sh -c 'python -m pytest -q -p no:cacheprovider; ruff check .; mypy'
+  sh -c 'python -m pytest -q -p no:cacheprovider; ruff check .; ruff format --check .; mypy'
 ```
 
 (`$(pwd -W)` is Git Bash on Windows; use `$(pwd)` on Linux or macOS.) Without
 Docker, on Linux or macOS with Python 3.14:
 
 ```bash
-pip install -r requirements-test.txt ruff mypy
+pip install -r requirements-test.txt
 pytest -q
 ruff check .
+ruff format --check .
 mypy
 ```
+
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` keeps the formatting commit out
+of `git blame`.
 
 Mypy checks the modules listed in `pyproject.toml` (`finance/` whole). The TV
 modules, the flows and the service table type against Home Assistant's schema
