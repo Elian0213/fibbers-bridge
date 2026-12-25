@@ -13,7 +13,7 @@ No Home Assistant imports; unit-tested directly.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -21,6 +21,7 @@ from typing import Any
 from .classify import Classified
 from .dates import made_day
 from .kinds import INCOME_KINDS, SAVINGS_CATEGORY, SPEND_KINDS, money
+from .rules import ONE_OFF_CATEGORY
 
 USUAL_PERIODS = 4  # the full periods "usual" looks at
 MIN_USUAL_PERIODS = 2
@@ -43,6 +44,22 @@ def usual_per_day(
     amounts = [amount for day, amount in payments if start <= day <= end]
     week = WEEK * sum(amounts) / days
     return money(sum(amount for amount in amounts if abs(amount) <= week) / days)
+
+
+def spent_per_day(
+    payments: Iterable[tuple[date, Classified]], fixed: Container[str]
+) -> tuple[dict[date, float], list[tuple[date, float]]]:
+    """What each day spent without the `fixed` payments, and those (day, amount) that say
+    something about a usual day: not the ones set to one-off."""
+    spent: dict[date, float] = {}
+    ordinary: list[tuple[date, float]] = []
+    for day, item in payments:
+        if item.kind not in SPEND_KINDS or item.key in fixed:
+            continue
+        spent[day] = spent.get(day, 0.0) - item.tx["a"]
+        if item.category != ONE_OFF_CATEGORY:
+            ordinary.append((day, -item.tx["a"]))
+    return spent, ordinary
 
 
 def spent_between(spent: Mapping[date, float], start: date, end: date) -> float:

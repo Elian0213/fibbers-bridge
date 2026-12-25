@@ -151,3 +151,7 @@ def test_before_an_income_only_what_is_on_the_accounts_can_be_spent() -> None:
     # 1,400 until payday either way: evenly, or less until the salary is in and more after it.
     assert plan(1245, 0) == [(18, 77.78)]
     assert plan(400, 845) == [(7, 57.14), (11, 90.91)]
+
+
+def test_each_amount_is_taken_out_once() -> None:
+    assert sa.without([24, 50, 24], [24, 10]) == [50, 24]

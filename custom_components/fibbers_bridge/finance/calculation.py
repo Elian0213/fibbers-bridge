@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, NamedTuple
 
-from .day_budget import Plan, remaining, start_of_day
+from .day_budget import Inputs, Plan, remaining, start_of_day
 from .fixed_costs import Due, FixedCost
 from .income import Income, arrives, upcoming
 from .kinds import SPEND_KINDS, money
@@ -137,6 +137,35 @@ def lines_of(
     return out
 
 
+def _expect(
+    lines: Mapping[LineId, _Line],
+    inputs: Inputs,
+    incomes: Iterable[Income],
+    rent: set[FixedCost],
+    aside: Aside | None,
+) -> None:
+    """Put what is still to come this period in its line."""
+    for i in upcoming(incomes, inputs.today, inputs.last_day):
+        lines[_income_line(i)].expect(i.amount or 0.0, i.next_date, late=i.late)
+    for due in inputs.dues:
+        if due.unpaid and max(due.day, inputs.today) <= inputs.last_day:
+            line = LineId("rent" if due.cost in rent else "fixed_costs")
+            lines[line].expect(-due.amount, due.day, late=due.status == "late")
+            if aside is not None and due.covered:
+                lines[aside.line].expect(due.covered, due.day)
+    if inputs.savings_needed:
+        lines[LineId("savings")].expect(-inputs.savings_needed, inputs.savings_day)
+
+
+def _rows(lines: Iterable[_Line], aside: Aside | None) -> list[dict[str, Any]]:
+    """The lines with something in them."""
+    rows = [row for line in lines if (row := line.as_dict())["done"] or row["expected"]]
+    for row in rows:
+        if aside is not None and row["key"] == "set_aside":
+            row["for"] = aside.purpose
+    return rows
+
+
 def calculation(
     plan: Plan,
     booked: Iterable[Booked],
@@ -161,28 +190,13 @@ def calculation(
     for payment in booked:
         if (line := counted.get(payment.key)) is not None:
             lines[line].book(payment)
-
     lines[LineId("unbooked")].done = -unbooked
-
-    for i in incomes:
-        if upcoming([i], today, inputs.last_day):
-            lines[_income_line(i)].expect(i.amount or 0.0, i.next_date, late=i.late)
-    for due in inputs.dues:
-        if due.unpaid and max(due.day, today) <= inputs.last_day:
-            line = LineId("rent" if due.cost in rent else "fixed_costs")
-            lines[line].expect(-due.amount, due.day, late=due.status == "late")
-            if aside is not None and due.covered:
-                lines[aside.line].expect(due.covered, due.day)
-    if inputs.savings_needed:
-        lines[LineId("savings")].expect(-inputs.savings_needed, inputs.savings_day)
+    _expect(lines, inputs, incomes, rent, aside)
 
     opening = lines[LineId("opening")]
     opening.done = inputs.available - sum(money(line.done) for line in lines.values())
     opening.done_on = inputs.period_start
-    rows = [row for line in lines.values() if (row := line.as_dict())["done"] or row["expected"]]
-    for row in rows:
-        if aside is not None and row["key"] == "set_aside":
-            row["for"] = aside.purpose
+    rows = _rows(lines.values(), aside)
     totals = {
         section: money(sum(row["amount"] for row in rows if row["section"] == section))
         for section in ("in", "out")

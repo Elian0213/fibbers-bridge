@@ -53,7 +53,7 @@ from ..finance.household import Household
 from ..finance.kinds import DEFAULT_CURRENCY, INCOME_KINDS, SPEND_KINDS, money
 from ..finance.payday import Period
 from ..finance.questions import Question
-from ..finance.rules import ONE_OFF_CATEGORY, matches_any
+from ..finance.rules import matches_any
 from ..finance.savings import Choice, Standing
 from ..finance.set_aside import Pot
 from .config import HouseholdConfig
@@ -146,6 +146,21 @@ class _Payments:
     flows: list[savings.Flow]
     aside: frozenset[str]  # the transfers to and from the account set aside for fixed costs, by key
     aside_flows: list[savings.Flow]  # and what they moved into it
+
+    def until(self, day: date) -> _Payments:
+        """What was made up to and including `day`."""
+        last = day.isoformat()
+        return replace(
+            self,
+            all=[payment for payment in self.all if payment.day <= day],
+            received=[
+                (rule, {key: tx for key, tx in came_in.items() if tx["d"] <= last})
+                for rule, came_in in self.received
+            ],
+            unmatched=[one for one in self.unmatched if one[0] <= day],
+            debits=[one for one in self.debits if one[0] <= day],
+            flows=[flow for flow in self.flows if flow[0] <= day],
+        )
 
 
 class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
@@ -531,104 +546,80 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         plan = day_budget.plan(data.plan.inputs, self._history, rebuilt)
         return {**day_budget.view(plan, day, data.spent), "currency": data.currency}
 
-    def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
-        """What the household's numbers come from; with `as_of`, as it stood at the
-        end of `today` (a past day): the payments made after it left out, and taken
-        out of the balances."""
-        config = self.config
-        members = self._members()
-        known = self._known_payments(members)
-        pairs = {p.item.key: (p.account, p.item) for p in known.all if not as_of or p.day <= today}
-        received = known.received
-        if as_of:
-            last = today.isoformat()
-            received = [
-                (rule, {key: tx for key, tx in came_in.items() if tx["d"] <= last})
-                for rule, came_in in received
-            ]
+    def _balances(
+        self, members: list[BankCoordinator], known: _Payments, today: date, *, as_of: bool
+    ) -> tuple[dict[str, float], str]:
+        """What is on each account, and the currency; with `as_of` at the end of `today`."""
         balances: dict[str, float] = {}
         currency = DEFAULT_CURRENCY
         for account, member in self._read_last(members).items():
             amount, currency = member.data.balances[account]
             stored = known.amounts[member.config_entry.entry_id, account] if as_of else ()
             balances[account] = money(amount - sum(a for day, a in stored if day > today))
+        return balances, currency
 
-        incomes = [
-            replace(found, keys=frozenset(payments))
-            for (rule, _), payments in zip(received, income.assign(received))
-            if (found := income.expected(rule, payments.values(), today, self._is_holiday))
-            is not None
-        ]
-        home = self._finance.home
+    def _incomes(self, known: _Payments, today: date) -> list[income.Income]:
+        home = self.home
         amounts = {
             home.owner(account): bank.income_amount
             for account in home.accounts
             if (bank := self._finance.banks.get(account.entry_id)) is not None
         }
-        unmatched = [payment[1:] for payment in known.unmatched if not as_of or payment[0] <= today]
-        allowances = income.detect_allowances(
-            ((owner, tx) for owner, _, tx in unmatched), today, self._is_holiday, amounts
-        )
-        incomes += [
-            replace(
-                found,
-                keys=frozenset(
-                    key
-                    for owner, key, tx in unmatched
-                    if (owner, income.allowance_name(tx)) == (found.person, found.name)
-                ),
-            )
-            for found in allowances
-        ]
+        unmatched = [(owner, key, tx) for _, owner, key, tx in known.unmatched]
+        return income.find(known.received, unmatched, today, self._is_holiday, amounts)
+
+    def _chosen(self, period: Period, *, as_of: bool) -> Choice | None:
+        """The amount chosen to save in this period. What a past day would have saved was worked
+        out before anything was chosen."""
+        if self._choice is None or as_of or self._choice.period_start != period.start:
+            return None
+        return self._choice
+
+    def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
+        """What the household's numbers come from; with `as_of`, as it stood at the
+        end of `today` (a past day): the payments made after it left out, and taken
+        out of the balances."""
+        config, members = self.config, self._members()
+        known = self._known_payments(members)
+        if as_of:
+            known = known.until(today)
+        pairs = {p.item.key: (p.account, p.item) for p in known.all}
+        balances, currency = self._balances(members, known, today, as_of=as_of)
+
+        incomes = self._incomes(known, today)
         main = income.main_earner(incomes, config.main_earner)
         fallback = self._fallback_payday(members)
         period = income.household_period(today, main, fallback)
-        if period.from_salary and main is not None:
-            bounds = payday.period_bounds(list(main.starts), today, BANK_MAX_PERIODS)
-        else:
-            bounds = payday.day_number_bounds(today, fallback, BANK_MAX_PERIODS)
+        bounds = income.household_bounds(period, main, today, fallback, BANK_MAX_PERIODS)
 
-        debits = [debit for day, debit in known.debits if not as_of or day <= today]
+        debits = [debit for _, debit in known.debits]
         costs = fixed_costs.apply(
             fixed_costs.detect(debits, today), config.fixed_edits, debits, known.named, today=today
         )
         dues = fixed_costs.schedule(costs, debits, period.start, period.last_day(today), today)
         groups = fixed_costs.groups(costs, {key: item.category for key, (_, item) in pairs.items()})
-        in_it, for_it = self._set_aside(known, balances, dues, groups, period, today)
-        flows = [f for f in known.flows if not as_of or f[0] <= today]
-        pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
-        # What a past day would have saved was worked out before anything was chosen.
-        choice = (
-            self._choice
-            if self._choice and self._choice.period_start == period.start and not as_of
-            else None
-        )
-        saved, standing = self._savings(flows, balances, period, main, pay_rule, today, choice)
         fixed_paid = calculation.paid_by(costs, dues)
-        spent: dict[date, float] = {}
-        ordinary: list[tuple[date, float]] = []  # what `usual` looks at
-        for payment in known.all:
-            item, day = payment.item, payment.day
-            if (
-                item.kind in SPEND_KINDS
-                and item.key not in fixed_paid
-                and (not as_of or day <= today)
-            ):
-                spent[day] = spent.get(day, 0.0) - item.tx["a"]
-                if item.category != ONE_OFF_CATEGORY:
-                    ordinary.append((day, -item.tx["a"]))
-        if not as_of:
-            self._unbooked = self._open(
+
+        pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
+        choice = self._chosen(period, as_of=as_of)
+        saved, standing = self._savings(
+            known.flows, balances, period, main, pay_rule, today, choice
+        )
+
+        in_it, for_it = self._set_aside(known, balances, dues, groups, period, today)
+        if as_of:
+            open_, pot = self._unbooked, Pot(in_it)
+            back = open_.aside  # it was still there
+            dues = set_aside.cover(dues, for_it, pot.balance)
+        else:
+            open_ = self._unbooked = self._open(
                 members, known, dues, saved["needed_this_period"], today, (in_it, for_it)
             )
-        open_ = self._unbooked
-        if as_of:
-            pot = Pot(in_it)
-            back = open_.aside  # it was still there
-        else:
             pot = self._pot(members, incomes, in_it, for_it, today)
             back = pot.arriving
-        dues = set_aside.cover(dues, for_it, pot.balance, () if as_of else open_.taken)
+            dues = set_aside.cover(dues, for_it, pot.balance, open_.taken)
+
+        spent, ordinary = periods.spent_per_day(((p.day, p.item) for p in known.all), fixed_paid)
         back += open_.held  # what left the balances and hasn't been spent on this day
         for day, amount in open_.days().items():
             if day <= today:
@@ -657,7 +648,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             since=since,
             balances=balances,
             currency=currency,
-            flows=flows,
+            flows=known.flows,
             savings=saved,
             standing=standing,
             choice=choice,
@@ -694,6 +685,23 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         member = self._read_last(self._members()).get(account)
         return member is not None and account in member.data.emptied
 
+    def _above(
+        self,
+        states: Mapping[str, unbooked.Open | None],
+        current: set[str],
+        incomes: Iterable[income.Income],
+    ) -> list[float]:
+        """What is in the balance of a current account and not listed, and isn't something else
+        that came in: an income, or from another own account."""
+        above = [
+            one.above
+            for key, one in states.items()
+            if key in current and one is not None and one.above
+        ]
+        arrived = [amount for key, amount in self._unbooked.arrived if key in current]
+        expected = [money(i.amount) for i in incomes if i.expected and i.amount]
+        return set_aside.without(above, [*arrived, *expected])
+
     def _pot(
         self,
         members: list[BankCoordinator],
@@ -708,18 +716,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         current = self.home.keys("person", "joint")
         read_last = self._read_last(members)
         states = {key: member.data.unbooked.get(key) for key, member in read_last.items()}
-        expected = [money(i.amount) for i in incomes if i.expected and i.amount]
-        above = [
-            one.above
-            for key, one in states.items()
-            if key in current and one is not None and one.above
-        ]
-        for amount in [
-            *(amount for key, amount in self._unbooked.arrived if key in current),
-            *expected,
-        ]:
-            if amount in above:
-                above.remove(amount)  # something else that came in
+        above = self._above(states, current, incomes)
         if self.home.account(aside.account) is None:
             return set_aside.on_its_way(
                 in_it, costs, linked=False, left_current=self._unbooked.aside, above=above
@@ -735,27 +732,21 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if amount > in_it or (its is not None and its.above != amount)
         ]
         from_it = list(self._came_from(members, aside.account, current, today))
-        for amount in list(from_it):
-            if amount in lots:  # off its balance already
-                from_it.remove(amount)
-                lots.remove(amount)
         to_current = [
             amount
             for key, amount in self._on_its_way(members, current, today, {aside.account})
             if (one := states.get(key)) is not None and one.above != amount
         ]
-        for amount in to_current:
-            if amount in lots:  # listed, so no longer in doubt
-                lots.remove(amount)
         return set_aside.on_its_way(
             in_it,
             costs,
             linked=True,
             left_current=self._unbooked.aside,
             above=above,
-            lots=lots,
+            # Listed on either side, so no longer in doubt.
+            lots=set_aside.without(set_aside.without(lots, from_it), to_current),
             to_it=sum(to_it),
-            from_it=sum(from_it),
+            from_it=sum(set_aside.without(from_it, lots)),  # the rest is off its balance already
             to_current=sum(to_current),
         )
 

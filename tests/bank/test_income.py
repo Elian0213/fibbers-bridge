@@ -205,13 +205,18 @@ def test_only_the_regular_salary_opens_a_period() -> None:
         (date(2026, 11, 25), 3000.0),
         (date(2026, 12, 18), 3000.0),  # December, paid early
     ]
-    assert inc.regular_starts(paid) == [
+    txs = [
+        {"d": day.isoformat(), "a": amount, "shop": "Employer A", "text": "Salary"}
+        for day, amount in paid
+    ]
+    found = inc.expected(RULE_A, txs, date(2026, 12, 20), holiday)
+    assert found is not None
+    assert list(found.starts) == [
         date(2026, 9, 25),
         date(2026, 10, 23),
         date(2026, 11, 25),
         date(2026, 12, 18),
     ]
-    assert inc.regular_starts([]) == []
 
 
 def test_a_bonus_doesnt_split_the_household_period() -> None:
@@ -321,3 +326,34 @@ def test_a_bonus_in_a_weekend_says_nothing_about_payday() -> None:
     assert _next(AUTO, [*_paid_on("2026-11-20", "2026-12-21", "2027-01-21"), bonus]) == date(
         2027, 2, 19
     )
+
+
+def test_every_income_knows_its_own_payments() -> None:
+    salary = {
+        f"a{n}": {"d": day, "a": 3000.0, "shop": "Employer A", "text": "Salary"}
+        for n, day in enumerate(("2026-11-25", "2026-12-18"))
+    }
+    other = [("Joint", f"z{n}", tx) for n, tx in enumerate(ZORG)]
+    stranger = ("Joint", "s", {"d": "2026-12-01", "a": 25.0, "shop": "Alex", "text": ""})
+    found = inc.find([(RULE_A, salary), (RULE_B, {})], [*other, stranger], data.TODAY, holiday)
+    assert {(i.person, i.kind): i.keys for i in found if i.keys} == {
+        ("Person A", "salary"): {"a0", "a1"},
+        ("Joint", "allowance"): {key for _, key, _ in other},
+    }
+
+
+def test_the_periods_go_by_the_salary_or_else_by_the_day_number() -> None:
+    today = date(2026, 12, 20)
+    days = ("2026-11-25", "2026-12-18")
+    paid = [{"d": d, "a": 3000.0, "shop": "Employer A", "text": "Salary"} for d in days]
+    main = inc.expected(RULE_A, paid, today, holiday)
+    period = inc.household_period(today, main)
+    assert inc.household_bounds(period, main, today, 25, 6) == [
+        (date(2026, 11, 25), date(2026, 12, 17)),
+        (date(2026, 12, 18), today),
+    ]
+    period = inc.household_period(today, None, 25)
+    assert inc.household_bounds(period, None, today, 25, 2) == [
+        (date(2026, 10, 25), date(2026, 11, 24)),
+        (date(2026, 11, 25), today),
+    ]

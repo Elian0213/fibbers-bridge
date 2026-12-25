@@ -124,3 +124,17 @@ def test_usual_needs_two_full_periods_and_looks_at_four() -> None:
     assert p.usual_per_day(_daily(50), FULL, date(2026, 10, 2)) is None
     older = (date(2026, 7, 2), date(2026, 7, 31))
     assert p.usual_per_day([*_daily(50), (date(2026, 7, 5), 300.0)], [older, *FULL], older[0]) == 50
+
+
+def test_what_a_day_spent_leaves_out_fixed_costs_and_a_one_off_is_not_usual() -> None:
+    rows = [
+        item("2026-12-01", -10.0),
+        item("2026-12-01", -5.0, category="eenmalig"),
+        item("2026-12-01", 2.0, kind="refund"),
+        item("2026-12-02", -700.0, shop="Landlord"),
+        item("2026-12-02", -50.0, kind="savings"),
+    ]
+    paid = [(date.fromisoformat(row.tx["d"]), row) for row in rows]
+    spent, ordinary = p.spent_per_day(paid, {rows[3].key})
+    assert spent == {date(2026, 12, 1): 13}
+    assert ordinary == [(date(2026, 12, 1), 10), (date(2026, 12, 1), -2)]

@@ -81,6 +81,15 @@ def fits(amount: float, costs: Sequence[Due]) -> bool:
     return amount in amounts(costs)
 
 
+def without(amounts: Iterable[float], others: Iterable[float]) -> list[float]:
+    """`amounts` with each of `others` taken out once."""
+    left = list(amounts)
+    for amount in others:
+        if amount in left:
+            left.remove(amount)
+    return left
+
+
 def on_its_way(
     balance: float,
     costs: Sequence[Due],

@@ -7,7 +7,7 @@ is set aside for) and fixed-cost corrections.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 import logging
@@ -205,19 +205,40 @@ def set_aside_data(
     return {PURPOSE: purpose, "balance": float(balance or 0), "date": str(day)}
 
 
+def _anchor(options: Mapping[str, Any]) -> savings.Anchor | None:
+    if (day := _date(options.get(OPT_SAVINGS_ANCHOR_DATE))) is None:
+        return None
+    return savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), day)
+
+
+def _brands(stores: list[ConfigSubentry]) -> merchants.Brands:
+    if not stores:
+        return merchants.STORE_BRANDS
+    return merchants.brands(
+        (needle, s.title) for s in stores for needle in s.data.get("needles") or ()
+    )
+
+
+def _own(accounts: list[ConfigSubentry]) -> dict[str, Any]:
+    """What says a payment goes to an own account: its number, a part of its name, or a
+    member's whole name."""
+    texts = [m for s in accounts for m in s.data.get("match") or ()]
+    names = [m for m in texts if not is_iban(m)]
+    whole = [s for s in accounts if s.data.get("whole_name")]
+    people = {m for s in whole for m in s.data.get("match") or ()}
+    return {
+        "own_ibans": "\n".join(m.replace(" ", "").upper() for m in texts if is_iban(m)),
+        "own_names": tuple(m.lower() for m in names if m not in people),
+        "own_people": frozenset(merchants.person_key(m) for m in names if m in people),
+    }
+
+
+def _savings_names(accounts: list[ConfigSubentry]) -> dict[str, str]:
+    return {s.data["account"]: s.title for s in accounts if not s.data.get(UNNAMED)}
+
+
 def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfig:
     options = entry.options
-    anchor_day = _date(options.get(OPT_SAVINGS_ANCHOR_DATE))
-    accounts = _of(entry, SUB_OWN_ACCOUNT)
-    own = [m for s in accounts for m in s.data.get("match") or ()]
-    people = {
-        m
-        for s in accounts
-        if s.data.get("whole_name")
-        for m in s.data.get("match") or ()
-        if not is_iban(m)
-    }
-    stores = _of(entry, SUB_STORE)
     return HouseholdConfig(
         goal_amount=float(options.get(OPT_GOAL_AMOUNT) or 0),
         goal_date=_date(options.get(OPT_GOAL_DATE)),
@@ -227,27 +248,15 @@ def from_entry(entry: ConfigEntry, country: str | None = None) -> HouseholdConfi
         tight_threshold=float(options.get(OPT_TIGHT_THRESHOLD, DEFAULT_TIGHT_THRESHOLD)),
         joint_name=str(options.get(OPT_JOINT_NAME) or DEFAULT_JOINT_NAME),
         savings_prefix=str(options.get(OPT_SAVINGS_NAME) or DEFAULT_SAVINGS_NAME),
-        anchor=None
-        if anchor_day is None
-        else savings.Anchor(float(options.get(OPT_SAVINGS_ANCHOR_AMOUNT) or 0), anchor_day),
+        anchor=_anchor(options),
         savings_pattern=_pattern(options.get(OPT_SAVINGS_PATTERN)),
         table_pct=float(options.get(OPT_TABLE_PCT, table.DEFAULT_PCT)),
         table_min=float(options.get(OPT_TABLE_MIN, table.DEFAULT_MIN)),
         table_total_pct=float(options.get(OPT_TABLE_TOTAL_PCT, table.DEFAULT_TOTAL_PCT)),
         rules=_rules(_of(entry, SUB_CATEGORY), _of(entry, SUB_AMOUNT_RULE)),
-        brands=merchants.brands(
-            (needle, s.title) for s in stores for needle in s.data.get("needles") or ()
-        )
-        if stores
-        else merchants.STORE_BRANDS,
-        own_ibans="\n".join(m.replace(" ", "").upper() for m in own if is_iban(m)),
-        own_names=tuple(m.lower() for m in own if not is_iban(m) and m not in people),
-        own_people=frozenset(merchants.person_key(m) for m in people),
-        savings_names={
-            s.data["account"]: s.title
-            for s in _of(entry, SUB_SAVINGS_ACCOUNT)
-            if not s.data.get(UNNAMED)
-        },
+        brands=_brands(_of(entry, SUB_STORE)),
+        savings_names=_savings_names(_of(entry, SUB_SAVINGS_ACCOUNT)),
         set_aside=_set_aside(entry),
         fixed_edits=_edits(_of(entry, SUB_FIXED_COST)),
+        **_own(_of(entry, SUB_OWN_ACCOUNT)),
     )
