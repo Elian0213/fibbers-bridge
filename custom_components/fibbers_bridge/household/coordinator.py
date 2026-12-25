@@ -694,6 +694,23 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         member = self._read_last(self._members()).get(account)
         return member is not None and account in member.data.emptied
 
+    def _above(
+        self,
+        states: Mapping[str, unbooked.Open | None],
+        current: set[str],
+        incomes: Iterable[income.Income],
+    ) -> list[float]:
+        """What is in the balance of a current account and not listed, and isn't something else
+        that came in: an income, or from another own account."""
+        above = [
+            one.above
+            for key, one in states.items()
+            if key in current and one is not None and one.above
+        ]
+        arrived = [amount for key, amount in self._unbooked.arrived if key in current]
+        expected = [money(i.amount) for i in incomes if i.expected and i.amount]
+        return set_aside.without(above, [*arrived, *expected])
+
     def _pot(
         self,
         members: list[BankCoordinator],
@@ -708,18 +725,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         current = self.home.keys("person", "joint")
         read_last = self._read_last(members)
         states = {key: member.data.unbooked.get(key) for key, member in read_last.items()}
-        expected = [money(i.amount) for i in incomes if i.expected and i.amount]
-        above = [
-            one.above
-            for key, one in states.items()
-            if key in current and one is not None and one.above
-        ]
-        for amount in [
-            *(amount for key, amount in self._unbooked.arrived if key in current),
-            *expected,
-        ]:
-            if amount in above:
-                above.remove(amount)  # something else that came in
+        above = self._above(states, current, incomes)
         if self.home.account(aside.account) is None:
             return set_aside.on_its_way(
                 in_it, costs, linked=False, left_current=self._unbooked.aside, above=above
@@ -735,27 +741,21 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             if amount > in_it or (its is not None and its.above != amount)
         ]
         from_it = list(self._came_from(members, aside.account, current, today))
-        for amount in list(from_it):
-            if amount in lots:  # off its balance already
-                from_it.remove(amount)
-                lots.remove(amount)
         to_current = [
             amount
             for key, amount in self._on_its_way(members, current, today, {aside.account})
             if (one := states.get(key)) is not None and one.above != amount
         ]
-        for amount in to_current:
-            if amount in lots:  # listed, so no longer in doubt
-                lots.remove(amount)
         return set_aside.on_its_way(
             in_it,
             costs,
             linked=True,
             left_current=self._unbooked.aside,
             above=above,
-            lots=lots,
+            # Listed on either side, so no longer in doubt.
+            lots=set_aside.without(set_aside.without(lots, from_it), to_current),
             to_it=sum(to_it),
-            from_it=sum(from_it),
+            from_it=sum(set_aside.without(from_it, lots)),  # the rest is off its balance already
             to_current=sum(to_current),
         )
 
