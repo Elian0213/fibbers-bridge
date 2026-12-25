@@ -617,6 +617,8 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         entry["pending_out"] = classify.pending_out(raws)
         rows, cancelled = classify.read_batch(raws)
         gone = await self._db.async_apply(key, rows, cancelled)
+        # Another bank that links this account can have deleted it from the database first.
+        gone |= cancelled
         stored = self._transactions.setdefault(key, {})
         self._new += len(rows.keys() - stored.keys())
         stored.update(rows)

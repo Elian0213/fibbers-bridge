@@ -244,9 +244,9 @@ async def test_a_salary_that_is_two_days_late_makes_the_period_longer(
     for _ in range(19):  # to 22 March
         await later(hass, freezer, 24)
     before = attributes(hass)["insights"]["plan"]["per_day"]
-    fake_client.transactions["uid-sam"].append(raw(1710, "2031-03-23", "Harbor Cafe", text="Wages"))
     freezer.move_to("2031-03-23T00:00:30-08:00")
     await later(hass, freezer, 0)  # the day after, still without it
+    fake_client.transactions["uid-sam"].append(raw(1710, "2031-03-23", "Harbor Cafe", text="Wages"))
     await later(hass, freezer, 13.5)
     assert attributes(hass)["period"]["start"] == "2031-03-23"
     assert stored(hass)[0] == ("2031-02-21", before, 1)

@@ -18,6 +18,8 @@ All notable changes to this project are documented here. This project adheres to
 - An average, an amount per day or a day budget could be a cent different after a start.
 - Of two payments to the same company on one day, the one closest to the amount of a fixed cost
   pays it. Before, that could be the other one after a start.
+- A cancelled payment on an account that two banks link goes at both, also from their extra income.
+  Before, the bank that was read second kept it.
 
 ### Added
 
