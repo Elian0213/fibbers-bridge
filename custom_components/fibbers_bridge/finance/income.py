@@ -295,11 +295,6 @@ def _regular(paid: Iterable[tuple[date, float]]) -> list[_Paid]:
     return [one for one in found if one.amount >= REGULAR_SHARE * one.typical]
 
 
-def regular_starts(paid: list[tuple[date, float]], min_gap: int = SALARY_GAP_DAYS) -> list[date]:
-    """The days the regular salary of one employer came."""
-    return [one.day for one in _apart(_regular(paid), min_gap)]
-
-
 def _of_employer(transactions: list[Mapping[str, Any]]) -> list[_Paid]:
     """An employer's regular payments, an amount per day. What comes with the salary on one
     day is part of it when that is nearer the typical amount: a second part, not a claim."""

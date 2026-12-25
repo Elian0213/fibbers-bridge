@@ -9,10 +9,13 @@ target-version = "py314"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP", "BLE", "PLC0415", "I"]
+select = ["E", "F", "W", "B", "UP", "BLE", "PLC0415", "I", "C901"]
 # Long lines are data (keyword lists, fixtures); zip(strict=) adds noise to pairs
 # that are equal length by construction.
 ignore = ["E501", "B905"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
 
 [tool.ruff.lint.isort]
 # Home Assistant core's settings: HA in its own section, `as` imports combined.
@@ -22,7 +25,7 @@ combine-as-imports = true
 split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["PLC0415"]
+"tests/*" = ["PLC0415", "C901"]
 
 [tool.mypy]
 python_version = "3.14"
