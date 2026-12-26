@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from custom_components.fibbers_bridge.finance import savings as sv
-from custom_components.fibbers_bridge.finance.payday import next_payday_after
+from custom_components.fibbers_bridge.finance.payday import (
+    PaydayRule,
+    next_payday_after,
+    period_bounds,
+    predicted_payday,
+)
 from custom_components.fibbers_bridge.finance.periods import Pace, pace as spending_pace
 
 from . import household_data as data
@@ -222,6 +227,75 @@ def test_when_the_goal_is_reached_at_the_old_pace() -> None:
     assert reached(999.99) == date(2027, 1, 25)
     assert reached(0) is reached(-50) is reached(0.01) is None
     assert reached(300, replace(NOW, balance=10_000)) is None
+
+
+HABITS = json.loads((Path(__file__).parent / "data" / "savings_habits.json").read_text("utf-8"))
+ON_THE_21ST = PaydayRule(day=21)
+
+
+def _habits(
+    case: dict, since: date | None = None, more: tuple[sv.Flow, ...] = (), first_deposit: int = 0
+) -> dict | None:
+    """The habits of a case, with a flow in each period from `first_deposit` on."""
+    saved, today = case["saved"], date(2031, 3, 3)
+    starts = [predicted_payday(2031, month, ON_THE_21ST) for month in range(3 - len(saved), 3)]
+    flows = [
+        (start + timedelta(days=5), float(amount))
+        for start, amount in list(zip(starts, saved))[first_deposit:]
+    ]
+    return sv.habits(
+        sv.Standing(sv.Goal(case["goal"], date(2031, 9, 30)), case["balance"], saved[-1], 7),
+        case["needed_per_payday"],
+        [*flows, *more],
+        period_bounds(starts, today, 13),
+        starts[0] if since is None else since,
+        date(2031, 3, 21),
+        lambda day: next_payday_after(day, ON_THE_21ST),
+    )
+
+
+def _case(name: str) -> dict:
+    return next(case for case in HABITS["cases"] if case["name"] == name)
+
+
+@pytest.mark.parametrize("case", HABITS["cases"], ids=lambda case: case["name"])
+def test_the_habits_of_the_pay_periods(case: dict) -> None:
+    found = _habits(case)
+    if case["habits"] is None:
+        assert found is None
+        return
+    assert found is not None
+    periods = found.pop("periods")
+    assert found == case["habits"]
+    assert [period["saved"] for period in periods] == case["saved"][-9:]
+    assert [period["partial"] for period in periods] == [False] * (len(periods) - 1) + [True]
+    assert (periods[-1]["start"], periods[-1]["end"]) == ("2031-02-21", "2031-03-03")
+
+
+def test_habits_start_with_the_first_deposit_and_the_known_history() -> None:
+    filled = _case("filled")
+
+    def starts(**more) -> list[str]:
+        found = _habits(filled, **more)
+        assert found is not None
+        return [period["start"] for period in found["periods"]]
+
+    everything = starts()
+    assert len(everything) == 9
+    # Nothing was put in before the third period, so the first two say nothing.
+    assert starts(first_deposit=2) == everything[2:]
+    # What was taken out before the first deposit doesn't start it.
+    assert starts(first_deposit=2, more=((date(2030, 7, 1), -50.0),)) == everything[2:]
+    # A period the history knows from its second day on isn't complete.
+    second_day = date.fromisoformat(everything[1]) + timedelta(days=1)
+    assert starts(since=second_day) == everything[2:]
+
+
+def test_what_went_in_and_out_of_a_period_is_one_amount() -> None:
+    found = _habits(_case("two_complete"), more=((date(2031, 1, 30), -500.0),))
+    assert found is not None
+    assert [period["saved"] for period in found["periods"]] == [400, 0, 0]
+    assert found["per_payday"] == 200
 
 
 def test_the_pace_is_the_last_periods_until_three_full_days() -> None:

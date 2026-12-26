@@ -1,0 +1,112 @@
+{
+ "note": "Invented. Today is 3 March 2031. `saved` is per pay period, oldest first; the last one is running. The next payday is 21 March 2031.",
+ "cases": [
+  {
+   "name": "filled",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [300, -200, 300, 400, 300, 500, 450, 250, 1000],
+   "habits": {
+    "per_payday": 287.5,
+    "reached_on": "2032-06-21",
+    "made": 1,
+    "of": 9
+   }
+  },
+  {
+   "name": "running_not_there_yet",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [300, -200, 300, 400, 300, 500, 450, 250, 100],
+   "habits": {
+    "per_payday": 287.5,
+    "reached_on": "2032-06-21",
+    "made": 0,
+    "of": 8
+   }
+  },
+  {
+   "name": "ahead",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [700, 800, 900, 650, 1000, 900, 800, 1000, 1000],
+   "habits": {
+    "per_payday": 843.75,
+    "reached_on": "2031-08-21",
+    "made": 9,
+    "of": 9
+   }
+  },
+  {
+   "name": "never",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [100, -400, 0, 200, -300, 100, 0, 50, 0],
+   "habits": {
+    "per_payday": -31.25,
+    "reached_on": null,
+    "made": 0,
+    "of": 8
+   }
+  },
+  {
+   "name": "more_than_eight",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [3000, 3000, 300, -200, 300, 400, 300, 500, 450, 250, 1000],
+   "habits": {
+    "per_payday": 287.5,
+    "reached_on": "2032-06-21",
+    "made": 1,
+    "of": 9
+   }
+  },
+  {
+   "name": "rounded",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [599.6, 599.4, 600, 0, 0, 0, 0, 0, 0],
+   "habits": {
+    "per_payday": 224.88,
+    "reached_on": "2032-11-19",
+    "made": 2,
+    "of": 8
+   }
+  },
+  {
+   "name": "two_complete",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [400, 500, 0],
+   "habits": {
+    "per_payday": 450.0,
+    "reached_on": "2032-01-21",
+    "made": 0,
+    "of": 2
+   }
+  },
+  {
+   "name": "one_complete",
+   "balance": 7450,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [400, 1000],
+   "habits": null
+  },
+  {
+   "name": "reached",
+   "balance": 12000,
+   "goal": 12000,
+   "needed_per_payday": 600,
+   "saved": [300, 300, 300],
+   "habits": null
+  }
+ ]
+}

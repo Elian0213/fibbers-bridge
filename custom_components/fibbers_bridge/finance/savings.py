@@ -17,7 +17,8 @@ this month doesn't count), added once per payday left. A withdrawal is "probably
 three days after it; that guess is for the service, never for entity state.
 
 The `outlook` asks the same of the spending: where the goal ends when a day keeps
-costing what it does, and what it can cost at most.
+costing what it does, and what it can cost at most. Its `habits` are what was saved
+per pay period, the ones of the spending table, and when that reaches the goal.
 
 No Home Assistant imports; unit-tested directly.
 """
@@ -30,12 +31,13 @@ from datetime import date, timedelta
 from math import ceil, floor
 from typing import Any
 
-from .kinds import money
+from .kinds import euros, money
 from .payday import clamped
 from .periods import Pace
 
 Flow = tuple[date, float]
 AVERAGE_MONTHS = 6
+HABIT_PERIODS = 8  # complete ones
 PROBABLY_FOR_DAYS = 3
 ALMOST = 1.5  # spending up to this many times what the goal allows is almost on track
 REACH_YEARS = 50  # a goal further away than this isn't reached
@@ -340,6 +342,48 @@ def reached_on(
     for _ in range(paydays - 1):
         day = following(day)
     return day
+
+
+def habits(
+    now: Standing,
+    needed: float,
+    flows: Sequence[Flow],
+    bounds: Sequence[tuple[date, date]],
+    since: date | None,
+    next_payday: date,
+    following: Callable[[date], date],
+) -> dict[str, Any] | None:
+    """What the last pay periods really saved next to the `needed` per payday, and when
+    that average reaches the goal. `bounds` ends with the running period, which isn't in
+    the average. None until two periods are complete, and once the goal is reached."""
+    first_deposit = min((day for day, amount in flows if amount > 0), default=None)
+    if not now.missing or since is None or first_deposit is None:
+        return None
+    *over, running = bounds
+    complete = [(start, end) for start, end in over if start >= since and end >= first_deposit]
+    complete = complete[-HABIT_PERIODS:]
+    if len(complete) < 2:
+        return None
+    saved = [net_between(flows, start, end) for start, end in (*complete, running)]
+    made = [euros(amount) >= euros(needed) for amount in saved]
+    per_payday = money(sum(saved[:-1]) / len(complete))
+    reached = reached_on(now, per_payday, next_payday, following)
+    return {
+        "per_payday": per_payday,
+        "reached_on": reached.isoformat() if reached else None,
+        "made": sum(made),
+        # A running period that isn't there yet can still make it.
+        "of": len(complete) + made[-1],
+        "periods": [
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "saved": amount,
+                "partial": (start, end) == running,
+            }
+            for (start, end), amount in zip((*complete, running), saved)
+        ],
+    }
 
 
 def withdrawals(
