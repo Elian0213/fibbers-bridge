@@ -835,7 +835,15 @@ still to come.
   "pace": {"per_day": 60.0, "projected": 8450.0, "difference": -1550.0, "since": "payday"},
   "usual": {"per_day": 90.0, "projected": 5450.0, "difference": -4550.0},
   "plan": {"per_day": 44.5, "projected": 10000.0, "difference": 0.0},
-  "six_months": {"per_payday": 250.0, "projected": 9750.0, "reached_on": "2027-04-25"}
+  "six_months": {"per_payday": 250.0, "projected": 9750.0, "reached_on": "2027-04-25"},
+  "habits": {
+    "per_payday": 350.0, "reached_on": "2027-03-25", "made": 2, "of": 3,
+    "periods": [
+      {"start": "2026-10-23", "end": "2026-11-24", "saved": 400.0, "partial": false},
+      {"start": "2026-11-25", "end": "2026-12-17", "saved": 300.0, "partial": false},
+      {"start": "2026-12-18", "end": "2026-12-20", "saved": 500.0, "partial": true}
+    ]
+  }
 }
 ```
 
@@ -854,6 +862,19 @@ still to come.
 - `six_months` is the longer view: `avg_per_payday`, `projected_at_goal_date`, and the
   payday the goal is reached on at that pace, also after the goal date. `reached_on` is
   null when it already is, or not within fifty years.
+- `habits` is what was really saved per **pay period**, the same periods and amounts as the
+  savings row of [`spending_table`](#spending_table) with `periods`. `six_months` counts **calendar months**, so
+  the two can differ: what is saved from a salary at the end of October is in the October of
+  `six_months` and in the period that runs into November here.
+  - `periods` has the last eight complete ones and the running one (`partial`, it ends today),
+    oldest first. `saved` is what went in less what came out. A period that ended before the
+    first deposit isn't in it, nor one the history doesn't have in full.
+  - `per_payday` is the average of the complete ones, and `reached_on` the payday the goal is
+    reached on when each adds that. Null when it never is, or not within fifty years.
+  - `made` is how many saved at least `needed_per_payday`, both in whole euros. `of` is the
+    complete ones, and the running one once it made it.
+  - Null with fewer than two complete periods and when the goal is reached. In the last period
+    before the goal date `needed_per_payday` is 0, so every period that didn't lose money made it.
 
 #### Keys and params
 

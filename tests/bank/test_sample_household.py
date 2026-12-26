@@ -365,6 +365,8 @@ async def test_the_outlook_is_the_what_if(hass: HomeAssistant, household) -> Non
         "projected": 8616.69,
         "reached_on": "2033-06-21",
     }
+    # Only one complete pay period has ended since the first deposit.
+    assert outlook["habits"] is None
     per_day = [outlook[key]["per_day"] for key in ("pace", "usual")] + [
         outlook["max_per_day"],
         outlook["max_per_day"] + 1,

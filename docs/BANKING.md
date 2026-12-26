@@ -556,6 +556,20 @@ day keeps costing what it did since payday, and what a day can cost at most to s
 make the goal. The goal is on track when that pace makes it, almost when it's at most
 half above that amount, else behind.
 
+Its `habits` ask what was really saved per pay period:
+
+```text
+saved       = in − out of one pay period, as in the spending table
+per_payday  = the average of the last eight complete pay periods
+made        = the periods with saved ≥ needed_per_payday, in whole euros
+```
+
+`avg_per_payday` above counts calendar months, `habits` pay periods. With a salary on the 24th
+the saving for November can be done in October: in the average of the six months that is
+October's, in `habits` it belongs to the period that began on the 24th. The running period isn't
+in the average, as it isn't over, and only counts for `made` once it made it. Months before the
+first deposit count as zero in `avg_per_payday`; pay periods before it aren't in `habits`.
+
 ### Another amount this period
 
 `number.household_save_this_period` is what this period still saves. Set it to save

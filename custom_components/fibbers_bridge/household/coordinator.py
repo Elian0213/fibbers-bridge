@@ -1421,11 +1421,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             return None
         inputs = data.plan.inputs
         rule = self._payday_rule(data)
+
+        def following(day: date) -> date:
+            return payday.next_payday_after(day, rule, self._is_holiday)
+
         reached = savings.reached_on(
-            now,
-            data.savings["avg_per_payday"],
-            data.period.next_payday,
-            lambda day: payday.next_payday_after(day, rule, self._is_holiday),
+            now, data.savings["avg_per_payday"], data.period.next_payday, following
         )
         return {
             **savings.outlook(
@@ -1442,6 +1443,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 "projected": data.savings["projected_at_goal_date"],
                 "reached_on": reached.isoformat() if reached else None,
             },
+            "habits": savings.habits(
+                now,
+                data.savings["needed_per_payday"],
+                data.flows,
+                data.bounds,
+                data.since,
+                data.period.next_payday,
+                following,
+            ),
         }
 
     def _payday_rule(self, data: HouseholdData) -> payday.PaydayRule:

@@ -321,6 +321,34 @@ async def test_savings_after_is_unknown_without_a_balance(
     assert (await ask("spending_table", periods=3))["savings"]["after"] == [None] * 3
 
 
+async def test_the_habits_are_the_last_periods_of_the_table(
+    hass: HomeAssistant, start, ask: Ask
+) -> None:
+    await start()
+    await set_household(hass, goal_amount=12_000, goal_date="2031-09-30")
+    attributes = hass.states.get("sensor.household_savings").attributes
+    # September to February by calendar month: 2,900 over six.
+    assert attributes["avg_per_payday"] == 483.33
+    assert attributes["projected_at_goal_date"] == 10_833.31
+    assert attributes["outlook"]["six_months"] == {
+        "per_payday": 483.33,
+        "projected": 10_833.31,
+        "reached_on": "2031-12-21",
+    }
+    habits = attributes["outlook"]["habits"]
+    table = await ask("spending_table", periods=9)
+    assert habits["periods"] == [
+        {key: column[key] for key in ("start", "end", "partial")} | {"saved": saved}
+        for column, saved in zip(table["columns"], table["savings"]["values"])
+    ]
+    assert {key: habits[key] for key in ("per_payday", "reached_on", "made", "of")} == {
+        "per_payday": 287.5,
+        "reached_on": "2032-06-21",
+        "made": 1,
+        "of": 9,
+    }
+
+
 async def test_an_account_set_aside_is_not_in_the_savings(
     hass: HomeAssistant, start, ask: Ask
 ) -> None:
