@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] — Unreleased
+
+What was really saved per pay period, next to the plan. The database doesn't change.
+
+### Added
+
+- `outlook.habits` on `sensor.household_savings`: the net amount saved in the last eight complete
+  pay periods and the running one, their average, how many made what the plan needs and the payday
+  the goal is reached on at that average. `outlook.six_months` stays; it counts calendar months.
+
 ## [0.16.2] — 2026-12-25
 
 Budgets and averages no longer depend on which bank is read first or on a restart. The database
