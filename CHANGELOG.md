@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.17.0] — Unreleased
+## [0.17.0] — 2026-12-26
 
 What was really saved per pay period, next to the plan. The database doesn't change.
 
