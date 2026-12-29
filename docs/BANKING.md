@@ -574,13 +574,33 @@ first deposit count as zero in `avg_per_payday`; pay periods before it aren't in
 
 `number.household_save_this_period` is what this period still saves. Set it to save
 more or less, or 0 for nothing. The day budget, the plan's later paydays, what-ifs
-and advice then use your amount; the plan still ends on the goal. It's what you
+and advice then use your amount; the plan still ends on the goal, unless you save more than is missing. It's what you
 *still want to move*: a transfer to savings comes off it, a withdrawal goes on top.
-`button.household_use_the_calculated_amount` goes back, and so does the next pay period.
+`button.household_use_the_calculated_amount` goes back, and so does the next pay period, unless
+its payday has an amount of its own.
 
 You can choose more than the current accounts can miss. Money health then says so with
 a bad signal and the amount that is short. The most you can save is what the accounts
 hold after the bills of this period, each income counted from the day it arrives.
+
+### An amount for each payday
+
+`bank_set_payday_amount` sets what goes to savings on one of the paydays to come. The others share
+what is left:
+
+```text
+share_per_payday = (max(0, goal − savings) − needed_this_period − the amounts chosen)
+                   / the paydays without one
+```
+
+- All of them chosen and too low: the plan ends below the goal and `plan_short` says how much.
+  Too high: the others add 0 and the plan ends above it.
+- More than a period can miss: the amount stays, that period's day budget is 0 and `short` says how
+  much it is over.
+- A payday can move: with a weekend, or a salary that comes early. The amount goes to the nearest
+  payday within 14 days, and every payday has one at most. One that finds none, or falls after the
+  goal date, is kept and listed in `unplaced`, and counts again once it can.
+- On the payday it's the amount of the new pay period, as if you chose it there.
 
 ### Savings accounts that aren't linked
 
@@ -755,7 +775,7 @@ Diagnostics show the type of each balance and whether this is known, without amo
   the database only.
 - **Who can see what.** Writes and most queries are admin only. Any logged-in
   user can call `fibbers_bridge/transactions`, `categories`, `spending_table`,
-  `savings_accounts` and `bank_preview`, set the amount to save this period, and read every sensor's attributes (recent transactions,
+  `savings_accounts` and `bank_preview`, set the amount to save this period and on each payday, and read every sensor's attributes (recent transactions,
   category transactions, fixed costs, incomes and the names you chose), like any
   entity in Home Assistant. List attributes are kept out of the recorder, so the
   history database holds no copy of your statements; balances do get long-term

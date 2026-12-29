@@ -309,7 +309,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `new_payments` (how many the last read brought), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `needs_approval` (true when the bank refused this connection or access ends within 7 days, until someone approved again; a refused application key alone doesn't count, as approving doesn't solve that), `new_payments` (how many the last read brought), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
@@ -589,7 +589,7 @@ the same as the day budget's `period`.
   zero.
 - `number` sets the amount (0 too), `reset` goes back to `calculated`. What is kept is
   `saved + amount`: money moved after that comes off `amount`, a withdrawal goes on
-  top. The next pay period starts with its calculated amount.
+  top. The next pay period starts with the amount of its payday, else the calculated one.
 
 **`insights`**: the days since payday next to the plan, what goes well and what to watch.
 
@@ -763,7 +763,11 @@ two parts, and `group_count` is how many those are. The amounts and the summary 
 | `balance_source` | `bank`: the balance of the linked savings accounts. `transfers`: worked out from the transfers and *Savings on a date*, so without interest |
 | `goal`, `goal_date`, `progress_pct` | the goal; null without one |
 | `needed_this_period` | still to save before the next payday; the day budget keeps it aside (`period_flow.to_savings`) |
-| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date (`next_period.to_savings`) |
+| `needed_per_payday`, `paydays_left` | what each of the main earner's paydays after this period adds, up to the goal date, when none has an amount of its own |
+| `next_payday_amount` | what the next payday adds: its own amount, else the share (`next_period.to_savings`) |
+| `share_per_payday` | what each payday without an amount of its own adds; null when they all have one |
+| `plan_end`, `plan_short` | where the plan ends on the goal date, and how far below the goal that is |
+| `unplaced` | `[{date, amount, reason}]`: amounts that are kept and don't count. `reason` is `after_goal`, `no_goal` (also without a savings balance) or `no_payday` (no payday within 14 days of `date`, or another amount is nearer to it) |
 | `projected_at_goal_date`, `shortfall` | where the average of the last six months ends on the goal date, and how far that is from the goal |
 | `avg_per_payday` | net (in − out) of the last six complete months / 6 |
 | `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
@@ -771,7 +775,7 @@ two parts, and `group_count` is how many those are. The amounts and the summary 
 | `withdrawn_this_month` | out of savings this calendar month |
 | `first_deposit_date`, `last_withdrawal` | or null |
 | `months` | `[{month, in, out, times_out, net, balance}]`, twelve, oldest first; `times_out` is how many times something was taken out |
-| `plan` | `[{date, amount, done, after}]`: what this period put in (one `done` entry), what it still saves, then each payday. `after` is the savings then; the last one is the goal. The `done` entry has the day of the largest deposit and `taken_out`, what was taken out again; without a deposit its `amount` is the net and `taken_out` 0. Empty without a goal |
+| `plan` | `[{date, amount, done, after}]`: what this period put in (one `done` entry), what it still saves, then each payday. `after` is the savings then; the last one is `plan_end`, the goal unless the amounts chosen are too low or too high for it. A payday also has `chosen` (it has an amount of its own) and `short`: what its amount is above what a normal period has after its fixed costs, null while no income is known. The `done` entry has the day of the largest deposit and `taken_out`, what was taken out again; without a deposit its `amount` is the net and `taken_out` 0. Empty without a goal |
 | `outlook` | where the savings end at the pace of the spending, below. Null without a goal |
 | `moves` | `[{date, amount, to, account, from, entity}]`: what to move next, soonest first, below |
 
@@ -782,6 +786,9 @@ projected_at_goal_date = state + paydays_left × avg_per_payday
 shortfall              = max(0, goal − projected_at_goal_date)
 max(0, goal − state)   = needed_this_period + paydays_left × needed_per_payday
 ```
+
+With amounts of its own `needed_this_period` and the paydays in `plan` add up to
+`plan_end − state`.
 
 ```json
 {
@@ -821,6 +828,7 @@ still to come.
   and isn't on the other yet counts as arrived. When all of this period's saving left and isn't
   booked yet, its row isn't here, while `plan` has it until it's booked.
 - Everyday spending isn't in it, nor a cost whose account isn't known or linked.
+- A payday that saves nothing isn't in it.
 - At most 4. Accounts go before savings when there are more, and are never left out. On one day
   the moves from the account set aside come first, then the other ones to an account.
 - Without a goal only accounts. Without every bank loaded and every account read, no accounts.
@@ -855,7 +863,7 @@ still to come.
 - `pace` is what a day cost since payday, once that is three full days (`since:
   "payday"`), before that in the last pay period (`"last_period"`); null when neither is
   known. `usual` is `usual_per_day`, or null. `plan` spends what the plan leaves, so it
-  ends on the goal, or above it when you save more than is missing.
+  ends on `plan_end`: the goal, unless the amounts chosen are too low or too high for it.
 - `status` is `on_track` when the pace ends on the goal or above it, `almost` when it is
   at most 50% above `max_per_day`, else `behind`. Without a pace it's the usual day's,
   else the plan's.
@@ -943,7 +951,7 @@ amount at stake first):
 | `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
 | `max_per_day` | `amount`, `date` |
 | `save_this_period` | `amount` (`needed_this_period`), `date` (when the first income of this period is in, or today when none is coming) |
-| `save_on_payday` | `amount` (`needed_per_payday`), `date` |
+| `save_on_payday` | `amount` (`next_payday_amount`), `date` |
 | `stop_savings_withdrawals` | `amount` |
 
 **Labels.** Category keys and allowance names are translated by the cards from
@@ -971,7 +979,8 @@ category's name as the household has it.
 | `bank_day_budget` | `bank_day_budget` | admin | the day budget for a date |
 | `bank_savings` | `bank_savings` | admin | `{balance, months, withdrawals}` |
 | `bank_budget` | `bank_budget` | admin | `{period, goal, what_if}` |
-| `bank_preview` | `bank_preview` | any user | the pay period before and after an amount |
+| `bank_preview` | `bank_preview` | any user | the pay period, or a payday, before and after an amount |
+| `bank_set_payday_amount` | `set_payday_amount` | who may control *Save this period* | `{date, amount}` (optional for the service) |
 | `bank_set_category` | `set_category` | admin | `{id, category}` (optional for the service) |
 | `bank_rename_savings_account` | `rename_savings_account` | admin | `{account, name}` (optional for the service) |
 | `bank_set_aside` | `set_aside` | admin | `{account, for, balance, date}` (optional for the service) |
@@ -1017,8 +1026,9 @@ goal and day budget are the same either way.
 | `not_yes_or_no` | `answer_question` for a question of kind `category` |
 | `bad_query` | a period that isn't known, or a range that ends before it starts |
 | `end_before_start` | `end_date` before `start_date` |
-| `spend_or_save` | `bank_preview` without `spend` or `save` |
-| `no_goal` | `bank_preview` with `save` and no savings goal or balance |
+| `spend_or_save` | `bank_preview` without `spend` or `save`, or with `payday` and no `save` |
+| `no_goal` | `bank_preview` with `save`, or an amount for a payday, and no savings goal or balance |
+| `no_payday` | the date isn't one of the paydays up to the goal date |
 | `goal_date_past` | `goal_date` isn't after today |
 | `too_many_days`, `days_after_today` | `days` for more than 31 days, or with `end` after today |
 | `date_out_of_range` | `date` more than 400 days back or 62 ahead |
@@ -1399,7 +1409,7 @@ spending in the three days after the withdrawal, or null; a guess, only here.
 `base_at_goal` is the savings on the goal date if nothing more were spent from
 today: the savings, what the plan still saves, and what the day budget leaves free
 to spend on the days before it. It uses the day budget's own incomes, fixed costs
-and savings (for this goal), so spending exactly the day budget ends on the goal. A
+and savings (for this goal), so spending exactly the day budget ends on `plan_end`. A
 pay period the goal date falls in counts for its days before that date; on a payday
 only that payday's savings do. A what-if's `projected` is `base_at_goal − per_day ×
 days_left`, and `difference` is `projected − goal`. `goal` is null without a goal
@@ -1414,8 +1424,9 @@ What an amount would do to this pay period. Changes nothing.
 | --- | --- |
 | `spend` | number ≥ 0: buying something for this amount today |
 | `save` | number ≥ 0: still saving this amount this period |
+| `payday` | date, with `save`: saving it on this payday instead, below |
 
-One of the two. It's the day budget itself with that amount in it, so the preview is
+`spend` or `save`, not both. It's the day budget itself with that amount in it, so the preview is
 what the sensors say once it's done.
 
 ```js
@@ -1426,10 +1437,11 @@ await hass.callWS({ type: "fibbers_bridge/bank_preview", spend: 850 });
 {
   "before": {"left_to_spend": 756.9, "left_today": 42.05, "shortfall": 0.0, "per_day": 42.05,
              "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 42.05}],
-             "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "from_savings": null},
+             "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "share_per_payday": 600.0,
+             "from_savings": null},
   "after": {"left_to_spend": -93.1, "left_today": 0.0, "shortfall": 93.1, "per_day": 0.0,
             "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 0.0}],
-            "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0,
+            "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "share_per_payday": 600.0,
             "from_savings": {"amount": 93.1, "per_payday": 613.3}},
   "period": {"until": "2031-03-20", "payday": "2031-03-21", "days": 18},
   "bills": 1098.99, "usual_per_day": 90.0, "calculated": 350.0, "most": 1106.9, "paydays_left": 7, "goal_date": "2031-09-30"
@@ -1440,10 +1452,43 @@ await hass.callWS({ type: "fibbers_bridge/bank_preview", spend: 850 });
   for a save; empty when no days are left. `per_day` is the first one's, or 0.
 - `shortfall` is how far the bills and savings take the current accounts below zero
   before an income makes up for it. It can be there while `left_to_spend` is above 0.
-- `from_savings` is for a spend that is short: what each later payday needs when the
+- `per_payday` is the even share of the later paydays, as `needed_per_payday`, and `share_per_payday`
+  what those without an amount of their own add; null when they all have one.
+- `from_savings` is for a spend that is short: the even share of the later paydays when the
   shortfall comes out of savings. Null when the savings don't have it.
-- `saved`, `per_payday`, `calculated`, `most`, `paydays_left` and `goal_date` are null
+- `saved`, `per_payday`, `share_per_payday`, `calculated`, `most`, `paydays_left` and `goal_date` are null
   without a goal.
+
+With `payday`, one of `paydays_remaining`:
+
+```json
+{
+  "before": {"amount": 600.0, "chosen": false, "short": 0.0, "per_day": 63.2,
+             "share_per_payday": 600.0, "plan_end": 12000.0, "plan_short": 0.0},
+  "after": {"amount": 900.0, "chosen": true, "short": 0.0, "per_day": 53.52,
+            "share_per_payday": 550.0, "plan_end": 12000.0, "plan_short": 0.0},
+  "period": {"start": "2031-03-21", "end": "2031-04-20", "days": 31},
+  "calculated": 600.0, "most": 2559.1, "paydays_left": 7, "goal_date": "2031-09-30"
+}
+```
+
+- `per_day` is what a day of that `period` can cost, never below 0. `most` is what a normal
+  period has after its fixed costs, and `short` what the amount is above that; both null while
+  no income is known.
+- `calculated` is what this payday adds without an amount of its own.
+
+#### `set_payday_amount` / `bank_set_payday_amount`
+
+`{date, amount?}` → `{date, amount}`. What to save on one of `paydays_remaining`: 0 is an amount
+too, and without `amount` (or null) it's calculated again. Any date of `unplaced` can be cleared.
+For who may control the number `saving.number`.
+
+- The paydays without an amount share what is left: the goal, less the savings, what this period
+  still saves and the amounts chosen. When that is nothing they add 0.
+- When the payday comes its amount is the one of that pay period, until the number changes it.
+- An amount follows its payday to another day, up to 14 days away. When it's cleared, another one of
+  `unplaced` that is near enough takes its place.
+- It never changes the budget of a day before today.
 
 #### `fibbers_bridge/categories`
 

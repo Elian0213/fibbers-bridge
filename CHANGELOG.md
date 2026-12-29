@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] — 2026-12-29
+
+An amount of your own for each payday, and whether the bank waits for a new approval. The database
+gets one table; 0.17.0 still opens it.
+
+### Added
+
+- `bank_set_payday_amount` and `fibbers_bridge/set_payday_amount`: how much goes to savings on one
+  of the paydays to come, 0 too. The paydays without an amount share what is left of the goal. On
+  that payday it becomes the amount of the new pay period. Who may set *Save this period* may set it.
+- On `sensor.household_savings`: `next_payday_amount`, `share_per_payday`, `plan_end`, `plan_short`
+  and `unplaced`, and `chosen` and `short` in the paydays of `plan`. `needed_per_payday` is still the
+  even share, as if nothing was chosen.
+- `bank_preview` with `save` and `payday`: what an amount on that payday does to the others.
+- `needs_approval` on the *Last sync* sensor: the bank refused the connection, or access ends within
+  a week. Not when the application key is refused, as approving doesn't help then.
+
+### Changed
+
+- `next_period.to_savings` and the advice *save on payday* have the amount of the next payday.
+- `moves` has no moves of 0.
+
 ## [0.17.0] — 2026-12-26
 
 What was really saved per pay period, next to the plan. The database doesn't change.

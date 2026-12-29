@@ -8,11 +8,12 @@ from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Context, HomeAssistant, callback
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 
 from ..actions import ONLY, OPTIONAL, Service, ws_twin
 from ..const import (
@@ -33,6 +34,7 @@ from ..finance.questions import MAX_QUESTIONS, Question
 from ..finance.rules import DEFAULT_CATEGORIES, ONE_OFF_CATEGORY, slug
 from ..finance.set_aside import PURPOSES
 from .config import PURPOSE, UNNAMED, set_aside_data, set_aside_problem
+from .coordinator import HouseholdData
 from .data import (
     account_names,
     async_finance,
@@ -43,6 +45,7 @@ from .data import (
     loaded_household,
     savings_accounts,
 )
+from .number import SAVE_THIS_PERIOD
 
 DAY_BUDGET_AHEAD_DAYS = 62
 MAX_DAYS = 31  # `days` gives at once
@@ -81,6 +84,11 @@ _BUDGET_FIELDS = {
 _PREVIEW_FIELDS = {
     vol.Exclusive("spend", "amount"): _MONEY,
     vol.Exclusive("save", "amount"): _MONEY,
+    vol.Optional("payday"): cv.date,
+}
+_PAYDAY_AMOUNT_FIELDS = {
+    vol.Required("date"): cv.date,
+    vol.Optional("amount"): vol.Any(None, vol.All(_MONEY, vol.Range(max=1_000_000))),
 }
 _PERIODS_FIELDS = {vol.Optional("entry_id"): cv.string, vol.Optional("count", default=6): _PERIODS}
 _DAY_BUDGET_FIELDS = {vol.Optional("date"): cv.date}
@@ -150,12 +158,47 @@ async def _budget(hass: HomeAssistant, data: dict[str, Any], context: Context) -
 async def _preview(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
     """This pay period before and after spending an amount today, or still saving
     one, without changing anything."""
-    if len(data) != 1:
+    day = data.pop("payday", None)
+    if len(data) != 1 or (day is not None and "save" not in data):
         raise _invalid("spend_or_save")
+    if day is not None:
+        household = loaded_household(hass)
+        _check_payday(household.data, day)
+        return household.preview_payday(day, data["save"])
     result = loaded_household(hass).preview(spend=data.get("spend"), save=data.get("save"))
     if result is None:
         raise _invalid("no_goal")
     return result
+
+
+def _check_payday(home: HouseholdData, day: date) -> None:
+    if home.standing is None:
+        raise _invalid("no_goal")
+    if day.isoformat() not in [one["date"] for one in home.savings["paydays_remaining"]]:
+        raise _invalid("no_payday", date=day.isoformat())
+
+
+async def _check_number(hass: HomeAssistant, context: Context) -> None:
+    """Who may set the amount of this period may set that of a payday."""
+    if context.user_id is None:
+        return
+    user = await hass.auth.async_get_user(context.user_id)
+    number = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"household_{SAVE_THIS_PERIOD}"
+    )
+    if user is None or not user.permissions.check_entity(number or "", POLICY_CONTROL):
+        raise Unauthorized(context=context, entity_id=number, permission=POLICY_CONTROL)
+
+
+async def _set_payday_amount(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
+    """Save another amount on one payday; without one it's calculated again."""
+    await _check_number(hass, context)
+    household = loaded_household(hass)
+    day, amount = data["date"], data.get("amount")
+    if amount is not None:
+        _check_payday(household.data, day)
+    await household.async_choose_payday(day, amount)
+    return {"date": day.isoformat(), "amount": amount}
 
 
 async def _periods(hass: HomeAssistant, data: dict[str, Any], context: Context) -> Any:
@@ -513,6 +556,7 @@ SERVICES = (
     Service("bank_query", _query, _QUERY_FIELDS, ONLY, admin=True),
     Service("bank_budget", _budget, _BUDGET_FIELDS, ONLY, admin=True),
     Service("bank_preview", _preview, _PREVIEW_FIELDS, ONLY),
+    Service("bank_set_payday_amount", _set_payday_amount, _PAYDAY_AMOUNT_FIELDS, OPTIONAL),
     Service("bank_periods", _periods, _PERIODS_FIELDS, ONLY, admin=True),
     Service("bank_day_budget", _day_budget, _DAY_BUDGET_FIELDS, ONLY, admin=True),
     Service("bank_savings", _savings, _SAVINGS_FIELDS, ONLY, admin=True),
@@ -532,6 +576,7 @@ WS_COMMANDS = (
     ws_twin("bank_query", _QUERY_FIELDS, _query, admin=True),
     ws_twin("bank_budget", _BUDGET_FIELDS, _budget, admin=True),
     ws_twin("bank_preview", _PREVIEW_FIELDS, _preview),
+    ws_twin("set_payday_amount", _PAYDAY_AMOUNT_FIELDS, _set_payday_amount),
     ws_twin("bank_periods", _PERIODS_FIELDS, _periods, admin=True),
     ws_twin("bank_day_budget", _DAY_BUDGET_FIELDS, _day_budget, admin=True),
     ws_twin("days", _DAYS_FIELDS, _days),

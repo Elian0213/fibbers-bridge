@@ -564,6 +564,23 @@ bank_preview:
           max: 100000000
           step: 0.01
           mode: box
+    payday:
+      selector:
+        date:
+
+bank_set_payday_amount:
+  fields:
+    date:
+      required: true
+      selector:
+        date:
+    amount:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
 
 bank_periods:
   fields:

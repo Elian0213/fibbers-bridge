@@ -650,6 +650,24 @@
         "save": {
           "name": "Save",
           "description": "Still to move to savings before the next payday."
+        },
+        "payday": {
+          "name": "Payday",
+          "description": "With an amount to save: try it for this payday instead of this pay period."
+        }
+      }
+    },
+    "bank_set_payday_amount": {
+      "name": "Save an amount on a payday",
+      "description": "How much goes to savings on one of the paydays to come. The paydays without an amount of their own share what is left of the goal. On that payday it becomes the amount of the new pay period.",
+      "fields": {
+        "date": {
+          "name": "Payday",
+          "description": "One of the paydays up to the goal date."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "Empty: the calculated amount again."
         }
       }
     },
@@ -1153,6 +1171,9 @@
     },
     "no_goal": {
       "message": "There is no savings goal, or no savings balance, to plan from."
+    },
+    "no_payday": {
+      "message": "{date} isn't one of the paydays up to the goal date."
     },
     "no_question": {
       "message": "There is no open question {id}."

@@ -120,7 +120,7 @@ async def test_every_payment_is_still_there(
     assert len(had) > 80
     assert rows(before, "PRAGMA user_version") == [(6,)]
     await update(hass)
-    assert rows(before, "PRAGMA user_version") == [(len(MIGRATIONS),)] == [(7,)]
+    assert rows(before, "PRAGMA user_version") == [(len(MIGRATIONS),)] == [(8,)]
     await later(hass, freezer, 24)  # and once the bank has been read again
     now = rows(before, PAYMENTS)
     assert (len(now), round(sum(row[3] for row in now), 2)) == (len(had), total)

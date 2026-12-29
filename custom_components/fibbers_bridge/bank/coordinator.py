@@ -142,6 +142,7 @@ class BankData:
     read_at: dict[str, datetime]  # per account, the last good read
     last_error: str | None
     valid_until: datetime | None
+    needs_approval: bool  # someone has to approve at the bank again
     period: payday.Period | None = None
     employer: str | None = None
     periods_seen: int = 0  # salary periods in the history
@@ -450,9 +451,21 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
 
     def _login_over(self) -> bool:
         """Whether the bank refused this login, until a new one, or its consent has ended."""
-        until = self.config_entry.data.get(CONF_VALID_UNTIL)
         ended = self.valid_until is not None and self.valid_until <= dt_util.utcnow()
-        return ended or ("refused" in self._cache and self._cache["refused"] == until)
+        return ended or self._refused()
+
+    def _refused(self) -> bool:
+        until = self.config_entry.data.get(CONF_VALID_UNTIL)
+        return "refused" in self._cache and self._cache["refused"] == until
+
+    def _ends_soon(self) -> bool:
+        until = self.valid_until
+        return until is not None and until - dt_util.utcnow() <= timedelta(days=REAUTH_BEFORE_DAYS)
+
+    def _needs_approval(self) -> bool:
+        """Not when the key was refused: approving again doesn't help then. A refusal kept
+        without a reason waits for the next read."""
+        return self._ends_soon() or (self._refused() and self._cache.get("refused_key") is False)
 
     def _unbooked(self, key: str) -> unbooked.Open | None:
         entry = self._cache.get("accounts", {}).get(key, {})
@@ -566,8 +579,9 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                     complete = await self._sync_account(
                         stored, account["uid"], account_key(account), today
                     )
-                except EnableBankingAuthError, EnableBankingKeyRejected:
+                except (EnableBankingAuthError, EnableBankingKeyRejected) as err:
                     self._cache["refused"] = self.config_entry.data.get(CONF_VALID_UNTIL)
+                    self._cache["refused_key"] = isinstance(err, EnableBankingKeyRejected)
                     raise  # every further call fails the same way
                 except EnableBankingRateLimited:
                     raise  # every further call spends the budget
@@ -582,6 +596,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
                 self._cache["last_sync"] = dt_util.utcnow().isoformat()
                 self._cache["new_payments"] = self._new
                 self._cache.pop("refused", None)
+                self._cache.pop("refused_key", None)
         finally:
             if not self.closed:
                 await self._store.async_save(self._cache)
@@ -665,7 +680,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
         valid_until = self.valid_until
         if valid_until is None:
             return
-        if valid_until - dt_util.utcnow() > timedelta(days=REAUTH_BEFORE_DAYS):
+        if not self._ends_soon():
             ir.async_delete_issue(
                 self.hass, DOMAIN, issue_id(ISSUE_CONSENT_EXPIRING, self.config_entry)
             )
@@ -922,6 +937,7 @@ class BankCoordinator(DataUpdateCoordinator[BankData]):
             read_at={key: moment for key in self._by_key if (moment := self._read_at(key))},
             last_error=self.last_error,
             valid_until=self.valid_until,
+            needs_approval=self._needs_approval(),
             period=period,
             employer=employer,
             periods_seen=len(payday.salary_starts(salary_days)) if period.from_salary else 0,

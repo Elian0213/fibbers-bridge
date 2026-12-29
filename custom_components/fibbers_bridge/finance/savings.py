@@ -10,6 +10,7 @@ The plan to the goal: what this period still has to save (its even share, less w
 it saved already) and what each payday after it adds. Together they are what's
 missing. The household can choose another amount for this period: it's kept as the
 `Choice` of a net total, so what was moved comes off it, and it ends with the period.
+A payday can have an amount of its own too; the ones without share what is left.
 The pace compares the goal with where the average month of the last six ends on the
 goal date: `avg_per_payday` is the net saved in the last six complete
 calendar months divided by six (months before the first deposit count as zero,
@@ -25,7 +26,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from math import ceil, floor
@@ -40,6 +41,7 @@ AVERAGE_MONTHS = 6
 HABIT_PERIODS = 8  # complete ones
 PROBABLY_FOR_DAYS = 3
 ALMOST = 1.5  # spending up to this many times what the goal allows is almost on track
+PAYDAY_MOVES_DAYS = 14  # an amount follows its payday this far
 REACH_YEARS = 50  # a goal further away than this isn't reached
 
 
@@ -73,6 +75,7 @@ class Standing:
     balance: float
     saved: float  # net this period
     paydays: int  # after this period, up to and including the goal date
+    chosen: tuple[float | None, ...] = ()  # per payday its own amount, None for the others
 
     @property
     def missing(self) -> float:
@@ -85,15 +88,40 @@ class Standing:
         at_start = max(0.0, self.goal.amount - (self.balance - self.saved))
         return max(0.0, at_start / (self.paydays + 1) - self.saved)
 
+    def still(self, choice: Choice | None) -> float:
+        """What this period still has to save, not rounded: chosen, else calculated."""
+        return self.calculated if choice is None else max(0.0, choice.target - self.saved)
+
     def per_payday(self, this_period: float) -> float:
-        """What each later payday adds when this period still saves `this_period`."""
+        """What each later payday adds when this period still saves `this_period` and none
+        has an amount of its own."""
         return money(max(0.0, self.missing - this_period) / max(1, self.paydays))
 
+    @property
+    def _open(self) -> int:
+        return self.paydays - sum(amount is not None for amount in self.chosen)
+
+    @property
+    def _kept(self) -> float:
+        return sum(amount or 0.0 for amount in self.chosen)
+
+    def share(self, this_period: float) -> float | None:
+        """What each payday without an amount of its own adds; None when there is none."""
+        if not self._open:
+            return None
+        return money(max(0.0, self.missing - this_period - self._kept) / self._open)
+
+    def amounts(self, this_period: float) -> list[float]:
+        """What every later payday adds."""
+        share = self.share(this_period) or 0.0
+        chosen = self.chosen or (None,) * self.paydays
+        return [share if amount is None else amount for amount in chosen]
+
     def planned(self, this_period: float) -> float:
-        """The savings on the goal date when the plan is kept: the goal, unless this
-        period saves more than is missing or there is no payday left to save the rest."""
-        saved = self.balance + this_period
-        return max(self.goal.amount, saved) if self.paydays else saved
+        """The savings on the goal date when the plan is kept: the goal, unless the amounts
+        chosen are more than is missing or no payday is left to save the rest."""
+        saved = self.balance + this_period + self._kept
+        return max(self.goal.amount, saved) if self._open else saved
 
 
 def standing(
@@ -103,11 +131,48 @@ def standing(
     paydays: Sequence[date],
     period_start: date,
     today: date,
+    chosen: Mapping[date, float] | None = None,
 ) -> Standing | None:
     """None without a goal or a balance to plan from."""
     if goal is None or balance_now is None:
         return None
-    return Standing(goal, balance_now, net_between(flows, period_start, today), len(paydays))
+    return Standing(
+        goal,
+        balance_now,
+        net_between(flows, period_start, today),
+        len(paydays),
+        tuple((chosen or {}).get(day) for day in paydays),
+    )
+
+
+def placed(amounts: Iterable[date], paydays: Iterable[date]) -> dict[date, date]:
+    """{payday: the day its amount was kept for}. A payday moves with a weekend or an early
+    salary, so an amount goes to the nearest one, and each gets one at most."""
+    near = sorted(
+        (abs((payday - day).days), day, payday)
+        for day in amounts
+        for payday in paydays
+        if abs((payday - day).days) <= PAYDAY_MOVES_DAYS
+    )
+    found: dict[date, date] = {}
+    for _, day, payday in near:
+        if payday not in found and day not in found.values():
+            found[payday] = day
+    return found
+
+
+def ahead(now: Standing | None, this_period: float) -> dict[str, float | None]:
+    """What the paydays after this period add, and where that ends."""
+    if now is None:
+        keys = ("next_payday_amount", "share_per_payday", "plan_end", "plan_short")
+        return dict.fromkeys(keys)
+    end = money(now.planned(this_period))
+    return {
+        "next_payday_amount": next(iter(now.amounts(this_period)), now.per_payday(this_period)),
+        "share_per_payday": now.share(this_period),
+        "plan_end": end,
+        "plan_short": money(max(0.0, now.goal.amount - end)),
+    }
 
 
 def balance(linked: float | None, flows: Iterable[Flow], anchor: Anchor | None) -> float | None:
@@ -209,9 +274,7 @@ def pace(
     goal, balance_now = now.goal, now.balance
     avg = average_month(flows, today)
     projected = money(balance_now + avg * len(paydays))
-    this_period = now.calculated
-    if choice is not None:
-        this_period = max(0.0, choice.target - now.saved)
+    this_period = now.still(choice)
     return {
         "goal": money(goal.amount),
         "goal_date": goal.day.isoformat(),
@@ -232,16 +295,19 @@ def moves(
     flows: Iterable[Flow],
     paydays: Iterable[date],
     period_start: date,
+    room: float | None = None,
 ) -> list[dict[str, Any]]:
     """The plan as a list: what this period moved, what it still moves and what each
-    payday adds, with the savings after it. The last one ends on the goal.
+    payday adds, with the savings after it. The last one ends on the goal, unless the
+    amounts chosen are too low or too high for it. `room` is what a normal period has
+    after its fixed costs: a payday's `short` is what its amount is above that.
 
     What is done is everything put in, on the day of the largest deposit, with what was
     taken out again next to it; without a deposit it's the net amount."""
     out: list[dict[str, Any]] = []
     after = now.balance
 
-    def add(day: date, amount: float, *, done: bool = False, **more: float) -> None:
+    def add(day: date, amount: float, *, done: bool = False, **more: float | None) -> None:
         out.append(
             {
                 "date": day.isoformat(),
@@ -262,11 +328,17 @@ def moves(
     if to_save:
         after += to_save
         add(save_on, to_save)
-    days, each = list(paydays), now.per_payday(to_save)
-    for index, day in enumerate(days if each else ()):
-        amount = now.goal.amount - after if index == len(days) - 1 else each
+    days, amounts = list(paydays), now.amounts(to_save)
+    own = [amount is not None for amount in now.chosen] or [False] * len(days)
+    if False in own:  # the last one that is calculated makes up for the rounding
+        last = len(own) - 1 - own[::-1].index(False)
+        others = sum(amounts) - amounts[last]
+        if any(amounts):
+            amounts[last] = max(0.0, now.goal.amount - now.balance - to_save - others)
+    for day, amount, chosen in zip(days, amounts, own) if any(amounts) or any(own) else ():
         after += amount
-        add(day, amount)
+        short = None if room is None else money(max(0.0, amount - max(0.0, room)))
+        add(day, amount, chosen=chosen, short=short)
     return out
 
 
