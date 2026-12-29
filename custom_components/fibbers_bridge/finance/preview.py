@@ -17,7 +17,7 @@ from . import day_budget
 from .day_budget import Inputs, Segment
 from .fixed_costs import unpaid_total
 from .kinds import money
-from .savings import Standing
+from .savings import Standing, ahead
 
 
 def _days_after_today(inputs: Inputs) -> list[Segment]:
@@ -83,6 +83,35 @@ def spend(inputs: Inputs, now: Standing | None, amount: float) -> dict[str, Any]
         "before": _spending(inputs, now),
         "after": _spending(after, now),
         **_around(inputs, now),
+    }
+
+
+def payday(
+    inputs: Inputs,
+    now: Standing,
+    after: day_budget.NextPeriod,
+    index: int,
+    amount: float | None,
+    this_period: float,
+) -> dict[str, Any]:
+    """The payday at `index`, that starts the period `after`, with an amount of its own;
+    None is the calculated one."""
+    chosen = list(now.chosen)
+    chosen[index] = amount
+    now = replace(now, chosen=tuple(chosen))
+    each = now.amounts(this_period)[index]
+    period = replace(after, to_savings=each)
+    per_day = money(max(0.0, period.money) / period.days)
+    if index == 0:  # what today leaves can go to it
+        per_day = day_budget.plan(replace(inputs, next_period=period)).segments[-1].per_day
+    found = ahead(now, this_period)
+    del found["next_payday_amount"]
+    return {
+        "amount": each,
+        "chosen": amount is not None,
+        "short": money(max(0.0, each - max(0.0, after.room))),
+        "per_day": per_day,
+        **found,
     }
 
 

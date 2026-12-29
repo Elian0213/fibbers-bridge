@@ -18,7 +18,7 @@ FINE = h.Inputs(
     shortfall=0,
     needed_this_period=0,
     save_by=date(2026, 12, 31),
-    needed_per_payday=500,
+    next_payday_amount=500,
     next_payday=date(2027, 1, 25),
     fixed_open=1480,
     fixed_open_count=5,
@@ -71,7 +71,7 @@ def test_savings_behind() -> None:
         "key": "save_on_payday",
         "params": {"amount": 500, "date": "2027-01-25"},
     }
-    no_goal = h.evaluate(replace(FINE, goal=None, shortfall=None, needed_per_payday=None))
+    no_goal = h.evaluate(replace(FINE, goal=None, shortfall=None, next_payday_amount=None))
     assert "savings_on_track" not in [k for _, k in keys(no_goal)]
     assert [a["key"] for a in no_goal["advice"]] == ["max_per_day"]
 
@@ -92,7 +92,7 @@ def test_what_this_period_still_saves_comes_before_the_payday_after_it() -> None
         "stop_savings_withdrawals",
     ]
     # The last period before the goal date: no payday after it to save on.
-    last = replace(FINE, needed_this_period=150, needed_per_payday=0, shortfall=150)
+    last = replace(FINE, needed_this_period=150, next_payday_amount=0, shortfall=150)
     assert [a["key"] for a in h.evaluate(last)["advice"]] == ["save_this_period", "max_per_day"]
 
 

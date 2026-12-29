@@ -69,6 +69,7 @@ MIGRATIONS: tuple[tuple[Step, ...], ...] = (
     (
         "CREATE TABLE IF NOT EXISTS period_plans (start TEXT PRIMARY KEY, per_day REAL NOT NULL, settled INTEGER NOT NULL)",
     ),
+    ("CREATE TABLE IF NOT EXISTS savings_payday (payday TEXT PRIMARY KEY, amount REAL NOT NULL)",),
 )
 
 # {transaction key: compact transaction}, the shape logic.classify.normalize gives.
@@ -254,6 +255,31 @@ class TransactionStore:
             if choice is not None:
                 self._db.execute(
                     "INSERT INTO savings_choice (period_start, target) VALUES (?, ?)", choice
+                )
+
+    # --- the amounts chosen for the paydays to come --------------------------------------
+
+    async def async_payday_amounts(self) -> dict[str, float]:
+        """{ISO date of the payday: what to save on it}."""
+        return await self._run(self._payday_amounts)
+
+    def _payday_amounts(self) -> dict[str, float]:
+        return dict(self._db.execute("SELECT payday, amount FROM savings_payday").fetchall())
+
+    async def async_set_payday_amount(
+        self, payday: str, amount: float | None, instead_of: str | None = None
+    ) -> None:
+        """Set or clear it; `instead_of` is the day it was kept for when the payday moved."""
+        await self._run(self._set_payday_amount, payday, amount, instead_of)
+
+    def _set_payday_amount(self, payday: str, amount: float | None, instead_of: str | None) -> None:
+        with self._db:
+            self._db.execute(
+                "DELETE FROM savings_payday WHERE payday IN (?, ?)", (payday, instead_of)
+            )
+            if amount is not None:
+                self._db.execute(
+                    "INSERT INTO savings_payday (payday, amount) VALUES (?, ?)", (payday, amount)
                 )
 
     # --- questions answered with no ----------------------------------------------------

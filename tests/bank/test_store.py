@@ -7,6 +7,7 @@ import sqlite3
 
 import pytest
 
+from custom_components.fibbers_bridge.bank import store as bank_store
 from custom_components.fibbers_bridge.bank.store import MIGRATIONS, TransactionStore, migrate
 from custom_components.fibbers_bridge.finance import classify as bl
 
@@ -111,3 +112,37 @@ async def test_one_savings_choice_is_kept(store: TransactionStore) -> None:
     assert await store.async_savings_choice() == ("2026-12-18", 0.0)
     await store.async_set_savings_choice(None)
     assert await store.async_savings_choice() is None
+
+
+async def test_an_amount_per_payday(store: TransactionStore) -> None:
+    await store.async_set_payday_amount("2027-01-25", 900.0)
+    await store.async_set_payday_amount("2027-02-25", 0.0)
+    assert await store.async_payday_amounts() == {"2027-01-25": 900.0, "2027-02-25": 0.0}
+    # On another day than the one it was kept for, and cleared.
+    await store.async_set_payday_amount("2027-01-22", 800.0, instead_of="2027-01-25")
+    await store.async_set_payday_amount("2027-02-25", None)
+    assert await store.async_payday_amounts() == {"2027-01-22": 800.0}
+
+
+async def test_the_version_before_still_opens_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.17.0 knew seven steps: it leaves the newer table alone, and what it holds is still there."""
+    path = str(tmp_path / "fibbers_bridge.db")
+    db = TransactionStore(path)
+    await db.async_open()
+    await db.async_set_payday_amount("2027-01-25", 900.0)
+    await db.async_set_savings_choice(("2026-12-18", 100.0))
+    await db.async_close()
+    with monkeypatch.context() as older:
+        older.setattr(bank_store, "MIGRATIONS", bank_store.MIGRATIONS[:7])
+        old = TransactionStore(path)
+        await old.async_open()
+        assert await old.async_savings_choice() == ("2026-12-18", 100.0)
+        await old.async_set_budget("2026-12-20", 40.0)
+        await old.async_close()
+    again = TransactionStore(path)
+    await again.async_open()
+    assert await again.async_payday_amounts() == {"2027-01-25": 900.0}
+    assert await again.async_budgets() == {"2026-12-20": 40.0}
+    await again.async_close()

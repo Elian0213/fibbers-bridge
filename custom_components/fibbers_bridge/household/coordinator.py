@@ -91,6 +91,7 @@ class HouseholdData:
     savings: dict[str, Any]
     standing: Standing | None  # None without a goal
     choice: Choice | None  # the amount chosen to save this period, if any
+    placed: dict[date, date]  # payday → the day its own amount was kept for
     spent: dict[date, float]  # variable spending per day, what isn't booked yet included
     unbooked: unbooked.Spending
     plan: day_budget.Plan
@@ -172,6 +173,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
         self._finance = data
         self._choice: Choice | None = None  # the last amount chosen to save
+        self._payday_amounts: dict[date, float] = {}  # chosen for a payday, by its day then
         self._declined: set[str] = set()  # the questions someone answered with no
         self._history: dict[date, float] = {}  # the day budget as it was
         self._rebuilt: dict[date, float] = {}  # days without one kept, worked out afterwards
@@ -208,6 +210,10 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         self._declined = await self._finance.db.async_declined()
         if (choice := await self._finance.db.async_savings_choice()) is not None:
             self._choice = Choice(date.fromisoformat(choice[0]), choice[1])
+        self._payday_amounts = {
+            date.fromisoformat(day): amount
+            for day, amount in (await self._finance.db.async_payday_amounts()).items()
+        }
 
     async def _async_update_data(self) -> HouseholdData:
         await self._async_rebuild()
@@ -265,6 +271,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         if amount is None:
             self._choice = None
             await self._finance.db.async_set_savings_choice(None)
+            await self._async_keep_payday(start, None)  # the one it had as a payday
         else:
             saved = savings.net_between(self.data.flows, start, self.data.today)
             self._choice = Choice(start, money(saved + amount))
@@ -272,6 +279,25 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 (start.isoformat(), self._choice.target)
             )
         self.async_recompute()
+
+    async def async_choose_payday(self, day: date, amount: float | None) -> None:
+        """Save `amount` on this payday; None is the calculated amount again."""
+        await self._async_keep_payday(day, amount)
+        self.async_recompute()
+
+    async def _async_keep_payday(self, day: date, amount: float | None) -> None:
+        known = day if day in self._payday_amounts else self.data.placed.get(day)
+        if known is None and amount is None:
+            return
+        if known is not None:
+            self._payday_amounts.pop(known, None)
+        if amount is not None:
+            self._payday_amounts[day] = money(amount)
+        await self._finance.db.async_set_payday_amount(
+            day.isoformat(),
+            None if amount is None else money(amount),
+            instead_of=known.isoformat() if known else None,
+        )
 
     async def async_decline(self, question: str) -> None:
         """Someone answered this question with no: don't ask again."""
@@ -574,12 +600,45 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         unmatched = [(owner, key, tx) for _, owner, key, tx in known.unmatched]
         return income.find(known.received, unmatched, today, self._is_holiday, amounts)
 
-    def _chosen(self, period: Period, *, as_of: bool) -> Choice | None:
-        """The amount chosen to save in this period. What a past day would have saved was worked
-        out before anything was chosen."""
-        if self._choice is None or as_of or self._choice.period_start != period.start:
-            return None
-        return self._choice
+    def _chosen(self, period: Period, placed: dict[date, date], *, as_of: bool) -> Choice | None:
+        """The amount chosen to save in this period, else the one its payday had. What a past day
+        would have saved was worked out before anything was chosen in the period."""
+        if self._choice is not None and not as_of and self._choice.period_start == period.start:
+            return self._choice
+        if (kept := placed.get(period.start)) is not None:
+            return Choice(period.start, self._payday_amounts[kept])
+        return None
+
+    def _placed(
+        self, period: Period, bounds: list[tuple[date, date]], rule: payday.PaydayRule
+    ) -> dict[date, date]:
+        """Which payday, over or to come and also after the goal, has which amount."""
+        if not self._payday_amounts:
+            return {}
+        until = max(self._payday_amounts) + timedelta(days=savings.PAYDAY_MOVES_DAYS)
+        coming = payday.paydays_through(period.next_payday, until, rule, self._is_holiday)
+        return savings.placed(self._payday_amounts, [*(start for start, _ in bounds), *coming])
+
+    def _unplaced(
+        self, placed: dict[date, date], first: date, start: date, goal: savings.Goal | None
+    ) -> list[dict[str, Any]]:
+        """The amounts that count for no payday, and why. One of before the `first` period known
+        is over."""
+        paydays = {kept: day for day, kept in placed.items()}
+        found = []
+        for kept, amount in sorted(self._payday_amounts.items()):
+            day = paydays.get(kept)
+            if day is None:
+                reason = "no_payday" if kept >= first else None
+            elif day <= start:
+                reason = None
+            elif goal is None:
+                reason = "no_goal"
+            else:
+                reason = "after_goal" if day > goal.day else None
+            if reason:
+                found.append({"date": kept.isoformat(), "amount": amount, "reason": reason})
+        return found
 
     def _derive(self, today: date, *, as_of: bool = False) -> HouseholdData:
         """What the household's numbers come from; with `as_of`, as it stood at the
@@ -607,10 +666,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         fixed_paid = calculation.paid_by(costs, dues)
 
         pay_rule = main.payday if main else payday.PaydayRule(day=fallback)
-        choice = self._chosen(period, as_of=as_of)
+        placed = self._placed(period, bounds, pay_rule)
+        choice = self._chosen(period, placed, as_of=as_of)
         saved, standing = self._savings(
-            known.flows, balances, period, main, pay_rule, today, choice
+            known.flows, balances, period, main, pay_rule, today, choice, placed
         )
+        first_start = min((start for start, _ in bounds), default=period.start)
+        saved["unplaced"] = self._unplaced(placed, first_start, period.start, config.goal(today))
 
         in_it, for_it = self._set_aside(known, balances, dues, groups, period, today)
         if as_of:
@@ -658,6 +720,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             savings=saved,
             standing=standing,
             choice=choice,
+            placed=placed,
             spent=spent,
             unbooked=open_,
             plan=plan,
@@ -861,6 +924,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         going_out, saving = self._going_out(data)
         if data.plan.inputs.savings_needed and saving is None:
             plan = plan[1:]  # this period's is the first, and it left already
+        plan = [row for row in plan if row["amount"]]
         found = moves.upcoming(
             plan, self._short(data, going_out), self._ready(data), self._aside_name()
         )
@@ -1265,7 +1329,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 shortfall=data.savings["shortfall"],
                 needed_this_period=data.savings["needed_this_period"],
                 save_by=plan.inputs.savings_day,
-                needed_per_payday=data.savings["needed_per_payday"],
+                next_payday_amount=data.savings["next_payday_amount"],
                 next_payday=max(data.period.next_payday, tomorrow),
                 fixed_open=fixed_costs.summary(data.fixed_due)["to_keep"],
                 fixed_open_count=sum(1 for due in data.fixed_due if due.unpaid),
@@ -1306,7 +1370,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             after_end - timedelta(days=1),
             income=per_period,
             bills=fixed_costs.per_month(costs),
-            to_savings=saved["needed_per_payday"] or 0.0,
+            to_savings=saved["next_payday_amount"] or 0.0,
         )
         current = sum(balances[k] for k in home.keys("person", "joint") if k in balances)
         expected = [
@@ -1360,6 +1424,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         rule: payday.PaydayRule,
         today: date,
         choice: Choice | None,
+        placed: dict[date, date],
     ) -> tuple[dict[str, Any], Standing | None]:
         linked = [balances[k] for k in self._finance.home.saving_keys() if k in balances]
         now = savings.balance(sum(linked) if linked else None, flows, self.config.anchor)
@@ -1367,16 +1432,24 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         paydays = self._paydays(period, goal, rule)
         withdrawn = savings.last_withdrawal(flows)
         person = main.person if main else None
+        pace = savings.pace(goal, now, flows, paydays, period.start, today, choice)
+        standing = savings.standing(
+            goal, now, flows, paydays, period.start, today, self._own_amounts(placed)
+        )
         view = {
             "balance": now,
             "balance_source": "bank" if linked else "transfers",
-            **savings.pace(goal, now, flows, paydays, period.start, today, choice),
+            **pace,
+            **savings.ahead(standing, standing.still(choice) if standing else 0.0),
             "last_withdrawal": withdrawn.isoformat() if withdrawn else None,
             "months": savings.months(flows, now or 0.0, today),
             **savings.totals(flows, today),
             "paydays_remaining": [{"date": d.isoformat(), "person": person} for d in paydays],
         }
-        return view, savings.standing(goal, now, flows, paydays, period.start, today)
+        return view, standing
+
+    def _own_amounts(self, placed: dict[date, date]) -> dict[date, float]:
+        return {day: self._payday_amounts[kept] for day, kept in placed.items()}
 
     def _saving(self, data: HouseholdData) -> dict[str, Any] | None:
         """What this period still saves, chosen or calculated; None without a goal."""
@@ -1403,8 +1476,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         paydays = [
             date.fromisoformat(payday["date"]) for payday in data.savings["paydays_remaining"]
         ]
+        normal = inputs.next_period if inputs.income_known else None
         return savings.moves(
-            now, inputs.savings_needed, inputs.savings_day, data.flows, paydays, data.period.start
+            now,
+            inputs.savings_needed,
+            inputs.savings_day,
+            data.flows,
+            paydays,
+            data.period.start,
+            None if normal is None else normal.room,
         )
 
     def preview(self, *, spend: float | None, save: float | None) -> dict[str, Any] | None:
@@ -1414,6 +1494,36 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         if save is None:
             return preview.spend(inputs, now, spend or 0.0)
         return None if now is None else preview.save(inputs, now, save)
+
+    def preview_payday(self, day: date, amount: float) -> dict[str, Any] | None:
+        """A payday to come with this amount, next to how it is now; None when it isn't one."""
+        inputs, now = self.data.plan.inputs, self.data.standing
+        paydays = [one["date"] for one in self.data.savings["paydays_remaining"]]
+        after = inputs.next_period
+        if now is None or after is None or day.isoformat() not in paydays:
+            return None
+        index, still = paydays.index(day.isoformat()), now.still(self.data.choice)
+        if index:
+            rule = self._payday_rule(self.data)
+            following = payday.next_payday_after(day, rule, self._is_holiday)
+            after = replace(after, start=day, end=following - timedelta(days=1))
+
+        def at(own: float | None) -> dict[str, Any]:
+            return preview.payday(inputs, now, after, index, own, still)
+
+        return {
+            "before": at(now.chosen[index]),
+            "after": at(amount),
+            "period": {
+                "start": after.start.isoformat(),
+                "end": after.end.isoformat(),
+                "days": after.days,
+            },
+            "calculated": at(None)["amount"],
+            "most": money(max(0.0, after.room)),
+            "paydays_left": now.paydays,
+            "goal_date": now.goal.day.isoformat(),
+        }
 
     def _outlook(self, data: HouseholdData) -> dict[str, Any] | None:
         """Where the savings end at the pace of the spending; None without a goal."""
@@ -1430,7 +1540,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
         return {
             **savings.outlook(
-                self._base(data, now.goal, data.savings),
+                self._base(data, now),
                 now,
                 inputs.savings_needed,
                 (now.goal.day - data.today).days,
@@ -1461,21 +1571,24 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             else payday.PaydayRule(day=self._fallback_payday(self._members()))
         )
 
-    def _base(self, data: HouseholdData, goal: savings.Goal, pace: dict[str, Any]) -> float:
-        """The savings on the goal date when nothing more is spent; `pace` is that goal's."""
+    def _base(self, data: HouseholdData, now: Standing) -> float:
+        """The savings on the goal date of `now` when nothing more is spent."""
         inputs, rule = data.plan.inputs, self._payday_rule(data)
-        paydays = self._paydays(data.period, goal, rule)
+        paydays = self._paydays(data.period, now.goal, rule)
+        this_period = now.still(data.choice)
+        amounts = now.amounts(this_period)
         normal = inputs.next_period and replace(
-            inputs.next_period, to_savings=pace["needed_per_payday"]
+            inputs.next_period, to_savings=next(iter(amounts), now.per_payday(this_period))
         )
         return day_budget.projection(
-            replace(inputs, savings_needed=pace["needed_this_period"], next_period=normal),
-            data.savings["balance"],
-            goal.day,
+            replace(inputs, savings_needed=money(this_period), next_period=normal),
+            now.balance,
+            now.goal.day,
             paydays,
             payday.next_payday_after(
                 paydays[-1] if paydays else data.period.next_payday, rule, self._is_holiday
             ),
+            amounts,
         )
 
     def _paydays(
@@ -1500,9 +1613,18 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             return result
         paydays = self._paydays(period, goal, self._payday_rule(data))
         pace = savings.pace(goal, balance, data.flows, paydays, period.start, today, data.choice)
-        base = self._base(data, goal, pace)
+        own = self._own_amounts(data.placed)
+        now = savings.standing(goal, balance, data.flows, paydays, period.start, today, own)
+        assert now is not None  # there is a goal and a balance
+        base = self._base(data, now)
         days_left = (goal.day - today).days
-        result["goal"] = {"balance": balance, **pace, "days_left": days_left, "base_at_goal": base}
+        result["goal"] = {
+            "balance": balance,
+            **pace,
+            **savings.ahead(now, now.still(data.choice)),
+            "days_left": days_left,
+            "base_at_goal": base,
+        }
         result["what_if"] = savings.what_if(base, goal.amount, days_left, per_day)
         return result
 

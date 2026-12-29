@@ -22,7 +22,7 @@ No Home Assistant imports; unit-tested directly.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
@@ -64,9 +64,14 @@ class NextPeriod:
         return (self.end - self.start).days + 1
 
     @property
+    def room(self) -> float:
+        """What it has after its fixed costs."""
+        return self.income - self.bills
+
+    @property
     def money(self) -> float:
         """What is left to spend in it."""
-        return self.income - self.bills - self.to_savings
+        return self.room - self.to_savings
 
 
 @dataclass(slots=True, frozen=True)
@@ -217,13 +222,19 @@ def most_to_save(inputs: Inputs) -> float:
 
 
 def projection(
-    inputs: Inputs, balance: float, goal_day: date, paydays: list[date], following: date
+    inputs: Inputs,
+    balance: float,
+    goal_day: date,
+    paydays: list[date],
+    following: date,
+    amounts: Sequence[float] | None = None,
 ) -> float:
     """The savings on `goal_day` when nothing is spent from today: the balance, what
     the plan saves and what the day budget leaves free on the days before it, so
     spending exactly that ends on the plan. `paydays` are the household's through
     `goal_day`, `following` the one after them. Each starts a normal period, and only
-    its days before `goal_day` count: money that has to last longer isn't savings."""
+    its days before `goal_day` count: money that has to last longer isn't savings.
+    `amounts` is what each payday saves, without it all the same."""
     fresh = replace(inputs, spent_today=0.0)  # what-ifs spend from the start of today
     free = _cash(fresh, inputs.savings_needed)[-1][1]
     if not paydays:
@@ -234,11 +245,13 @@ def projection(
         )
     saved = inputs.savings_needed
     if (normal := inputs.next_period) is not None and paydays:
-        saved += len(paydays) * normal.to_savings
+        each = list(amounts or [normal.to_savings] * len(paydays))
+        saved += sum(each)
         # A late salary moves its period's start past the payday.
         starts = [normal.start, *(day for day in [*paydays[1:], following] if day > normal.start)]
-        for start, end in zip(starts, starts[1:]):
-            free += normal.money * max(0, (min(goal_day, end) - start).days) / (end - start).days
+        for start, end, amount in zip(starts, starts[1:], each[len(each) + 1 - len(starts) :]):
+            left = replace(normal, to_savings=amount).money
+            free += left * max(0, (min(goal_day, end) - start).days) / (end - start).days
     return money(balance + saved + free)
 
 

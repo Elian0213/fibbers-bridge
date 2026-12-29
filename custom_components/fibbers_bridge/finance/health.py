@@ -47,7 +47,7 @@ class Inputs:
     shortfall: float | None
     needed_this_period: float | None  # still to save before the next payday
     save_by: date  # when that can be saved
-    needed_per_payday: float | None
+    next_payday_amount: float | None
     next_payday: date
     fixed_open: float  # fixed costs still due this period
     fixed_open_count: int
@@ -155,7 +155,7 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     """Two or three, the largest amount at stake first. Saving this period ranks
     with the goal's shortfall, ahead of the payday after it."""
     keep_to: dict[str, Any] = {"amount": i.per_day, "date": i.until.isoformat()}
-    save: dict[str, Any] = {"amount": i.needed_per_payday, "date": i.next_payday.isoformat()}
+    save: dict[str, Any] = {"amount": i.next_payday_amount, "date": i.next_payday.isoformat()}
     overspent = max(-(i.last_week.left or 0.0), -(i.today_left or 0.0))
     candidates: list[Advice] = []
     if i.fixed_short > 0:
@@ -166,14 +166,14 @@ def advice(i: Inputs) -> list[dict[str, Any]]:
     if i.needed_this_period:
         now = {"amount": i.needed_this_period, "date": i.save_by.isoformat()}
         candidates.append((max(i.needed_this_period, i.shortfall or 0.0), "save_this_period", now))
-    if i.goal is not None and i.shortfall and i.needed_per_payday:
+    if i.goal is not None and i.shortfall and i.next_payday_amount:
         candidates.append((i.shortfall, "save_on_payday", save))
     if i.withdrawn > 0:
         candidates.append((i.withdrawn, "stop_savings_withdrawals", {"amount": money(i.withdrawn)}))
     candidates.sort(key=lambda a: -a[0])
     chosen = [{"key": key, "params": params} for _, key, params in candidates[:MAX_ADVICE]]
     fillers = [("max_per_day", keep_to)]
-    if i.goal is not None and i.needed_per_payday:
+    if i.goal is not None and i.next_payday_amount:
         fillers.append(("save_on_payday", save))
     for key, params in fillers:
         if len(chosen) < MIN_ADVICE and all(a["key"] != key for a in chosen):

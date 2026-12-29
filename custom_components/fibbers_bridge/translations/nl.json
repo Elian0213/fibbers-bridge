@@ -383,6 +383,20 @@
         }
       }
     },
+    "bank_set_payday_amount": {
+      "name": "Een bedrag sparen op een betaaldag",
+      "description": "Hoeveel er op een van de komende betaaldagen naar spaargeld gaat. De betaaldagen zonder eigen bedrag delen wat er nog nodig is voor het doel. Op die betaaldag wordt het het bedrag van de nieuwe periode.",
+      "fields": {
+        "date": {
+          "name": "Betaaldag",
+          "description": "Een van de betaaldagen tot en met de datum van het doel."
+        },
+        "amount": {
+          "name": "Bedrag",
+          "description": "Leeg: weer het berekende bedrag."
+        }
+      }
+    },
     "bank_periods": {
       "name": "Bankperiodes",
       "description": "Inkomen, vaste lasten, overige uitgaven, sparen en categorieën per periode van het huishouden, oudste eerst.",
@@ -561,6 +575,9 @@
     },
     "no_goal": {
       "message": "Er is geen spaardoel, of geen spaarsaldo, om vanuit te rekenen."
+    },
+    "no_payday": {
+      "message": "{date} is geen betaaldag tot en met de datum van het doel."
     },
     "no_question": {
       "message": "Er is geen open vraag {id}."
