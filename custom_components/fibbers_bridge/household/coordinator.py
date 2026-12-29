@@ -601,9 +601,11 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
         return income.find(known.received, unmatched, today, self._is_holiday, amounts)
 
     def _chosen(self, period: Period, placed: dict[date, date], *, as_of: bool) -> Choice | None:
-        """The amount chosen to save in this period, else the one its payday had. What a past day
-        would have saved was worked out before anything was chosen in the period."""
-        if self._choice is not None and not as_of and self._choice.period_start == period.start:
+        """The amount chosen to save in this period, else the one its payday had. A past day never
+        depends on either: changing one doesn't change the days before."""
+        if as_of:
+            return None
+        if self._choice is not None and self._choice.period_start == period.start:
             return self._choice
         if (kept := placed.get(period.start)) is not None:
             return Choice(period.start, self._payday_amounts[kept])
@@ -672,7 +674,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
             known.flows, balances, period, main, pay_rule, today, choice, placed
         )
         first_start = min((start for start, _ in bounds), default=period.start)
-        saved["unplaced"] = self._unplaced(placed, first_start, period.start, config.goal(today))
+        saved["unplaced"] = self._unplaced(
+            placed, first_start, period.start, standing.goal if standing else None
+        )
 
         in_it, for_it = self._set_aside(known, balances, dues, groups, period, today)
         if as_of:
@@ -1520,7 +1524,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdData]):
                 "days": after.days,
             },
             "calculated": at(None)["amount"],
-            "most": money(max(0.0, after.room)),
+            "most": money(max(0.0, after.room)) if inputs.income_known else None,
             "paydays_left": now.paydays,
             "goal_date": now.goal.day.isoformat(),
         }

@@ -574,7 +574,7 @@ first deposit count as zero in `avg_per_payday`; pay periods before it aren't in
 
 `number.household_save_this_period` is what this period still saves. Set it to save
 more or less, or 0 for nothing. The day budget, the plan's later paydays, what-ifs
-and advice then use your amount; the plan still ends on the goal. It's what you
+and advice then use your amount; the plan still ends on the goal, unless you save more than is missing. It's what you
 *still want to move*: a transfer to savings comes off it, a withdrawal goes on top.
 `button.household_use_the_calculated_amount` goes back, and so does the next pay period, unless
 its payday has an amount of its own.

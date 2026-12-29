@@ -45,6 +45,7 @@ def _outcome(inputs: Inputs, now: Standing | None, parts: list[Segment]) -> dict
         "to_save": money(inputs.savings_needed),
         "save_on": inputs.savings_day.isoformat(),
         "per_payday": now and now.per_payday(inputs.savings_needed),
+        "share_per_payday": now and now.share(inputs.savings_needed),
         "from_savings": None,
     }
 
@@ -109,7 +110,7 @@ def payday(
     return {
         "amount": each,
         "chosen": amount is not None,
-        "short": money(max(0.0, each - max(0.0, after.room))),
+        "short": money(max(0.0, each - max(0.0, after.room))) if inputs.income_known else None,
         "per_day": per_day,
         **found,
     }

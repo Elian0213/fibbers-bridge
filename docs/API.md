@@ -309,7 +309,7 @@ Per bank entry (a second bank's fixed ids get `_2`):
 | `sensor.<bank>_<account>_balance` | booked balance of one account | `account_type`, `recent_transactions` |
 | `sensor.bank_extra_inkomen` | extra income since setup (only goes up); an account two banks link counts at the one added first | — |
 | `sensor.bank_next_payday` | this person's next payday (date) | `period_start`, `period_days`, `day`, `days_left`, `employer`, `override`, `late`, `from_salary` |
-| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `needs_approval` (true when the bank refused this connection or access ends within 7 days, until someone approved again; false when the application key is refused), `new_payments` (how many the last read brought), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
+| `sensor.<bank>_last_sync` | when the bank last answered (diagnostic), also when that brought nothing new | `last_error`, `needs_approval` (true when the bank refused this connection or access ends within 7 days, until someone approved again; a refused application key alone doesn't count, as approving doesn't solve that), `new_payments` (how many the last read brought), `reads_used` (reads today, of the account read most), `reads_per_day` (what banks allow), `bank`, `person` (null without a name) |
 | `sensor.<bank>_<account>_reads_today` | reads of that account today (diagnostic) | — |
 | `sensor.<bank>_bank_access_ends` | end of the bank consent (diagnostic) | — |
 
@@ -767,7 +767,7 @@ two parts, and `group_count` is how many those are. The amounts and the summary 
 | `next_payday_amount` | what the next payday adds: its own amount, else the share (`next_period.to_savings`) |
 | `share_per_payday` | what each payday without an amount of its own adds; null when they all have one |
 | `plan_end`, `plan_short` | where the plan ends on the goal date, and how far below the goal that is |
-| `unplaced` | `[{date, amount, reason}]`: amounts that are kept and don't count. `reason` is `after_goal`, `no_goal` or `no_payday` (no payday within 14 days of `date`, or another amount is nearer to it) |
+| `unplaced` | `[{date, amount, reason}]`: amounts that are kept and don't count. `reason` is `after_goal`, `no_goal` (also without a savings balance) or `no_payday` (no payday within 14 days of `date`, or another amount is nearer to it) |
 | `projected_at_goal_date`, `shortfall` | where the average of the last six months ends on the goal date, and how far that is from the goal |
 | `avg_per_payday` | net (in − out) of the last six complete months / 6 |
 | `paydays_remaining` | `[{date, person}]`, the paydays `paydays_left` counts |
@@ -863,7 +863,7 @@ still to come.
 - `pace` is what a day cost since payday, once that is three full days (`since:
   "payday"`), before that in the last pay period (`"last_period"`); null when neither is
   known. `usual` is `usual_per_day`, or null. `plan` spends what the plan leaves, so it
-  ends on the goal, or above it when you save more than is missing.
+  ends on `plan_end`: the goal, unless the amounts chosen are too low or too high for it.
 - `status` is `on_track` when the pace ends on the goal or above it, `almost` when it is
   at most 50% above `max_per_day`, else `behind`. Without a pace it's the usual day's,
   else the plan's.
@@ -951,7 +951,7 @@ amount at stake first):
 | `cover_fixed_costs` | `amount` (how far the bills take the current accounts below zero, at worst), `to_keep` |
 | `max_per_day` | `amount`, `date` |
 | `save_this_period` | `amount` (`needed_this_period`), `date` (when the first income of this period is in, or today when none is coming) |
-| `save_on_payday` | `amount` (`needed_per_payday`), `date` |
+| `save_on_payday` | `amount` (`next_payday_amount`), `date` |
 | `stop_savings_withdrawals` | `amount` |
 
 **Labels.** Category keys and allowance names are translated by the cards from
@@ -1409,7 +1409,7 @@ spending in the three days after the withdrawal, or null; a guess, only here.
 `base_at_goal` is the savings on the goal date if nothing more were spent from
 today: the savings, what the plan still saves, and what the day budget leaves free
 to spend on the days before it. It uses the day budget's own incomes, fixed costs
-and savings (for this goal), so spending exactly the day budget ends on the goal. A
+and savings (for this goal), so spending exactly the day budget ends on `plan_end`. A
 pay period the goal date falls in counts for its days before that date; on a payday
 only that payday's savings do. A what-if's `projected` is `base_at_goal − per_day ×
 days_left`, and `difference` is `projected − goal`. `goal` is null without a goal
@@ -1437,10 +1437,11 @@ await hass.callWS({ type: "fibbers_bridge/bank_preview", spend: 850 });
 {
   "before": {"left_to_spend": 756.9, "left_today": 42.05, "shortfall": 0.0, "per_day": 42.05,
              "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 42.05}],
-             "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "from_savings": null},
+             "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "share_per_payday": 600.0,
+             "from_savings": null},
   "after": {"left_to_spend": -93.1, "left_today": 0.0, "shortfall": 93.1, "per_day": 0.0,
             "parts": [{"start": "2031-03-04", "end": "2031-03-20", "days": 17, "per_day": 0.0}],
-            "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0,
+            "saved": 250.0, "to_save": 350.0, "save_on": "2031-03-07", "per_payday": 600.0, "share_per_payday": 600.0,
             "from_savings": {"amount": 93.1, "per_payday": 613.3}},
   "period": {"until": "2031-03-20", "payday": "2031-03-21", "days": 18},
   "bills": 1098.99, "usual_per_day": 90.0, "calculated": 350.0, "most": 1106.9, "paydays_left": 7, "goal_date": "2031-09-30"
@@ -1451,9 +1452,11 @@ await hass.callWS({ type: "fibbers_bridge/bank_preview", spend: 850 });
   for a save; empty when no days are left. `per_day` is the first one's, or 0.
 - `shortfall` is how far the bills and savings take the current accounts below zero
   before an income makes up for it. It can be there while `left_to_spend` is above 0.
-- `from_savings` is for a spend that is short: what each later payday needs when the
+- `per_payday` is the even share of the later paydays, as `needed_per_payday`, and `share_per_payday`
+  what those without an amount of their own add; null when they all have one.
+- `from_savings` is for a spend that is short: the even share of the later paydays when the
   shortfall comes out of savings. Null when the savings don't have it.
-- `saved`, `per_payday`, `calculated`, `most`, `paydays_left` and `goal_date` are null
+- `saved`, `per_payday`, `share_per_payday`, `calculated`, `most`, `paydays_left` and `goal_date` are null
   without a goal.
 
 With `payday`, one of `paydays_remaining`:
@@ -1470,7 +1473,8 @@ With `payday`, one of `paydays_remaining`:
 ```
 
 - `per_day` is what a day of that `period` can cost, never below 0. `most` is what a normal
-  period has after its fixed costs, and `short` what the amount is above that.
+  period has after its fixed costs, and `short` what the amount is above that; both null while
+  no income is known.
 - `calculated` is what this payday adds without an amount of its own.
 
 #### `set_payday_amount` / `bank_set_payday_amount`
@@ -1482,7 +1486,9 @@ For who may control the number `saving.number`.
 - The paydays without an amount share what is left: the goal, less the savings, what this period
   still saves and the amounts chosen. When that is nothing they add 0.
 - When the payday comes its amount is the one of that pay period, until the number changes it.
-- An amount follows its payday to another day, up to 14 days away.
+- An amount follows its payday to another day, up to 14 days away. When it's cleared, another one of
+  `unplaced` that is near enough takes its place.
+- It never changes the budget of a day before today.
 
 #### `fibbers_bridge/categories`
 
