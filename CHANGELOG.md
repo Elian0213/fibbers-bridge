@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.18.0] — Unreleased
+## [0.18.0] — 2026-12-29
 
 An amount of your own for each payday, and whether the bank waits for a new approval. The database
 gets one table; 0.17.0 still opens it.
